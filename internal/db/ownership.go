@@ -67,14 +67,26 @@ func (d *DB) RebuildClosure(ctx context.Context, maxDepth int) (int64, error) {
 	if _, err := tx.Exec(ctx, d.q.get("DeleteClosure")); err != nil {
 		return 0, fmt.Errorf("clear closure: %w", err)
 	}
-	tag, err := tx.Exec(ctx, d.q.get("BuildClosure"), maxDepth)
+	tag, err := tx.Exec(ctx, d.q.get("BuildClosureSeed"))
 	if err != nil {
-		return 0, fmt.Errorf("build closure: %w", err)
+		return 0, fmt.Errorf("build closure depth 1: %w", err)
+	}
+	total := tag.RowsAffected()
+	for depth := 2; depth <= maxDepth; depth++ {
+		step, err := tx.Exec(ctx, d.q.get("BuildClosureStep"), depth)
+		if err != nil {
+			return 0, fmt.Errorf("build closure depth %d: %w", depth, err)
+		}
+		n := step.RowsAffected()
+		total += n
+		if n == 0 {
+			break
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return 0, err
 	}
-	return tag.RowsAffected(), nil
+	return total, nil
 }
 
 // CycleChildren lists entities caught in an ownership cycle, for review (5.2).

@@ -60,7 +60,7 @@ All endpoints specified in `docs/spec-v1.md` §7 are implemented and integration
 | `cpr` | Incidents (criminal) | Yes | **Ingested (`ok`)** | Full CSV (5,312 rows; ~78% mapped to issues, ~22% deliberately skipped) |
 | `openfda` | Incidents (recalls) | Yes | **Ingested (`ok`)** | **68,203** food/drug/device recalls loaded (1m0s; note 25k `skip` ceiling on initial backfill) |
 | `echo` | Incidents (EPA) | Yes | **Ingested (`ok`)** | **136,453** federal enforcement cases loaded (43s, 0 rejected) |
-| `wikidata` | Ownership graph | Yes | **Ingesting now** | Fixed Cartesian product with `GROUP BY` + 100k page size; harvested 155.9k businesses, 121.2k enterprises, 10k brands, 2.9k retail chains + ownership edges |
+| `wikidata` | Ownership graph | Yes | **Ingested (`ok`)** | **1,734,459** records loaded in 7m32s (0 rejected) after fixing Cartesian product with `GROUP BY` + 100k page size. Note: `P127` / `P176` edge queries currently pull non-business Wikidata items (e.g. post offices, weather stations, museum artifacts) — worth scoping `?child` in v2 |
 | `sec` | Ownership (EX-21) | Yes | **Partial (`ok`)** | 60-registrant smoke run (1,086 companies, 1,026 edges); parser improved for Workiva/Toppan tables; full ~12k run takes ~1 hr and needs `SEC_USER_AGENT` email |
 | `off` | Grocery brands/GTINs | Yes | **Ready to run** | Keyless; multi-GB `.csv.gz` download + 2 streaming passes (~10–20 min on `fedora`) |
 | `osha` | Worker safety | Yes | **Blocked on key** | Needs free `DOL_API_KEY` + live dataset-name confirmation (DOL retired open CSVs) |

@@ -17,41 +17,38 @@ REFRESH MATERIALIZED VIEW ownership_consensus;
 -- name: DeleteClosure
 DELETE FROM ownership_closure;
 
--- name: BuildClosure
--- Current controlling chain only, from the consensus view (5.2). Depth is capped and
--- a node is never revisited, which also breaks any cycle. One row per
--- (ancestor, descendant): the shortest path wins, the largest effective stake breaks
--- ties. acquired_on is the latest start date along the path, i.e. when the ancestor's
--- control of the descendant actually began; scoring discounts incidents before it.
-WITH RECURSIVE picked AS (
-  SELECT child_id, parent_id, stake_pct, valid_from
-  FROM ownership_consensus
-  WHERE chosen
-),
-walk AS (
-  SELECT p.parent_id AS ancestor_id,
-         p.child_id  AS descendant_id,
-         1::smallint AS depth,
-         ARRAY[p.parent_id, p.child_id]::uuid[] AS path,
-         coalesce(p.stake_pct, 100) / 100.0 AS effective_stake,
-         p.valid_from AS acquired_on
-  FROM picked p
-  UNION ALL
-  SELECT w.ancestor_id,
-         p.child_id,
-         (w.depth + 1)::smallint,
-         w.path || p.child_id,
-         w.effective_stake * coalesce(p.stake_pct, 100) / 100.0,
-         greatest(w.acquired_on, p.valid_from)
-  FROM walk w
-  JOIN picked p ON p.parent_id = w.descendant_id
-  WHERE w.depth < $1 AND NOT (p.child_id = ANY(w.path))
-)
+-- name: BuildClosureSeed
+-- Depth-1 seed for level-by-level BFS closure. Expanding one depth at a time with
+-- ON CONFLICT DO NOTHING avoids exponential path blowup on dense DAGs and cycles
+-- while preserving shortest-path-first, highest-effective-stake semantics (5.2).
 INSERT INTO ownership_closure (ancestor_id, descendant_id, depth, path, effective_stake, acquired_on)
-SELECT DISTINCT ON (ancestor_id, descendant_id)
-       ancestor_id, descendant_id, depth, path, effective_stake, acquired_on
-FROM walk
-ORDER BY ancestor_id, descendant_id, depth, effective_stake DESC;
+SELECT DISTINCT ON (parent_id, child_id)
+       parent_id,
+       child_id,
+       1::smallint,
+       ARRAY[parent_id, child_id]::uuid[],
+       coalesce(stake_pct, 100) / 100.0,
+       valid_from
+FROM ownership_consensus
+WHERE chosen
+ORDER BY parent_id, child_id, (coalesce(stake_pct, 100) / 100.0) DESC;
+
+-- name: BuildClosureStep
+INSERT INTO ownership_closure (ancestor_id, descendant_id, depth, path, effective_stake, acquired_on)
+SELECT DISTINCT ON (w.ancestor_id, p.child_id)
+       w.ancestor_id,
+       p.child_id,
+       $1::smallint,
+       w.path || p.child_id,
+       w.effective_stake * coalesce(p.stake_pct, 100) / 100.0,
+       greatest(w.acquired_on, p.valid_from)
+FROM ownership_closure w
+JOIN ownership_consensus p ON p.parent_id = w.descendant_id AND p.chosen
+WHERE w.depth = ($1::smallint - 1)
+  AND NOT (p.child_id = ANY(w.path))
+ORDER BY w.ancestor_id, p.child_id,
+         (w.effective_stake * coalesce(p.stake_pct, 100) / 100.0) DESC
+ON CONFLICT (ancestor_id, descendant_id) DO NOTHING;
 
 -- name: CycleChildren
 -- A node reachable from itself: the closure walk refused to revisit it, so the cycle
@@ -63,7 +60,14 @@ JOIN ownership_closure c
 WHERE p.chosen;
 
 -- name: ConflictChildren
-SELECT DISTINCT child_id FROM ownership_consensus WHERE conflict;
+-- Children where at least two distinct sources disagree on the current controlling
+-- parent (5.2). Single-source multi-parent claims still carry conflict = true on the
+-- consensus view without flooding review_queue.
+SELECT c.child_id
+FROM ownership_consensus c, LATERAL unnest(c.sources) AS src
+WHERE c.conflict AND c.controlling
+GROUP BY c.child_id
+HAVING count(DISTINCT src) > 1;
 
 -- name: ConsensusForChild
 SELECT parent_id, relation, stake_pct, valid_from, controlling, authority, sources, chosen, conflict
