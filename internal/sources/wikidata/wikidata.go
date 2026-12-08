@@ -88,7 +88,7 @@ type Source struct {
 func New(base *sources.Base, log *slog.Logger) *Source {
 	return &Source{
 		Base: base, Endpoint: envOr("WIKIDATA_SPARQL", DefaultEndpoint),
-		Fallback: FallbackEndpoint, PageSize: 10000, MaxPages: 200, Log: log,
+		Fallback: FallbackEndpoint, PageSize: 100000, MaxPages: 50, Log: log,
 	}
 }
 
