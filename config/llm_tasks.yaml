@@ -4,7 +4,7 @@
 tasks:
   incident_extract:
     profile: hosted
-    prompt_version: "extract.v2.0"
+    prompt_version: "extract.v2.1"
     max_output_tokens: 2048
     expected_output_tokens: 450
     description: "Extract structured incidents with verbatim quotes from Wikipedia sections and agency press releases."

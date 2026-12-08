@@ -13,20 +13,43 @@ import (
 	"github.com/ostenloo/corpoethics/internal/sources"
 )
 
-// SystemPromptExtract instructs the hosted frontier model to extract factual,
+// SystemPromptExtract instructs the extraction model to extract factual,
 // verbatim-quoted corporate incidents or return an empty list when none exist.
 const SystemPromptExtract = `You are a strict legal and regulatory fact extractor for a corporate accountability database.
-Given a source text (either an agency press release or a Wikipedia section with numbered references), extract ONLY concrete corporate enforcement actions, lawsuits, recalls, sanctions, or documented controversies with a named company.
+Given a source text (either an agency press release or a Wikipedia section with numbered references), extract ONLY concrete corporate enforcement actions, lawsuits, recalls, sanctions, or documented controversies involving a named company.
+
 Rules:
-1. Every extracted incident MUST include an exact verbatim quote copied character-for-character from the input text (at least 25 characters). Never paraphrase the quote.
-2. Never invent dates, dollar penalties, deaths, injuries, or legal outcomes not explicitly stated in the text.
-3. Choose status strictly from: allegation, charged, settled, adjudicated, admitted, dismissed, overturned.
-   - Press-release lawsuits filed or unproved allegations -> allegation or charged.
-   - Settlements / consent decrees / non-prosecution agreements -> settled.
-   - Court judgment / administrative order / conviction -> adjudicated.
-   - Guilty plea / formal admission of wrongdoing -> admitted.
-4. Choose issue codes ONLY from the provided taxonomy list.
-5. If the text describes NO concrete corporate incident (e.g., general history, product launch, routine earnings, philanthropy), return {"incidents": []}.`
+1. quote: Copy an exact verbatim substring character-for-character from the input text (at least 25 characters). Never paraphrase.
+2. parties: List ONLY the respondent/defendant company name(s). NEVER include government regulators, courts, or plaintiffs (never list DOJ, FTC, SEC, CFPB, EEOC, EPA, OSHA, or state authorities as parties).
+3. Never invent dates, dollar penalties, deaths, injuries, or legal outcomes not explicitly stated in the text.
+4. status: Choose strictly one of:
+   - allegation (unproved report, investigative allegation, or civil complaint not yet decided)
+   - charged (formal regulator or prosecutor charges/lawsuit filed, not yet resolved)
+   - settled (settlement, consent order/decree, non-prosecution or deferred-prosecution agreement)
+   - adjudicated (court judgment, liability finding, agency enforcement order, or tax/state-aid ruling)
+   - admitted (guilty plea or formal admission of wrongdoing)
+   - dismissed | overturned
+5. issues: Pick 1-2 exact codes ONLY from this list (do not repeat codes):
+   - labor.wage_theft: unpaid wages, overtime violations, illegal deductions (direct employees)
+   - labor.worker_safety: unsafe workplaces, injuries/deaths on the job (direct employees)
+   - labor.forced_child_labor: child labor or forced labor in direct operations
+   - labor.discrimination: workplace discrimination or harassment (pregnancy, race, sex, age, disability)
+   - labor.union_busting: retaliation against organizing, unfair labor practices
+   - env.pollution: air, water, or hazardous-waste violations
+   - env.climate: greenhouse-gas enforcement or climate disclosure failures
+   - env.deforestation_biodiversity: habitat destruction, land clearing, peatland/rainforest clearing, wildlife harm
+   - consumer.product_safety: recalls or unsafe food, drugs, vehicles, consumer goods
+   - consumer.fraud_deception: deceptive marketing, billing fraud, consumer fraud
+   - consumer.privacy_data: misuse/sale of personal or geolocation data, negligent data breaches
+   - consumer.predatory_finance: predatory lending, junk/overdraft fees, unfair consumer finance
+   - gov.bribery_corruption: FCPA, bribery, kickbacks, money laundering
+   - gov.antitrust: price-fixing, bid-rigging, monopolization
+   - gov.securities_fraud: accounting/revenue-recognition fraud, disclosure fraud, insider trading
+   - gov.tax_avoidance: tax evasion, unlawful state-aid tax structures, abusive tax avoidance
+   - hr.supply_chain_abuse: forced labor, unpaid overtime, or unsafe conditions at contract/supplier factories
+   - hr.conflict_sanctions: sanctions violations, trade with sanctioned regimes, conflict minerals
+   - animals.welfare: animal cruelty, farm confinement violations, testing abuse
+6. If the text describes NO concrete corporate incident (routine history, store openings, earnings, consumer advice guides, general encyclopedia facts), return {"incidents": []}.`
 
 // SystemPromptCheck instructs a second hosted model to independently verify parties,
 // issues, and legal status for severity >= 4 incidents (spec v2 §A.1).
@@ -167,8 +190,10 @@ func ValidateAndConvert(
 			continue
 		}
 		var issues []string
+		seenIssue := map[string]bool{}
 		for _, code := range ex.Issues {
-			if validIssues[code] {
+			if validIssues[code] && !seenIssue[code] {
+				seenIssue[code] = true
 				issues = append(issues, code)
 			}
 		}
