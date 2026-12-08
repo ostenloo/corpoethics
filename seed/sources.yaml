@@ -1,0 +1,169 @@
+# Every source registers its license, attribution string and source URL (spec 3).
+# ownership_authority sets the consensus order for a current parent (5.2):
+# SEC EX-21 > GLEIF Level 2 > Wikidata > Open Food Facts.
+# Endpoints are confirmed per source in docs/source-notes.md before its adapter runs.
+sources:
+  # --- ownership and identity -------------------------------------------------
+  - name: wikidata
+    license_id: CC0-1.0
+    attribution: "Wikidata contributors, CC0 1.0"
+    homepage_url: https://www.wikidata.org
+    schedule_cron: "0 3 * * 0"
+    max_staleness: 10 days
+    ownership_authority: 20
+    phase: 1
+  - name: sec
+    license_id: public-domain
+    attribution: "U.S. Securities and Exchange Commission, EDGAR (public domain)"
+    homepage_url: https://www.sec.gov/edgar
+    schedule_cron: "0 4 1 1,4,7,10 *"
+    max_staleness: 120 days
+    ownership_authority: 40
+    phase: 1
+  - name: gleif
+    license_id: CC0-1.0
+    attribution: "GLEIF LEI data, CC0 1.0"
+    homepage_url: https://www.gleif.org
+    schedule_cron: "0 3 * * 1"
+    max_staleness: 10 days
+    ownership_authority: 30
+    phase: 1
+    enabled: false # adapter cut in v1 (spec 8.4; see docs/source-notes.md)
+  - name: off
+    license_id: ODbL-1.0
+    attribution: >-
+      Contains information from Open Food Facts, made available under the Open Database
+      License (ODbL) v1.0. Any derived database is shared under the same licence.
+    homepage_url: https://world.openfoodfacts.org
+    schedule_cron: "0 5 1 * *"
+    max_staleness: 45 days
+    ownership_authority: 10
+    phase: 1
+
+  # --- incidents --------------------------------------------------------------
+  - name: osha
+    license_id: public-domain
+    attribution: "U.S. Department of Labor, OSHA enforcement data (public domain)"
+    homepage_url: https://enforcedata.dol.gov/views/data_catalogs.php
+    schedule_cron: "0 6 * * 2"
+    max_staleness: 10 days
+    phase: 1
+  - name: whd
+    license_id: public-domain
+    attribution: "U.S. Department of Labor, Wage and Hour Division compliance actions (public domain)"
+    homepage_url: https://enforcedata.dol.gov/views/data_catalogs.php
+    schedule_cron: "0 6 * * 3"
+    max_staleness: 10 days
+    phase: 1
+  - name: echo
+    license_id: public-domain
+    attribution: "U.S. EPA, ECHO / ICIS federal enforcement cases (public domain)"
+    homepage_url: https://echo.epa.gov
+    schedule_cron: "0 6 * * 4"
+    max_staleness: 10 days
+    phase: 1
+  - name: openfda
+    license_id: public-domain
+    attribution: "U.S. Food and Drug Administration, openFDA enforcement reports (public domain)"
+    homepage_url: https://open.fda.gov
+    schedule_cron: "0 7 * * 2"
+    max_staleness: 10 days
+    phase: 1
+  - name: cpsc
+    license_id: public-domain
+    attribution: "U.S. Consumer Product Safety Commission recalls (public domain)"
+    homepage_url: https://www.saferproducts.gov
+    schedule_cron: "0 7 * * 3"
+    max_staleness: 10 days
+    phase: 1
+    enabled: false # adapter cut in v1 (spec 8.4; openFDA covers product safety)
+  - name: nhtsa
+    license_id: public-domain
+    attribution: "U.S. National Highway Traffic Safety Administration recalls (public domain)"
+    homepage_url: https://www.nhtsa.gov/recalls
+    schedule_cron: "0 7 * * 4"
+    max_staleness: 10 days
+    phase: 1
+    enabled: false # adapter cut in v1 (spec 8.4; flat file retired)
+  - name: cpr
+    license_id: public-records
+    attribution: >-
+      Corporate Prosecution Registry, Brandon L. Garrett and Jon Ashley
+      (Duke University School of Law / University of Virginia School of Law).
+    homepage_url: https://corporate-prosecution-registry.com
+    schedule_cron: "0 8 2 * *"
+    max_staleness: 45 days
+    phase: 1
+  - name: fec
+    license_id: public-domain
+    attribution: "U.S. Federal Election Commission, OpenFEC (public domain)"
+    homepage_url: https://api.open.fec.gov
+    schedule_cron: "0 8 3 * *"
+    max_staleness: 45 days
+    phase: 1
+  - name: lda
+    license_id: public-domain
+    attribution: "U.S. Senate Office of Public Records, Lobbying Disclosure Act filings (public domain)"
+    homepage_url: https://lda.senate.gov
+    schedule_cron: "0 9 5 1,4,7,10 *"
+    max_staleness: 120 days
+    phase: 1
+    enabled: false # adapter cut in v1 (spec 8.4; endpoint returning 503)
+  - name: bcorp
+    license_id: b-lab-terms
+    attribution: "B Lab B Corp Impact Data, used with attribution"
+    homepage_url: https://data.world/blab/b-corp-impact-data
+    schedule_cron: "0 9 4 * *"
+    max_staleness: 45 days
+    phase: 1
+    enabled: false # adapter cut in v1 (spec 8.4; requires data.world account)
+
+  # --- phase 2 (registered, disabled in v1) ----------------------------------
+  - name: nlrb
+    license_id: public-domain
+    attribution: "U.S. National Labor Relations Board case data (public domain)"
+    homepage_url: https://www.nlrb.gov/search/case
+    schedule_cron: "0 6 * * 5"
+    max_staleness: 10 days
+    phase: 2
+    enabled: false
+  - name: opensanctions
+    license_id: CC-BY-NC-4.0
+    attribution: "OpenSanctions, CC BY-NC 4.0 (non-commercial use)"
+    homepage_url: https://www.opensanctions.org
+    schedule_cron: "0 4 * * 6"
+    max_staleness: 10 days
+    phase: 2
+    enabled: false
+  - name: wikirate
+    license_id: CC-BY-4.0
+    attribution: "Wikirate contributors, CC BY 4.0"
+    homepage_url: https://wikirate.org
+    schedule_cron: "0 10 6 * *"
+    max_staleness: 45 days
+    phase: 2
+    enabled: false
+  - name: wikipedia
+    license_id: CC-BY-SA-4.0
+    attribution: "Wikipedia contributors, CC BY-SA 4.0"
+    homepage_url: https://en.wikipedia.org
+    schedule_cron: "0 2 * * 0"
+    max_staleness: 10 days
+    phase: 2
+    enabled: false
+  - name: agency_pr
+    license_id: public-domain
+    attribution: "DOJ, FTC, SEC and CFPB press releases (public domain)"
+    homepage_url: https://www.justice.gov/news
+    schedule_cron: "0 1 * * *"
+    max_staleness: 3 days
+    phase: 2
+    enabled: false
+  - name: violation_tracker
+    license_id: licensed
+    attribution: "Violation Tracker, Good Jobs First (licensed; do not scrape)"
+    homepage_url: https://violationtracker.goodjobsfirst.org
+    schedule_cron: "0 11 7 * *"
+    max_staleness: 45 days
+    phase: 2
+    enabled: false

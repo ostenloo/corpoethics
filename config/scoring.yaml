@@ -1,0 +1,105 @@
+# All scoring constants live here and are versioned with the scores (spec 6).
+# Changing any value means bumping `version`: entity_issue_scores records the version
+# that produced each row, and the API returns it as `scoring_version`.
+version: "2026.12.1"
+
+# 6.2 Severity rubric. Severity is the HIGHEST rule that matches; `points` is the
+# base contribution of an incident at that severity.
+severity_points:
+  1: 1
+  2: 3
+  3: 9
+  4: 27
+  5: 81
+
+# Thresholds the rubric reads (6.2). Rules are evaluated 5 -> 1 and the first hit wins.
+severity_rules:
+  level_5:
+    deaths: true                    # any fatality
+    criminal_conviction: true       # conviction or guilty plea
+    penalty_usd_min: 100000000
+    forced_or_child_labor: true
+    affected_count_min: 1000000
+  level_4:
+    penalty_usd_min: 10000000
+    penalty_usd_max: 100000000
+    osha_willful_or_repeat: true
+    serious_injuries: true
+    affected_count_min: 100000
+    affected_count_max: 1000000
+  level_3:
+    penalty_usd_min: 1000000
+    penalty_usd_max: 10000000
+    osha_serious_penalty_min: 50000
+    affected_count_min: 10000
+    affected_count_max: 100000
+  level_2:
+    penalty_usd_min: 100000
+    penalty_usd_max: 1000000
+  # level 1 is the fallback: anything smaller, or no measurable penalty
+
+# 6.2 Status multiplier. Dismissed and overturned score zero but are still shown.
+status_multipliers:
+  adjudicated: 1.0
+  admitted:    1.0
+  settled:     0.8
+  charged:     0.6
+  allegation:  0.3
+  dismissed:   0.0
+  overturned:  0.0
+
+# 6.2 Recency: half-life in years, measured from announced_on.
+half_life_years: 5
+
+# 6.3 Roll-up weights.
+rollup:
+  controlled: 1.0        # a controlled subsidiary or brand
+  franchise: 0.25        # FRANCHISE_WEIGHT (5.3)
+  pre_acquisition: 0.25  # incidents dated before the parent acquired the subsidiary
+  max_depth: 12
+
+# 6.3 Size normalization. Revenue in billions USD; employees / 10,000 is the fallback;
+# with neither, the factor is 1 and the score carries the size_unknown flag.
+size_normalization:
+  employees_per_billion: 10000
+  min_divisor: 1.0
+
+# 6.4 Coverage. `good` = a v1 structured source covers this issue for this kind of
+# entity; `thin` = one weak signal only; `none` = nothing looked, score is null.
+coverage:
+  thin_max_evidence: 1   # <= this many evidence rows on a covered issue is "thin"
+
+# 6.7 Personalization.
+personalization:
+  dealbreaker_min_severity: 4
+  dealbreaker_statuses: [adjudicated, admitted, settled]
+  usage_weights:         # how often the user touches the product
+    daily: 1.0
+    weekly: 0.6
+    monthly: 0.3
+    rarely: 0.1
+
+# 6.8 Alternatives.
+alternatives:
+  min_coverage_share: 0.70   # of the user's weighted issues, coverage must be != none
+  min_score_gain: 10         # must beat the current personal score by this much
+  limit: 3
+
+# 5.3 Party-resolution thresholds, tuned against the hand-labelled sample (8.1).
+resolution:
+  fuzzy_auto_min: 0.85       # >= this, with compatible country and industry -> auto
+  fuzzy_review_min: 0.60     # 0.60 .. 0.85 -> needs_review with top candidates stored
+  review_candidates: 5
+  prefilter_min: 0.50        # high-volume sources: skip rows below this before resolving
+  user_input_min: 0.50       # below this, the input is logged to unresolved_inputs
+
+# 5.5 Deduplication.
+dedupe:
+  window_days: 60
+  penalty_tolerance: 0.05    # merge automatically only within this relative difference
+
+# 8.1 Evaluation-set pass bars. `ce eval` exits non-zero below them.
+eval_bars:
+  ownership_exact: 0.95
+  ownership_conflict_flagged: 1.00
+  party_precision: 0.98

@@ -1,0 +1,39 @@
+# NAICS -> Wikidata industry crosswalk, used to disambiguate same-name entities during
+# party resolution (spec 5.3, tier 2). Keys are NAICS prefixes, longest match wins.
+# wikidata lists industry QIDs that are compatible with that NAICS sector.
+industries:
+  "11":   { name: Agriculture, forestry, fishing and hunting, wikidata: [Q11451, Q1778629] }
+  "21":   { name: Mining and extraction,                      wikidata: [Q44497, Q11476] }
+  "22":   { name: Utilities,                                   wikidata: [Q1092177, Q174834] }
+  "23":   { name: Construction,                                wikidata: [Q385378] }
+  "31":   { name: Food manufacturing,                          wikidata: [Q1224476, Q188872] }
+  "311":  { name: Food manufacturing,                          wikidata: [Q1224476] }
+  "3121": { name: Beverage manufacturing,                      wikidata: [Q2985994] }
+  "3131": { name: Textile mills,                               wikidata: [Q1845403] }
+  "3152": { name: Apparel manufacturing,                       wikidata: [Q1316667] }
+  "32":   { name: Paper, chemicals and plastics,               wikidata: [Q880371, Q14944850] }
+  "3254": { name: Pharmaceutical manufacturing,                wikidata: [Q507443] }
+  "33":   { name: Durable goods manufacturing,                 wikidata: [Q187939] }
+  "3361": { name: Motor vehicle manufacturing,                 wikidata: [Q190117] }
+  "3341": { name: Computer and electronics manufacturing,      wikidata: [Q880371, Q1137109] }
+  "42":   { name: Wholesale trade,                             wikidata: [Q1572891] }
+  "44":   { name: Retail trade,                                wikidata: [Q507619, Q216107] }
+  "445":  { name: Food and beverage retail,                    wikidata: [Q2589061] }
+  "452":  { name: General merchandise retail,                  wikidata: [Q507619] }
+  "48":   { name: Transportation,                              wikidata: [Q319224] }
+  "4811": { name: Air transportation,                          wikidata: [Q46970] }
+  "51":   { name: Information and media,                       wikidata: [Q1331793, Q11030] }
+  "5112": { name: Software publishing,                         wikidata: [Q1058914] }
+  "5173": { name: Telecommunications,                          wikidata: [Q2143634] }
+  "5182": { name: Data processing and hosting,                 wikidata: [Q1641122] }
+  "52":   { name: Finance and insurance,                       wikidata: [Q837171, Q806718] }
+  "5221": { name: Depository credit (banks),                   wikidata: [Q22687] }
+  "5241": { name: Insurance carriers,                          wikidata: [Q1368636] }
+  "53":   { name: Real estate and leasing,                     wikidata: [Q1021711] }
+  "54":   { name: Professional and technical services,         wikidata: [Q1639780] }
+  "56":   { name: Administrative and waste services,           wikidata: [Q1639780] }
+  "62":   { name: Health care,                                 wikidata: [Q31207] }
+  "71":   { name: Arts, entertainment and recreation,          wikidata: [Q11635] }
+  "72":   { name: Accommodation and food service,              wikidata: [Q11707, Q27686] }
+  "7225": { name: Restaurants,                                 wikidata: [Q11707] }
+  "81":   { name: Other services,                              wikidata: [Q1639780] }

@@ -1,0 +1,431 @@
+package sources
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/ostenloo/corpoethics/internal/db"
+	"github.com/ostenloo/corpoethics/internal/resolve"
+	"github.com/ostenloo/corpoethics/internal/score"
+)
+
+// Loader writes records to the database inside the caller's transaction. Every
+// adapter embeds one, so all sources share the same upsert SQL, the same severity
+// rubric and the same idempotency keys.
+//
+// Reads and writes both go through the transaction, so a record that creates an
+// entity and then references it sees its own work.
+type Loader struct {
+	DB         *db.DB
+	Cfg        *score.Config
+	SourceID   int16
+	SourceName string
+	Log        *slog.Logger
+
+	// cache maps an entity reference to its id for the duration of a run. Bulk
+	// sources name the same parent thousands of times.
+	cache map[string]uuid.UUID
+}
+
+// NewLoader builds a loader for one source.
+func NewLoader(d *db.DB, cfg *score.Config, sourceID int16, sourceName string, log *slog.Logger) *Loader {
+	return &Loader{DB: d, Cfg: cfg, SourceID: sourceID, SourceName: sourceName,
+		Log: log, cache: map[string]uuid.UUID{}}
+}
+
+// ErrAmbiguousEntity means a reference matched several entities, so the record was
+// skipped rather than attached to a guess.
+var ErrAmbiguousEntity = errors.New("entity reference is ambiguous")
+
+// ErrUnknownEntity means a reference matched nothing and the record did not ask for
+// the entity to be created.
+var ErrUnknownEntity = errors.New("entity reference matched nothing")
+
+// ErrSkip marks a record a source deliberately declined to emit: a row whose crime
+// code has no honest home in the taxonomy, a compliance action that established no
+// findings, an inspection that found nothing. It is a judgement the adapter made, not
+// a failure, so the run counts it separately and its rate never makes a run partial.
+var ErrSkip = errors.New("record skipped by the source")
+
+// Skip returns an ErrSkip carrying the reason, for an adapter to hand back from Parse.
+func Skip(format string, args ...any) error {
+	return fmt.Errorf("%w: %s", ErrSkip, fmt.Sprintf(format, args...))
+}
+
+// Load dispatches one record to the right writer.
+func (l *Loader) Load(ctx context.Context, tx pgx.Tx, rec Record) error {
+	switch r := rec.(type) {
+	case EntityRecord:
+		return l.loadEntity(ctx, tx, r)
+	case EdgeRecord:
+		return l.loadEdge(ctx, tx, r)
+	case IncidentRecord:
+		return l.loadIncident(ctx, tx, r)
+	case PoliticalRecord:
+		return l.loadPolitical(ctx, tx, r)
+	case RatingRecord:
+		return l.loadRating(ctx, tx, r)
+	case ReviewRecord:
+		return l.loadReview(ctx, tx, r)
+	default:
+		return fmt.Errorf("loader: unknown record type %T", rec)
+	}
+}
+
+// ResetCache clears the per-run entity cache.
+func (l *Loader) ResetCache() { l.cache = map[string]uuid.UUID{} }
+
+func refKey(r EntityRef) string {
+	switch {
+	case r.QID != "":
+		return "qid:" + r.QID
+	case r.Scheme != "" && r.Value != "":
+		return r.Scheme + ":" + r.Value
+	default:
+		return "name:" + string(r.Kind) + ":" + resolve.Normalize(r.Name)
+	}
+}
+
+// Resolve finds or creates the entity a reference points at.
+func (l *Loader) Resolve(ctx context.Context, tx pgx.Tx, ref EntityRef) (uuid.UUID, error) {
+	key := refKey(ref)
+	if id, ok := l.cache[key]; ok {
+		return id, nil
+	}
+	id, err := l.resolveUncached(ctx, tx, ref)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	l.cache[key] = id
+	return id, nil
+}
+
+func (l *Loader) resolveUncached(ctx context.Context, tx pgx.Tx, ref EntityRef) (uuid.UUID, error) {
+	kind := ref.Kind
+	if kind == "" {
+		kind = db.KindCompany
+	}
+
+	// A Wikidata QID is a stable identity of its own.
+	if ref.QID != "" {
+		var id uuid.UUID
+		err := tx.QueryRow(ctx, l.DB.SQL("UpsertEntityByQID"), string(kind), nameOr(ref.Name, ref.QID),
+			ref.QID, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil).Scan(&id)
+		if err != nil {
+			return uuid.Nil, fmt.Errorf("resolve qid %s: %w", ref.QID, err)
+		}
+		return id, nil
+	}
+
+	// A deterministic identifier.
+	if ref.Scheme != "" && ref.Value != "" {
+		var id uuid.UUID
+		err := tx.QueryRow(ctx, l.DB.SQL("EntityByIdentifier"), ref.Scheme, ref.Value).Scan(&id)
+		if err == nil {
+			return id, nil
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return uuid.Nil, err
+		}
+		if !ref.CreateIfMissing {
+			return uuid.Nil, fmt.Errorf("%w: %s=%s", ErrUnknownEntity, ref.Scheme, ref.Value)
+		}
+		id, err = l.insertEntity(ctx, tx, kind, nameOr(ref.Name, ref.Value))
+		if err != nil {
+			return uuid.Nil, err
+		}
+		if _, err := tx.Exec(ctx, l.DB.SQL("UpsertIdentifier"), id, ref.Scheme, ref.Value, l.SourceID); err != nil {
+			return uuid.Nil, err
+		}
+		if err := l.insertAlias(ctx, tx, id, nameOr(ref.Name, ref.Value), db.AliasLabel); err != nil {
+			return uuid.Nil, err
+		}
+		return id, nil
+	}
+
+	// By name, through the exact normalized alias.
+	norm := resolve.Normalize(ref.Name)
+	if norm == "" {
+		return uuid.Nil, fmt.Errorf("%w: empty name", ErrUnknownEntity)
+	}
+	rows, err := tx.Query(ctx, l.DB.SQL("ExactAliasCandidates"), norm)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	var matches []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		var k, name, aliasType string
+		var country, industry *string
+		if err := rows.Scan(&id, &k, &name, &country, &industry, &aliasType); err != nil {
+			rows.Close()
+			return uuid.Nil, err
+		}
+		matches = append(matches, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return uuid.Nil, err
+	}
+
+	switch {
+	case len(matches) == 1:
+		return matches[0], nil
+	case len(matches) > 1:
+		return uuid.Nil, fmt.Errorf("%w: %q matches %d entities", ErrAmbiguousEntity, ref.Name, len(matches))
+	case !ref.CreateIfMissing:
+		return uuid.Nil, fmt.Errorf("%w: %q", ErrUnknownEntity, ref.Name)
+	}
+	id, err := l.insertEntity(ctx, tx, kind, ref.Name)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	if err := l.insertAlias(ctx, tx, id, ref.Name, db.AliasLabel); err != nil {
+		return uuid.Nil, err
+	}
+	return id, nil
+}
+
+func (l *Loader) insertEntity(ctx context.Context, tx pgx.Tx, kind db.Kind, name string) (uuid.UUID, error) {
+	var id uuid.UUID
+	err := tx.QueryRow(ctx, l.DB.SQL("InsertEntity"), string(kind), name,
+		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil).Scan(&id)
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("insert entity %q: %w", name, err)
+	}
+	return id, nil
+}
+
+func (l *Loader) insertAlias(ctx context.Context, tx pgx.Tx, id uuid.UUID, alias, aliasType string) error {
+	norm := resolve.Normalize(alias)
+	if norm == "" {
+		return nil
+	}
+	_, err := tx.Exec(ctx, l.DB.SQL("UpsertAlias"), id, alias, norm, aliasType, l.SourceID)
+	return err
+}
+
+func (l *Loader) loadEntity(ctx context.Context, tx pgx.Tx, r EntityRecord) error {
+	ref := r.Ref
+	if ref.Name == "" {
+		ref.Name = r.Name
+	}
+	if ref.Kind == "" {
+		ref.Kind = r.Kind
+	}
+	ref.CreateIfMissing = true
+	id, err := l.Resolve(ctx, tx, ref)
+	if err != nil {
+		return err
+	}
+
+	f := r.Facts
+	if _, err := tx.Exec(ctx, l.DB.SQL("UpdateEntityFacts"), id, f.Country, f.Website,
+		f.Description, f.RevenueUSD, f.RevenueYear, f.Employees, f.EmployeesYear,
+		f.IsPublic, f.IndustryCode); err != nil {
+		return fmt.Errorf("update facts for %q: %w", r.Name, err)
+	}
+	if err := l.insertAlias(ctx, tx, id, r.Name, db.AliasLabel); err != nil {
+		return err
+	}
+	for _, a := range r.Aliases {
+		if err := l.insertAlias(ctx, tx, id, a.Name, a.Type); err != nil {
+			return err
+		}
+	}
+	for scheme, value := range r.Keys {
+		if value == "" {
+			continue
+		}
+		// A key already claimed by another entity is a real conflict: leave it with
+		// its owner and ask for a human decision rather than repointing it.
+		var owner uuid.UUID
+		err := tx.QueryRow(ctx, l.DB.SQL("UpsertIdentifier"), id, scheme, value, l.SourceID).Scan(&owner)
+		if errors.Is(err, pgx.ErrNoRows) {
+			if err := tx.QueryRow(ctx, l.DB.SQL("EntityByIdentifier"), scheme, value).Scan(&owner); err != nil {
+				return err
+			}
+			if owner != id {
+				if err := l.enqueueReview(ctx, tx, db.ReviewIdentifierClash, map[string]any{
+					"scheme": scheme, "value": value, "claimed_by": owner,
+					"also_claimed_by": id, "source": l.SourceName,
+				}, nil); err != nil {
+					return err
+				}
+			}
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("claim %s=%s: %w", scheme, value, err)
+		}
+	}
+	for _, c := range r.Categories {
+		if _, err := tx.Exec(ctx, l.DB.SQL("UpsertEntityCategory"), id, c, l.SourceID); err != nil {
+			return fmt.Errorf("tag %q with %s: %w", r.Name, c, err)
+		}
+	}
+	for _, g := range r.GTINs {
+		if g.Code == "" {
+			continue
+		}
+		var name *string
+		if g.Name != "" {
+			name = &g.Name
+		}
+		if _, err := tx.Exec(ctx, l.DB.SQL("UpsertProductCode"), g.Code, id, name, l.SourceID); err != nil {
+			return fmt.Errorf("map gtin %s: %w", g.Code, err)
+		}
+	}
+	return nil
+}
+
+func (l *Loader) loadEdge(ctx context.Context, tx pgx.Tx, r EdgeRecord) error {
+	child, err := l.Resolve(ctx, tx, r.Child)
+	if err != nil {
+		return fmt.Errorf("edge %s child: %w", r.ID, err)
+	}
+	parent, err := l.Resolve(ctx, tx, r.Parent)
+	if err != nil {
+		return fmt.Errorf("edge %s parent: %w", r.ID, err)
+	}
+	if child == parent {
+		return nil // a source naming a company as its own parent is noise, not data
+	}
+	var id int64
+	err = tx.QueryRow(ctx, l.DB.SQL("UpsertOwnershipEdge"), child, parent, r.Relation,
+		r.StakePct, r.ValidFrom, r.ValidTo, l.SourceID, r.ID, r.RawFileID).Scan(&id)
+	if err != nil {
+		return fmt.Errorf("upsert edge %s: %w", r.ID, err)
+	}
+	return nil
+}
+
+func (l *Loader) loadIncident(ctx context.Context, tx pgx.Tx, r IncidentRecord) error {
+	if len(r.Evidence) == 0 {
+		return fmt.Errorf("incident %s has no evidence; every incident must link to its record", r.ID)
+	}
+	if len(r.Issues) == 0 {
+		return fmt.Errorf("incident %s has no issue codes", r.ID)
+	}
+
+	// Severity comes from the rubric, computed from the record's own fields, so every
+	// source scores alike and severity_basis says which rule fired (6.2).
+	severity, basis := l.Cfg.Severity(r.Facts)
+
+	dedupeKey := r.DedupeKey
+	if dedupeKey == "" {
+		dedupeKey = l.SourceName + "|" + r.ID
+	}
+	confidence := r.Confidence
+	if confidence == 0 {
+		confidence = 1 // a structured record is as certain as its source
+	}
+
+	var id uuid.UUID
+	err := tx.QueryRow(ctx, l.DB.SQL("UpsertIncident"),
+		r.Title, r.Summary, r.Status, severity, basis, r.OccurredFrom, r.OccurredTo,
+		r.AnnouncedOn, r.Facts.PenaltyUSD, r.Facts.AffectedCount,
+		nullIfEmpty(r.Agency), nullIfEmpty(r.Jurisdiction), nullIfEmpty(r.Country),
+		"structured", nil, confidence, dedupeKey, l.SourceID, r.ID).Scan(&id)
+	if err != nil {
+		return fmt.Errorf("upsert incident %s: %w", r.ID, err)
+	}
+
+	for _, code := range r.Issues {
+		if _, err := tx.Exec(ctx, l.DB.SQL("UpsertIncidentIssue"), id, code); err != nil {
+			return fmt.Errorf("incident %s issue %s: %w", r.ID, code, err)
+		}
+	}
+	if _, err := tx.Exec(ctx, l.DB.SQL("DeleteIncidentIssuesNotIn"), id, r.Issues); err != nil {
+		return err
+	}
+	for _, e := range r.Evidence {
+		if e.RawFileID == nil {
+			e.RawFileID = r.RawFileID
+		}
+		var evID int64
+		if err := tx.QueryRow(ctx, l.DB.SQL("UpsertEvidence"), id, e.URL, e.Publisher,
+			e.PublishedOn, e.ArchivedURL, e.Quote, e.Verified, e.RawFileID).Scan(&evID); err != nil {
+			return fmt.Errorf("incident %s evidence: %w", r.ID, err)
+		}
+	}
+
+	// Parties land unmatched; the resolve stage attaches them to entities (5.3).
+	for _, p := range r.Parties {
+		if p.RawName == "" {
+			continue
+		}
+		role := p.Role
+		if role == "" {
+			role = db.RoleRespondent
+		}
+		if _, err := tx.Exec(ctx, l.DB.SQL("UpsertParty"), id, p.RawName, role,
+			nil, nil, nil, db.MatchUnmatched); err != nil {
+			return fmt.Errorf("incident %s party %q: %w", r.ID, p.RawName, err)
+		}
+	}
+	return nil
+}
+
+func (l *Loader) loadPolitical(ctx context.Context, tx pgx.Tx, r PoliticalRecord) error {
+	entity, err := l.Resolve(ctx, tx, r.Entity)
+	if err != nil {
+		return fmt.Errorf("political %s: %w", r.ID, err)
+	}
+	_, err = tx.Exec(ctx, l.DB.SQL("UpsertPoliticalFlow"), entity, r.Cycle, r.Channel,
+		r.Party, r.IssueCode, r.AmountUSD, l.SourceID, r.ID)
+	return err
+}
+
+func (l *Loader) loadRating(ctx context.Context, tx pgx.Tx, r RatingRecord) error {
+	entity, err := l.Resolve(ctx, tx, r.Entity)
+	if err != nil {
+		return fmt.Errorf("rating %s: %w", r.ID, err)
+	}
+	_, err = tx.Exec(ctx, l.DB.SQL("UpsertRating"), entity, l.SourceID, r.Metric, r.Value,
+		r.ScaleMin, r.ScaleMax, r.HigherIsBetter, r.Year, r.URL, r.ID)
+	return err
+}
+
+func (l *Loader) loadReview(ctx context.Context, tx pgx.Tx, r ReviewRecord) error {
+	return l.enqueueReview(ctx, tx, r.Kind, r.Subject, r.Candidates)
+}
+
+func (l *Loader) enqueueReview(ctx context.Context, tx pgx.Tx, kind string, subject, candidates any) error {
+	subjectJSON, err := json.Marshal(subject)
+	if err != nil {
+		return err
+	}
+	var candJSON []byte
+	if candidates != nil {
+		if candJSON, err = json.Marshal(candidates); err != nil {
+			return err
+		}
+	}
+	var id int64
+	err = tx.QueryRow(ctx, l.DB.SQL("EnqueueReview"), kind, subjectJSON, candJSON).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil // already queued
+	}
+	return err
+}
+
+func nameOr(name, fallback string) string {
+	if name != "" {
+		return name
+	}
+	return fallback
+}
+
+func nullIfEmpty(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}

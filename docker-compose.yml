@@ -1,0 +1,70 @@
+# Home-server deploy (spec 2). Public traffic reaches the API only through a tunnel
+# (Cloudflare Tunnel or Tailscale Funnel); Postgres is never exposed.
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: corpoethics
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-corpoethics}
+      POSTGRES_DB: corpoethics
+    command:
+      - postgres
+      - -c
+      - max_connections=200
+      - -c
+      - shared_buffers=1GB
+      - -c
+      - work_mem=64MB
+      - -c
+      - maintenance_work_mem=512MB
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      # Bound to loopback by default; to the tailnet IP on the home server via
+      # DB_BIND_ADDR in .env. Never bound to a public interface.
+      - "${DB_BIND_ADDR:-127.0.0.1}:5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U corpoethics -d corpoethics"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build:
+      context: .
+      target: api
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://corpoethics:${POSTGRES_PASSWORD:-corpoethics}@db:5432/corpoethics?sslmode=disable
+      MIGRATE_ON_START: "true"
+      ADMIN_TOKEN: ${ADMIN_TOKEN:?set ADMIN_TOKEN in .env}
+      RAW_DIR: /data/raw
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "${API_BIND_ADDR:-127.0.0.1}:8088:8080"
+    volumes:
+      - rawdata:/data/raw
+
+  worker:
+    build:
+      context: .
+      target: worker
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://corpoethics:${POSTGRES_PASSWORD:-corpoethics}@db:5432/corpoethics?sslmode=disable
+      RAW_DIR: /data/raw
+      SEC_USER_AGENT: ${SEC_USER_AGENT:-corpoethics (set SEC_USER_AGENT to name + contact email)}
+      FEC_API_KEY: ${FEC_API_KEY:-}
+      LLM_ENABLED: "false"
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - rawdata:/data/raw
+
+volumes:
+  pgdata:
+  rawdata:

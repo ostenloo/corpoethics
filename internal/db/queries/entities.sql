@@ -1,0 +1,146 @@
+-- name: UpsertEntityByQID
+INSERT INTO entities (kind, name, wikidata_qid, country, website, description,
+                      revenue_usd, revenue_year, employees, employees_year,
+                      is_public, dissolved_on, industry_code, updated_at)
+VALUES ($1::entity_kind, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, now())
+ON CONFLICT (wikidata_qid) DO UPDATE SET
+  kind          = EXCLUDED.kind,
+  name          = EXCLUDED.name,
+  country       = coalesce(EXCLUDED.country, entities.country),
+  website       = coalesce(EXCLUDED.website, entities.website),
+  description   = coalesce(EXCLUDED.description, entities.description),
+  revenue_usd   = coalesce(EXCLUDED.revenue_usd, entities.revenue_usd),
+  revenue_year  = coalesce(EXCLUDED.revenue_year, entities.revenue_year),
+  employees     = coalesce(EXCLUDED.employees, entities.employees),
+  employees_year= coalesce(EXCLUDED.employees_year, entities.employees_year),
+  is_public     = coalesce(EXCLUDED.is_public, entities.is_public),
+  dissolved_on  = coalesce(EXCLUDED.dissolved_on, entities.dissolved_on),
+  industry_code = coalesce(EXCLUDED.industry_code, entities.industry_code),
+  updated_at    = now()
+RETURNING id;
+
+-- name: InsertEntity
+INSERT INTO entities (kind, name, country, website, description, revenue_usd,
+                      revenue_year, employees, employees_year, is_public,
+                      dissolved_on, industry_code)
+VALUES ($1::entity_kind, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+RETURNING id;
+
+-- name: UpdateEntityFacts
+UPDATE entities SET
+  country        = coalesce($2, country),
+  website        = coalesce($3, website),
+  description    = coalesce($4, description),
+  revenue_usd    = coalesce($5, revenue_usd),
+  revenue_year   = coalesce($6, revenue_year),
+  employees      = coalesce($7, employees),
+  employees_year = coalesce($8, employees_year),
+  is_public      = coalesce($9, is_public),
+  industry_code  = coalesce($10, industry_code),
+  updated_at     = now()
+WHERE id = $1;
+
+-- name: GetEntity
+SELECT id, kind::text, name, wikidata_qid, country, website, description,
+       revenue_usd, revenue_year, employees, employees_year, is_public,
+       dissolved_on, industry_code, updated_at
+FROM entities WHERE id = $1;
+
+-- name: GetEntities
+SELECT id, kind::text, name, wikidata_qid, country, website, description,
+       revenue_usd, revenue_year, employees, employees_year, is_public,
+       dissolved_on, industry_code, updated_at
+FROM entities WHERE id = ANY($1::uuid[]);
+
+-- name: UpsertIdentifier
+INSERT INTO entity_identifiers (entity_id, scheme, value, source_id)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (scheme, value) DO NOTHING
+RETURNING entity_id;
+
+-- name: EntityByIdentifier
+SELECT entity_id FROM entity_identifiers WHERE scheme = $1 AND value = $2;
+
+-- name: IdentifiersForEntity
+SELECT scheme, value FROM entity_identifiers WHERE entity_id = $1 ORDER BY scheme, value;
+
+-- name: UpsertAlias
+INSERT INTO entity_aliases (entity_id, alias, norm, alias_type, source_id)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (entity_id, norm, alias_type) DO NOTHING;
+
+-- name: ExactAliasCandidates
+SELECT e.id, e.kind::text, e.name, e.country, e.industry_code,
+       max(a.alias_type) AS alias_type
+FROM entity_aliases a
+JOIN entities e ON e.id = a.entity_id
+WHERE a.norm = $1
+GROUP BY e.id, e.kind, e.name, e.country, e.industry_code;
+
+-- name: FuzzyAliasCandidates
+-- pg_trgm similarity on norm (5.3 tier 3). The % operator uses the GIN index;
+-- similarity() then scores the survivors.
+SELECT e.id, e.kind::text, e.name, e.country, e.industry_code,
+       max(similarity(a.norm, $1)) AS score
+FROM entity_aliases a
+JOIN entities e ON e.id = a.entity_id
+WHERE a.norm % $1
+GROUP BY e.id, e.kind, e.name, e.country, e.industry_code
+HAVING max(similarity(a.norm, $1)) >= $2
+ORDER BY score DESC, e.name
+LIMIT $3;
+
+-- name: SearchEntities
+-- Typeahead and user product input (5.6): exact alias first, brands and products
+-- before companies, then trigram.
+SELECT e.id, e.kind::text, e.name, e.country,
+       max(CASE WHEN a.norm = $1 THEN 1.0 ELSE similarity(a.norm, $1) END)::real AS score
+FROM entity_aliases a
+JOIN entities e ON e.id = a.entity_id
+WHERE (a.norm = $1 OR a.norm % $1)
+  AND ($2::text IS NULL OR e.kind::text = $2)
+GROUP BY e.id, e.kind, e.name, e.country
+ORDER BY score DESC,
+         CASE e.kind WHEN 'product' THEN 0 WHEN 'brand' THEN 1 WHEN 'company' THEN 2 ELSE 3 END,
+         e.name
+LIMIT $3;
+
+-- name: UpsertProductCode
+INSERT INTO product_codes (gtin, entity_id, name, source_id)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (gtin) DO UPDATE SET
+  entity_id = coalesce(EXCLUDED.entity_id, product_codes.entity_id),
+  name      = coalesce(EXCLUDED.name, product_codes.name);
+
+-- name: ProductByGTIN
+SELECT p.gtin, p.name, p.entity_id, e.kind::text, e.name
+FROM product_codes p LEFT JOIN entities e ON e.id = p.entity_id
+WHERE p.gtin = $1;
+
+-- name: UpsertCategory
+INSERT INTO categories (code, name, parent_code) VALUES ($1, $2, $3)
+ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name, parent_code = EXCLUDED.parent_code;
+
+-- name: ListCategories
+SELECT code, name, parent_code FROM categories ORDER BY coalesce(parent_code, code), code;
+
+-- name: UpsertEntityCategory
+INSERT INTO entity_categories (entity_id, category_code, source_id) VALUES ($1, $2, $3)
+ON CONFLICT (entity_id, category_code) DO NOTHING;
+
+-- name: CategoriesForEntity
+SELECT c.code, c.name FROM entity_categories ec
+JOIN categories c ON c.code = ec.category_code
+WHERE ec.entity_id = $1 ORDER BY c.code;
+
+-- name: EntitiesInCategories
+SELECT DISTINCT ec.entity_id FROM entity_categories ec
+WHERE ec.category_code = ANY($1::text[]);
+
+-- name: CountEntitiesByKind
+SELECT kind::text, count(*) FROM entities GROUP BY kind ORDER BY kind;
+
+-- name: AllScorableEntities
+-- Entities that can carry a score: companies, brands and products. Funds, people and
+-- governments are identified for the graph but never scored.
+SELECT id FROM entities WHERE kind IN ('company', 'brand', 'product');

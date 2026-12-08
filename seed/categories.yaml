@@ -1,0 +1,85 @@
+# Hand-mapped consumer categories (spec 6.8): the "what do you use" step of the quiz
+# and the candidate pool for alternatives. Codes are stable; add, never rename.
+categories:
+  - code: grocery
+    name: Groceries
+    children:
+      - { code: grocery.chocolate,    name: Chocolate and candy }
+      - { code: grocery.coffee_tea,   name: Coffee and tea }
+      - { code: grocery.cereal,       name: Cereal and breakfast }
+      - { code: grocery.snacks,       name: Snacks and chips }
+      - { code: grocery.soft_drinks,  name: Soft drinks }
+      - { code: grocery.beer_wine,    name: Beer, wine and spirits }
+      - { code: grocery.dairy,        name: Dairy and eggs }
+      - { code: grocery.meat,         name: Meat and poultry }
+      - { code: grocery.produce,      name: Produce }
+      - { code: grocery.baby_food,    name: Baby food and formula }
+      - { code: grocery.pet_food,     name: Pet food }
+  - code: household
+    name: Household and personal care
+    children:
+      - { code: household.cleaning,   name: Cleaning products }
+      - { code: household.paper,      name: Paper goods }
+      - { code: household.personal,   name: Personal care and cosmetics }
+      - { code: household.otc_health, name: Over-the-counter health }
+  - code: retail
+    name: Retail
+    children:
+      - { code: retail.grocery_store, name: Grocery stores }
+      - { code: retail.general,       name: General and big-box retail }
+      - { code: retail.online,        name: Online marketplaces }
+      - { code: retail.warehouse,     name: Warehouse clubs }
+  - code: tech
+    name: Technology
+    children:
+      - { code: tech.smartphones,     name: Phones and tablets }
+      - { code: tech.computers,       name: Computers }
+      - { code: tech.software_cloud,  name: Software and cloud }
+      - { code: tech.social,          name: Social platforms }
+      - { code: tech.search,          name: Search and browsers }
+      - { code: tech.smart_home,      name: Smart home and wearables }
+  - code: media
+    name: Media
+    children:
+      - { code: media.streaming_video, name: Video streaming }
+      - { code: media.streaming_music, name: Music streaming }
+      - { code: media.games,           name: Games }
+      - { code: media.news,            name: News }
+  - code: telecom
+    name: Telecom
+    children:
+      - { code: telecom.mobile,       name: Mobile carriers }
+      - { code: telecom.internet,     name: Home internet and TV }
+  - code: finance
+    name: Finance
+    children:
+      - { code: finance.checking,     name: Banks and checking }
+      - { code: finance.credit_cards, name: Credit cards }
+      - { code: finance.brokerage,    name: Brokerage and retirement }
+      - { code: finance.payments,     name: Payments and transfers }
+      - { code: finance.insurance,    name: Insurance }
+  - code: apparel
+    name: Apparel
+    children:
+      - { code: apparel.clothing,     name: Clothing }
+      - { code: apparel.footwear,     name: Footwear }
+      - { code: apparel.fast_fashion, name: Fast fashion }
+  - code: transport
+    name: Transport
+    children:
+      - { code: transport.autos,      name: Cars and trucks }
+      - { code: transport.airlines,   name: Airlines }
+      - { code: transport.rideshare,  name: Ride-share and delivery }
+      - { code: transport.fuel,       name: Fuel and charging }
+  - code: home
+    name: Home
+    children:
+      - { code: home.appliances,      name: Appliances }
+      - { code: home.furniture,       name: Furniture }
+      - { code: home.hardware,        name: Hardware and improvement }
+  - code: food_service
+    name: Food service
+    children:
+      - { code: food_service.fast_food, name: Fast food }
+      - { code: food_service.coffee,    name: Coffee shops }
+      - { code: food_service.delivery,  name: Food delivery }

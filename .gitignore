@@ -1,0 +1,12 @@
+/data/
+/bin/
+.env
+.envrc.local
+*.test
+coverage.out
+docs/ex21-unparsed.csv
+
+# compiled binaries built in place
+/api
+/worker
+/ce

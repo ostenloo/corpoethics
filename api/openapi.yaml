@@ -1,0 +1,1237 @@
+openapi: 3.1.0
+info:
+  title: Corpoethics API
+  version: "1.0.0"
+  description: |
+    Corpoethics maps a consumer product or brand to its full ownership chain,
+    attaches sourced ethics incidents to every company in that chain, and returns a
+    personalised score from a user's chosen issue weights.
+
+    Conventions that hold for every endpoint under `/v1`:
+
+    - Every successful response carries `as_of` (the newest `computed_at` among the
+      data used), `scoring_version`, and an `attribution[]` list of the licences for
+      the sources behind it.
+    - Errors are RFC 7807 documents served as `application/problem+json`.
+    - Lists page with `?cursor=&limit=` (max 100) and return `next_cursor`.
+    - Responses send an `ETag`; a conditional request answers 304.
+    - A per-IP token bucket applies (60 requests a minute by default).
+    - There is no auth. A profile UUID is an unguessable capability link. Admin
+      routes require `ADMIN_TOKEN`.
+    - A score of `null` with `coverage: "none"` means no source looked. It never
+      means clean.
+  license:
+    name: Source data licences vary; see /v1/meta/sources
+    url: https://corpoethics.dev/licences
+
+servers:
+  - url: http://localhost:8080
+    description: Local
+  - url: https://api.corpoethics.dev
+    description: Home server, through a tunnel
+
+tags:
+  - name: catalog
+    description: The taxonomy and category tree that feed the quiz.
+  - name: entities
+    description: Companies, brands and products, their ownership and their incidents.
+  - name: profiles
+    description: "The one write flow: a quiz submission and the report built from it."
+  - name: meta
+    description: Source licences, freshness and coverage.
+  - name: admin
+    description: Review queue and ingest triggers. Requires ADMIN_TOKEN.
+
+paths:
+  /healthz:
+    get:
+      summary: Liveness
+      operationId: healthz
+      responses:
+        "200": { description: The process is up }
+  /readyz:
+    get:
+      summary: Readiness
+      operationId: readyz
+      responses:
+        "200": { description: The database is reachable }
+        "503": { description: A dependency is unavailable }
+  /metrics:
+    get:
+      summary: Prometheus metrics
+      operationId: metrics
+      responses:
+        "200":
+          description: Metrics in the Prometheus text format
+          content:
+            text/plain: {}
+
+  /v1/issues:
+    get:
+      tags: [catalog]
+      summary: Issue taxonomy
+      description: |
+        Every issue code with its description and polarity. `v1_sources` names the
+        structured sources that cover the issue; an issue with none returns
+        `coverage: "none"` everywhere, which the report states plainly.
+      operationId: listIssues
+      responses:
+        "200":
+          description: The taxonomy
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    required: [issues]
+                    properties:
+                      issues:
+                        type: array
+                        items: { $ref: "#/components/schemas/Issue" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /v1/categories:
+    get:
+      tags: [catalog]
+      summary: Consumer category tree
+      operationId: listCategories
+      responses:
+        "200":
+          description: The category tree
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    required: [categories]
+                    properties:
+                      categories:
+                        type: array
+                        items: { $ref: "#/components/schemas/Category" }
+
+  /v1/search:
+    get:
+      tags: [entities]
+      summary: Typeahead over brands, products and companies
+      description: |
+        Returns ranked candidates with a `match_confidence`. The client confirms:
+        the system never guesses silently.
+      operationId: search
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string, minLength: 1 }
+        - name: kind
+          in: query
+          schema:
+            type: string
+            enum: [company, brand, product, fund, government, person]
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Ranked candidates
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    required: [query, results]
+                    properties:
+                      query: { type: string }
+                      normalized: { type: string }
+                      results:
+                        type: array
+                        items: { $ref: "#/components/schemas/Candidate" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
+  /v1/products/gtin/{gtin}:
+    get:
+      tags: [entities]
+      summary: Barcode to product or brand
+      operationId: productByGTIN
+      parameters:
+        - name: gtin
+          in: path
+          required: true
+          schema: { type: string, pattern: "^[0-9]{8,14}$" }
+      responses:
+        "200":
+          description: The product and the entity behind it
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      gtin: { type: string }
+                      product_name: { type: [string, "null"] }
+                      entity: { $ref: "#/components/schemas/EntityRef" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/entities/{id}:
+    get:
+      tags: [entities]
+      summary: Entity card
+      description: Identifiers, size, country, categories and positive signals.
+      operationId: getEntity
+      parameters: [{ $ref: "#/components/parameters/EntityID" }]
+      responses:
+        "200":
+          description: The entity
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    required: [entity]
+                    properties:
+                      entity: { $ref: "#/components/schemas/Entity" }
+                      identifiers:
+                        type: object
+                        additionalProperties:
+                          type: array
+                          items: { type: string }
+                      categories:
+                        type: array
+                        items: { $ref: "#/components/schemas/Category" }
+                      positive_signals:
+                        type: array
+                        items: { $ref: "#/components/schemas/Rating" }
+                      ultimate_parent_id: { type: string, format: uuid }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/entities/{id}/lineage:
+    get:
+      tags: [entities]
+      summary: Ownership chain up to the ultimate parent
+      description: |
+        Ordered nearest parent first, with the relation, stake, since-date, the
+        sources that assert it, and a conflict flag per rung. Minority owners are
+        listed separately and are never walked for score roll-up.
+      operationId: getLineage
+      parameters: [{ $ref: "#/components/parameters/EntityID" }]
+      responses:
+        "200":
+          description: The chain
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    required: [lineage, ultimate_parent_id]
+                    properties:
+                      entity_id: { type: string, format: uuid }
+                      lineage:
+                        type: array
+                        items: { $ref: "#/components/schemas/LineageStep" }
+                      minority_owners:
+                        type: array
+                        items: { $ref: "#/components/schemas/LineageStep" }
+                      ultimate_parent_id: { type: string, format: uuid }
+                      has_conflict: { type: boolean }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/entities/{id}/subsidiaries:
+    get:
+      tags: [entities]
+      summary: Controlled descendants
+      operationId: getSubsidiaries
+      parameters:
+        - { $ref: "#/components/parameters/EntityID" }
+        - name: depth
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 12 }
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+      responses:
+        "200":
+          description: Descendants, paged
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    required: [subsidiaries]
+                    properties:
+                      entity_id: { type: string, format: uuid }
+                      depth: { type: integer }
+                      subsidiaries:
+                        type: array
+                        items: { $ref: "#/components/schemas/Descendant" }
+                      next_cursor: { type: [string, "null"] }
+
+  /v1/entities/{id}/incidents:
+    get:
+      tags: [entities]
+      summary: Incidents with evidence, parties and the points breakdown
+      description: |
+        `scope=own` returns only this entity's incidents; `scope=group` (the default)
+        also returns those of its controlled descendants. Every incident carries at
+        least one evidence row linking to the record it came from, and a `points`
+        object showing the rubric points, the status multiplier, the recency factor
+        and the roll-up weight that produced its contribution.
+      operationId: getIncidents
+      parameters:
+        - { $ref: "#/components/parameters/EntityID" }
+        - name: issue
+          in: query
+          description: One or more issue codes. Repeat the parameter or comma-separate.
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/IncidentStatus" }
+        - name: since
+          in: query
+          schema: { type: string, format: date }
+        - name: scope
+          in: query
+          schema: { type: string, enum: [own, group], default: group }
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+      responses:
+        "200":
+          description: Incidents, newest first
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    required: [incidents]
+                    properties:
+                      entity_id: { type: string, format: uuid }
+                      scope: { type: string, enum: [own, group] }
+                      incidents:
+                        type: array
+                        items: { $ref: "#/components/schemas/Incident" }
+                      next_cursor: { type: [string, "null"] }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
+  /v1/entities/{id}/scores:
+    get:
+      tags: [entities]
+      summary: Per-issue scores, own and group
+      description: |
+        A brand or product shows its own incidents and the group score of its
+        ultimate controlling parent, because that is where the money goes. With
+        `?profile=` the response also carries the personal score and any dealbreaker
+        hits.
+      operationId: getScores
+      parameters:
+        - { $ref: "#/components/parameters/EntityID" }
+        - { $ref: "#/components/parameters/ProfileQuery" }
+      responses:
+        "200":
+          description: Scores
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    required: [own_scores, group_scores]
+                    properties:
+                      entity_id: { type: string, format: uuid }
+                      ultimate_parent_id: { type: string, format: uuid }
+                      own_scores:
+                        type: array
+                        items: { $ref: "#/components/schemas/IssueScore" }
+                      group_scores:
+                        type: array
+                        items: { $ref: "#/components/schemas/IssueScore" }
+                      personal: { $ref: "#/components/schemas/Personal" }
+                      dealbreaker_hits:
+                        type: array
+                        items: { type: string }
+
+  /v1/entities/{id}/political:
+    get:
+      tags: [entities]
+      summary: PAC flows by party and lobbying spend by issue
+      description: |
+        Political money is reported factually. The opposed-party share is computed
+        only when a profile states a preference; with none set, no direction is
+        scored.
+      operationId: getPolitical
+      parameters:
+        - { $ref: "#/components/parameters/EntityID" }
+        - name: cycle
+          in: query
+          schema: { type: integer }
+        - { $ref: "#/components/parameters/ProfileQuery" }
+      responses:
+        "200":
+          description: Political money
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    required: [flows, summary]
+                    properties:
+                      entity_id: { type: string, format: uuid }
+                      ultimate_parent_id: { type: string, format: uuid }
+                      flows:
+                        type: array
+                        items: { $ref: "#/components/schemas/PoliticalFlow" }
+                      summary: "{ $ref: \"#/components/schemas/PoliticalSummary\" }"
+
+  /v1/entities/{id}/alternatives:
+    get:
+      tags: [entities]
+      summary: Up to three alternatives with reasons
+      description: |
+        Candidates share a category, sit under a different ultimate parent, have
+        coverage on enough of the user's weighted issues, and beat the current
+        personal score by the configured margin. The reason is assembled from the
+        issue deltas and any certification; it is never free prose.
+      operationId: getAlternatives
+      parameters:
+        - { $ref: "#/components/parameters/EntityID" }
+        - name: profile
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+        - name: category
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Alternatives
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    required: [alternatives]
+                    properties:
+                      entity_id: { type: string, format: uuid }
+                      current_personal_score: { type: [number, "null"] }
+                      alternatives:
+                        type: array
+                        maxItems: 3
+                        items: { $ref: "#/components/schemas/Alternative" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
+  /v1/profiles:
+    post:
+      tags: [profiles]
+      summary: Create a profile from the quiz
+      description: |
+        Returns the profile plus `unresolved_items`: each input the system could not
+        confidently resolve, with ranked candidates for the client to confirm.
+      operationId: createProfile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProfileRequest" }
+      responses:
+        "201":
+          description: The profile
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProfileResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
+  /v1/profiles/{id}:
+    get:
+      tags: [profiles]
+      summary: Read a profile
+      operationId: getProfile
+      parameters: [{ $ref: "#/components/parameters/ProfileID" }]
+      responses:
+        "200":
+          description: The profile
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    required: [profile]
+                    properties:
+                      profile: { $ref: "#/components/schemas/Profile" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [profiles]
+      summary: Update weights or confirm item candidates
+      operationId: patchProfile
+      parameters: [{ $ref: "#/components/parameters/ProfileID" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProfileRequest" }
+      responses:
+        "200":
+          description: The updated profile
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProfileResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [profiles]
+      summary: Hard delete
+      operationId: deleteProfile
+      parameters: [{ $ref: "#/components/parameters/ProfileID" }]
+      responses:
+        "204": { description: Deleted }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/profiles/{id}/report:
+    get:
+      tags: [profiles]
+      summary: Full report data
+      description: |
+        Everything the report UI or the report-writing model needs, with no extra
+        calls. Scores are precomputed, so this endpoint only joins and assembles; it
+        answers in under 500 ms for a profile with 30 items on a warm cache.
+      operationId: getReport
+      parameters: [{ $ref: "#/components/parameters/ProfileID" }]
+      responses:
+        "200":
+          description: The report
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Report" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/meta/sources:
+    get:
+      tags: [meta]
+      summary: Every source with its licence, freshness and row counts
+      operationId: metaSources
+      responses:
+        "200":
+          description: Sources
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    required: [sources]
+                    properties:
+                      sources:
+                        type: array
+                        items: { $ref: "#/components/schemas/SourceStatus" }
+                      stale_count: { type: integer }
+
+  /v1/meta/coverage:
+    get:
+      tags: [meta]
+      summary: What the system knows, by issue and source
+      operationId: metaCoverage
+      responses:
+        "200":
+          description: Coverage
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      entities_by_kind:
+                        type: object
+                        additionalProperties: { type: integer }
+                      ownership_edges_by_source:
+                        type: object
+                        additionalProperties: { type: integer }
+                      closure_pairs: { type: integer }
+                      incidents_by_issue:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            issue: { type: string }
+                            source: { type: string }
+                            incidents: { type: integer }
+                      coverage_by_issue:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            issue: { type: string }
+                            coverage: { $ref: "#/components/schemas/Coverage" }
+                            entities: { type: integer }
+                      ultimate_parents_with_good_coverage:
+                        type: object
+                        additionalProperties: { type: integer }
+                      party_matches_by_status:
+                        type: object
+                        additionalProperties: { type: integer }
+                      open_review_by_kind:
+                        type: object
+                        additionalProperties: { type: integer }
+                      incidents_without_evidence: { type: integer }
+                      golden_sets:
+                        type: [object, "null"]
+                        description: The last recorded `ce eval` result.
+
+  /v1/admin/review:
+    get:
+      tags: [admin]
+      summary: Open review queue
+      operationId: listReview
+      security: [{ adminToken: [] }]
+      parameters:
+        - name: kind
+          in: query
+          schema: { $ref: "#/components/schemas/ReviewKind" }
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+      responses:
+        "200":
+          description: Queue items
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    required: [items]
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: "#/components/schemas/ReviewItem" }
+                      next_cursor: { type: [string, "null"] }
+                      open_by_kind:
+                        type: object
+                        additionalProperties: { type: integer }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /v1/admin/review/{id}:
+    get:
+      tags: [admin]
+      summary: One review item
+      operationId: getReviewItem
+      security: [{ adminToken: [] }]
+      parameters: [{ $ref: "#/components/parameters/ReviewID" }]
+      responses:
+        "200":
+          description: The item
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      item: { $ref: "#/components/schemas/ReviewItem" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [admin]
+      summary: Decide a review item
+      description: |
+        The same vocabulary `ce review` uses. A confirmed party match is written onto
+        the incident and remembered for every future record naming the same raw name.
+      operationId: decideReviewItem
+      security: [{ adminToken: [] }]
+      parameters: [{ $ref: "#/components/parameters/ReviewID" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: { type: string, enum: [confirm, reject, skip] }
+                entity_id: { type: string, format: uuid }
+                note: "{ type: string }"
+      responses:
+        "200":
+          description: The decision
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      id: { type: integer }
+                      status: { type: string, enum: [resolved, skipped] }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /v1/admin/sources/{name}/run:
+    post:
+      tags: [admin]
+      summary: Trigger an ingest now
+      description: |
+        Hands the ingest to the worker queue. The API never ingests in-process: a
+        request handler must not start a multi-gigabyte download.
+      operationId: runSource
+      security: [{ adminToken: [] }]
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "202":
+          description: Queued
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      source: { type: string }
+                      queued: { type: boolean }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503":
+          description: No worker queue is attached to this API
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+
+components:
+  securitySchemes:
+    adminToken:
+      type: http
+      scheme: bearer
+      description: "ADMIN_TOKEN, as `Authorization: Bearer <token>` or `X-Admin-Token`."
+
+  parameters:
+    EntityID:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    ProfileID:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    ReviewID:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer, minimum: 1 }
+    ProfileQuery:
+      name: profile
+      in: query
+      schema: { type: string, format: uuid }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+    Cursor:
+      name: cursor
+      in: query
+      description: An opaque cursor from a previous response's `next_cursor`.
+      schema: { type: string }
+
+  responses:
+    BadRequest:
+      description: The request was malformed
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    NotFound:
+      description: No such record
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    Unauthorized:
+      description: A valid admin token is required
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    RateLimited:
+      description: The per-IP rate limit was exceeded
+      headers:
+        Retry-After:
+          schema: { type: string }
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+
+  schemas:
+    Problem:
+      type: object
+      required: [type, title, status]
+      properties:
+        type: { type: string, format: uri }
+        title: "{ type: string }"
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string }
+
+    Envelope:
+      type: object
+      required: [scoring_version, attribution]
+      properties:
+        as_of:
+          type: [string, "null"]
+          format: date-time
+          description: The newest `computed_at` among the data used.
+        scoring_version:
+          type: string
+          description: The version of config/scoring.yaml that produced these scores.
+        attribution:
+          type: array
+          items:
+            type: object
+            required: [source, license]
+            properties:
+              source: { type: string }
+              license: { type: string }
+              text: { type: string }
+
+    Coverage:
+      type: string
+      enum: [good, thin, none]
+      description: |
+        `good`: a source covers this issue for this kind of entity, so finding
+        nothing is real evidence. `thin`: membership in the source's universe is only
+        inferred. `none`: nothing looked, and the score is null.
+
+    IncidentStatus:
+      type: string
+      enum: [allegation, charged, settled, adjudicated, admitted, dismissed, overturned]
+
+    ReviewKind:
+      type: string
+      enum: [party_match, ownership_conflict, ownership_cycle, dedupe, identifier_clash]
+
+    Issue:
+      type: object
+      required: [code, name, description, polarity]
+      properties:
+        code: { type: string }
+        name: "{ type: string }"
+        parent_code: { type: [string, "null"] }
+        description: "{ type: string }"
+        polarity: { type: string, enum: [harm, benefit, directional] }
+        deprecated: { type: boolean }
+        v1_sources:
+          type: array
+          items: { type: string }
+        covered_in_v1: { type: boolean }
+
+    Category:
+      type: object
+      required: [code, name]
+      properties:
+        code: { type: string }
+        name: "{ type: string }"
+        parent_code: { type: [string, "null"] }
+
+    Candidate:
+      type: object
+      required: [entity_id, kind, name, match_confidence]
+      properties:
+        entity_id: { type: string, format: uuid }
+        kind: { type: string }
+        name: "{ type: string }"
+        country: { type: [string, "null"] }
+        industry_code: { type: [string, "null"] }
+        match_confidence: { type: number, minimum: 0, maximum: 1 }
+        alias_type: { type: string }
+
+    EntityRef:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: "{ type: [string, \"null\"] }"
+        kind: { type: [string, "null"] }
+
+    Entity:
+      type: object
+      required: [id, kind, name]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [company, brand, product, fund, government, person] }
+        name: "{ type: string }"
+        wikidata_qid: { type: [string, "null"] }
+        country: { type: [string, "null"] }
+        website: { type: [string, "null"] }
+        description: "{ type: [string, \"null\"] }"
+        revenue_usd: { type: [number, "null"] }
+        revenue_year: { type: [integer, "null"] }
+        employees: { type: [integer, "null"] }
+        employees_year: { type: [integer, "null"] }
+        is_public: { type: [boolean, "null"] }
+        dissolved_on: { type: [string, "null"], format: date }
+        industry_code: { type: [string, "null"] }
+
+    LineageStep:
+      type: object
+      required: [depth, id, name, relation, sources, conflict]
+      properties:
+        depth: { type: integer }
+        id: { type: string, format: uuid }
+        name: "{ type: string }"
+        kind: { type: string }
+        relation: { type: string, enum: [subsidiary, brand_of, product_of, stake] }
+        stake_pct: { type: [number, "null"] }
+        since: { type: [string, "null"], format: date }
+        sources:
+          type: array
+          items: { type: string }
+        conflict:
+          type: boolean
+          description: Sources disagree on this child's controlling parent.
+        minority: { type: boolean }
+
+    Descendant:
+      type: object
+      required: [id, depth]
+      properties:
+        id: { type: string, format: uuid }
+        name: "{ type: string }"
+        kind: { type: string }
+        depth: { type: integer }
+        effective_stake: { type: [number, "null"] }
+        acquired_on: { type: [string, "null"], format: date }
+
+    Evidence:
+      type: object
+      required: [url, quote, quote_verified]
+      properties:
+        url: { type: string, format: uri }
+        publisher: { type: [string, "null"] }
+        published_on: { type: [string, "null"], format: date }
+        archived_url: { type: [string, "null"] }
+        quote:
+          type: string
+          description: |
+            For a structured record, the record's own key fields. For an LLM-extracted
+            incident (phase 2), a verbatim quote from the source text.
+        quote_verified: { type: boolean }
+
+    Party:
+      type: object
+      required: [raw_name, role, match_status]
+      properties:
+        raw_name: { type: string }
+        role: { type: string }
+        entity_id: { type: [string, "null"], format: uuid }
+        match_method: { type: [string, "null"], enum: [identifier, exact_alias, fuzzy, llm, human, null] }
+        match_score: { type: [number, "null"] }
+        match_status: { type: string, enum: [auto, needs_review, confirmed, rejected, unmatched] }
+
+    Incident:
+      type: object
+      required: [id, title, summary, status, severity, announced_on, evidence, points]
+      properties:
+        id: { type: string, format: uuid }
+        title: "{ type: string }"
+        summary: "{ type: string }"
+        status: { $ref: "#/components/schemas/IncidentStatus" }
+        severity: { type: integer, minimum: 1, maximum: 5 }
+        severity_basis:
+          type: string
+          description: Which rubric rule set the severity.
+        occurred_from: { type: [string, "null"], format: date }
+        occurred_to: { type: [string, "null"], format: date }
+        announced_on: { type: string, format: date }
+        penalty_usd: { type: [number, "null"] }
+        affected_count: { type: [integer, "null"] }
+        agency: { type: [string, "null"] }
+        jurisdiction: { type: [string, "null"] }
+        country: { type: [string, "null"] }
+        extraction: { type: string, enum: [structured, llm] }
+        confidence: { type: number }
+        source: { type: string }
+        issues:
+          type: array
+          items: { type: string }
+        parties:
+          type: array
+          items: { $ref: "#/components/schemas/Party" }
+        evidence:
+          type: array
+          minItems: 1
+          items: { $ref: "#/components/schemas/Evidence" }
+        points:
+          type: object
+          description: How this incident's contribution was computed.
+          required: [total, severity_points, status_multiplier, recency_factor, rollup_weight]
+          properties:
+            total: { type: number }
+            severity_points: { type: number }
+            status_multiplier: { type: number }
+            recency_factor: { type: number }
+            rollup_weight: { type: number }
+
+    IssueScore:
+      type: object
+      required: [issue, score, coverage, incident_count]
+      properties:
+        issue: { type: string }
+        score:
+          type: [number, "null"]
+          description: 0-100, higher is cleaner. Null when coverage is "none".
+        own_raw: { type: [number, "null"] }
+        group_raw: { type: [number, "null"] }
+        normalized: { type: [number, "null"] }
+        incident_count: { type: integer }
+        evidence_count: { type: integer }
+        coverage: { $ref: "#/components/schemas/Coverage" }
+        size_unknown:
+          type: boolean
+          description: Neither revenue nor employees were known, so no size normalisation was applied.
+
+    Personal:
+      type: object
+      required: [personal_score, uncovered_weight_share, by_issue]
+      properties:
+        personal_score: { type: [number, "null"] }
+        uncovered_weight_share:
+          type: number
+          description: The share of the user's weight that had no coverage at all.
+        by_issue:
+          type: array
+          items:
+            type: object
+            properties:
+              issue: { type: string }
+              score: { type: [number, "null"] }
+              weight: { type: number }
+              coverage: { $ref: "#/components/schemas/Coverage" }
+
+    Rating:
+      type: object
+      required: [source, metric, value]
+      properties:
+        source: { type: string }
+        metric: { type: string }
+        value: { type: [number, "null"] }
+        scale_min: { type: [number, "null"] }
+        scale_max: { type: [number, "null"] }
+        higher_is_better: { type: boolean }
+        year: { type: [integer, "null"] }
+        url: { type: [string, "null"] }
+
+    PoliticalFlow:
+      type: object
+      required: [cycle, channel, amount_usd]
+      properties:
+        cycle: { type: integer }
+        channel: { type: string, enum: [pac_contrib, lobbying] }
+        recipient_party: { type: [string, "null"] }
+        issue_code: { type: [string, "null"] }
+        amount_usd: { type: number }
+
+    PoliticalSummary:
+      type: object
+      required: [total_usd, to_opposed_parties_share]
+      properties:
+        cycle: { type: integer }
+        total_usd: { type: number }
+        by_party:
+          type: object
+          additionalProperties: { type: number }
+        lobbying_by_issue:
+          type: object
+          additionalProperties: { type: number }
+        lobbying_total_usd: { type: number }
+        to_opposed_parties_share:
+          type: [number, "null"]
+          description: Null unless the profile states which parties it opposes.
+        to_opposed_parties_usd: { type: [number, "null"] }
+
+    Alternative:
+      type: object
+      required: [entity, personal_score, reason]
+      properties:
+        entity: { $ref: "#/components/schemas/EntityRef" }
+        personal_score: { type: number }
+        reason:
+          type: string
+          description: Assembled from the issue deltas and certifications; never free prose.
+        positive_signals:
+          type: array
+          items: { $ref: "#/components/schemas/Rating" }
+
+    ProfileRequest:
+      type: object
+      properties:
+        issue_weights:
+          type: object
+          additionalProperties: { type: number, minimum: 0, maximum: 1 }
+        political_prefs:
+          type: [object, "null"]
+          properties:
+            oppose_parties:
+              type: array
+              items: { type: string }
+        dealbreakers:
+          type: array
+          items: { type: string }
+        items:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            required: [raw_input]
+            properties:
+              raw_input: { type: string }
+              entity_id: { type: [string, "null"], format: uuid }
+              usage: { type: [string, "null"], enum: [daily, weekly, monthly, rarely, null] }
+
+    Profile:
+      type: object
+      required: [id, issue_weights, dealbreakers]
+      properties:
+        id: { type: string, format: uuid }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        issue_weights:
+          type: object
+          additionalProperties: { type: number }
+        political_prefs:
+          type: [object, "null"]
+          properties:
+            oppose_parties:
+              type: array
+              items: { type: string }
+        dealbreakers:
+          type: array
+          items: { type: string }
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              raw_input: { type: string }
+              entity_id: { type: [string, "null"], format: uuid }
+              resolve_confidence: { type: [number, "null"] }
+              usage: { type: [string, "null"] }
+
+    ProfileResponse:
+      allOf:
+        - $ref: "#/components/schemas/Envelope"
+        - type: object
+          required: [profile, unresolved_items]
+          properties:
+            profile: { $ref: "#/components/schemas/Profile" }
+            unresolved_items:
+              type: array
+              items:
+                type: object
+                properties:
+                  raw_input: { type: string }
+                  candidates:
+                    type: array
+                    items: { $ref: "#/components/schemas/Candidate" }
+
+    Report:
+      allOf:
+        - $ref: "#/components/schemas/Envelope"
+        - type: object
+          required: [profile_id, overall, items]
+          properties:
+            profile_id: { type: string, format: uuid }
+            overall:
+              type: object
+              required: [personal_score, usage_weighted, dealbreaker_hits, by_issue]
+              properties:
+                personal_score: { type: [number, "null"] }
+                usage_weighted: { type: boolean }
+                uncovered_weight_share: { type: number }
+                dealbreaker_hits: { type: integer }
+                by_issue:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      issue: { type: string }
+                      score: { type: [number, "null"] }
+                      weight: { type: number }
+                      uncovered_items: { type: integer }
+            items:
+              type: array
+              items:
+                type: object
+                required: [raw_input]
+                properties:
+                  raw_input: { type: string }
+                  usage: { type: [string, "null"] }
+                  unresolved: { type: boolean }
+                  entity: { $ref: "#/components/schemas/EntityRef" }
+                  lineage:
+                    type: array
+                    items: { $ref: "#/components/schemas/LineageStep" }
+                  group_scores:
+                    type: array
+                    items: { $ref: "#/components/schemas/IssueScore" }
+                  own_scores:
+                    type: array
+                    items: { $ref: "#/components/schemas/IssueScore" }
+                  personal_score: { type: [number, "null"] }
+                  uncovered_weight_share: { type: number }
+                  by_issue:
+                    type: array
+                    items:
+                      type: object
+                  dealbreaker: { type: boolean }
+                  dealbreaker_issues:
+                    type: array
+                    items: { type: string }
+                  top_incidents:
+                    type: array
+                    items: { $ref: "#/components/schemas/Incident" }
+                  political: { $ref: "#/components/schemas/PoliticalSummary" }
+                  positive_signals:
+                    type: array
+                    items: { $ref: "#/components/schemas/Rating" }
+                  alternatives:
+                    type: array
+                    items: { $ref: "#/components/schemas/Alternative" }
+
+    SourceStatus:
+      type: object
+      required: [name, license, attribution, stale]
+      properties:
+        name: "{ type: string }"
+        license: { type: string }
+        attribution: { type: string }
+        homepage_url: { type: string }
+        schedule_cron: { type: string }
+        max_staleness: { type: string }
+        phase: { type: integer }
+        enabled: { type: boolean }
+        last_success_at: { type: [string, "null"], format: date-time }
+        stale: { type: boolean }
+        counts:
+          type: object
+          properties:
+            source: { type: string }
+            incidents: { type: integer }
+            ownership_edges: { type: integer }
+            political_flows: { type: integer }
+            ratings: { type: integer }
+
+    ReviewItem:
+      type: object
+      required: [id, kind, subject, status]
+      properties:
+        id: { type: integer }
+        kind: { $ref: "#/components/schemas/ReviewKind" }
+        subject: { type: object }
+        candidates: { type: [array, object, "null"] }
+        status: { type: string, enum: [open, resolved, skipped] }
+        decision: { type: [object, "null"] }
+        created_at: { type: string, format: date-time }
+        decided_at: { type: [string, "null"], format: date-time }

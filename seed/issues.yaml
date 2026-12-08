@@ -1,0 +1,125 @@
+# Issue taxonomy (spec 6.1). Issue codes are a stable API contract: a code is never
+# renamed; a superseded code is deprecated and kept. Issues with no v1 source still
+# appear in the quiz and return coverage "none".
+groups:
+  - code: labor
+    name: Labor
+    description: How a company treats the people who work for it.
+    polarity: harm
+    issues:
+      - code: labor.wage_theft
+        name: Wage theft
+        description: Unpaid wages, overtime violations, illegal deductions.
+        v1_sources: [whd]
+      - code: labor.worker_safety
+        name: Worker safety
+        description: Unsafe workplaces, injuries and deaths on the job.
+        v1_sources: [osha]
+      - code: labor.forced_child_labor
+        name: Forced and child labor
+        description: Child labor findings and forced labor in direct operations.
+        v1_sources: [whd]
+      - code: labor.discrimination
+        name: Discrimination
+        description: Discrimination and harassment in hiring, pay or promotion.
+        v1_sources: []
+      - code: labor.union_busting
+        name: Union busting
+        description: Retaliation against organizing, and unfair labor practices.
+        v1_sources: []
+  - code: env
+    name: Environment
+    description: A company's effect on air, water, climate and ecosystems.
+    polarity: harm
+    issues:
+      - code: env.pollution
+        name: Pollution
+        description: Air, water and hazardous-waste violations.
+        v1_sources: [echo, cpr]
+      - code: env.climate
+        name: Climate
+        description: Greenhouse-gas enforcement and disclosure failures.
+        v1_sources: []
+      - code: env.deforestation_biodiversity
+        name: Deforestation and biodiversity
+        description: Habitat destruction, protected-species harm, land clearing.
+        v1_sources: []
+  - code: consumer
+    name: Consumers
+    description: How a company treats the people who buy from it.
+    polarity: harm
+    issues:
+      - code: consumer.product_safety
+        name: Product safety
+        description: Recalls and enforcement over unsafe food, drugs, vehicles and goods.
+        v1_sources: [openfda, cpsc, nhtsa]
+      - code: consumer.fraud_deception
+        name: Fraud and deception
+        description: Deceptive marketing, billing fraud, criminal consumer fraud.
+        v1_sources: [cpr]
+      - code: consumer.privacy_data
+        name: Privacy and data
+        description: Misuse of personal data, and breaches caused by negligence.
+        v1_sources: []
+      - code: consumer.predatory_finance
+        name: Predatory finance
+        description: Predatory lending, junk fees, unfair consumer-finance practices.
+        v1_sources: []
+  - code: gov
+    name: Governance
+    description: Corruption, market abuse, and how a company handles its own books.
+    polarity: harm
+    issues:
+      - code: gov.bribery_corruption
+        name: Bribery and corruption
+        description: FCPA cases, bribery, kickbacks.
+        v1_sources: [cpr]
+      - code: gov.antitrust
+        name: Antitrust
+        description: Price-fixing, bid-rigging, monopolization.
+        v1_sources: [cpr]
+      - code: gov.securities_fraud
+        name: Securities fraud
+        description: Accounting fraud, disclosure fraud, insider dealing.
+        v1_sources: [cpr]
+      - code: gov.tax_avoidance
+        name: Tax avoidance
+        description: Tax-evasion findings and abusive avoidance schemes.
+        v1_sources: []
+  - code: hr
+    name: Human rights
+    description: Harm to people beyond the company's own payroll.
+    polarity: harm
+    issues:
+      - code: hr.supply_chain_abuse
+        name: Supply-chain abuse
+        description: Forced labor, unsafe conditions and abuse in the supply chain.
+        v1_sources: []
+      - code: hr.conflict_sanctions
+        name: Conflict and sanctions
+        description: Sanctions violations, trade with sanctioned regimes, conflict minerals.
+        v1_sources: [cpr]
+  - code: animals
+    name: Animals
+    description: Treatment of animals in operations and supply chains.
+    polarity: harm
+    issues:
+      - code: animals.welfare
+        name: Animal welfare
+        description: Cruelty, confinement and testing practices.
+        v1_sources: []
+  - code: politics
+    name: Politics
+    description: >-
+      Political money, shown factually. The user decides which direction, if any, they
+      object to; the system never scores politics as good or bad on its own.
+    polarity: directional
+    issues:
+      - code: politics.party_contributions
+        name: Party contributions
+        description: Corporate PAC money, by recipient party.
+        v1_sources: [fec]
+      - code: politics.lobbying
+        name: Lobbying
+        description: Federal lobbying spend, by issue code.
+        v1_sources: [lda]

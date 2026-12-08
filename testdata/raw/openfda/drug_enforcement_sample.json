@@ -1,0 +1,435 @@
+{
+  "meta": {
+    "disclaimer": "Do not rely on openFDA to make decisions regarding medical care. While we make every effort to ensure that data is accurate, you should assume all results are unvalidated. We may limit or otherwise restrict your access to the API in line with our Terms of Service.",
+    "terms": "https://open.fda.gov/terms/",
+    "license": "https://open.fda.gov/license/",
+    "last_updated": "2026-12-02",
+    "results": {
+      "skip": 0,
+      "limit": 10,
+      "total": 18205
+    }
+  },
+  "results": [
+    {
+      "status": "Terminated",
+      "city": "Peoria",
+      "state": "IL",
+      "country": "United States",
+      "classification": "Class II",
+      "openfda": {},
+      "product_type": "Drugs",
+      "event_id": "72241",
+      "recalling_firm": "Kalman Health & Wellness, Inc. dba Essential Wellness Pharma",
+      "address_1": "4625 N University St",
+      "address_2": "N/A",
+      "postal_code": "61614-5828",
+      "voluntary_mandated": "Voluntary: Firm initiated",
+      "initial_firm_notification": "Letter",
+      "distribution_pattern": "Nationwide",
+      "recall_number": "D-321-2016",
+      "product_description": "Progesterone 100 mg/mL in Corn Oil Injection, 2 mL vials, Rx only, Essential Wellness PHARMACY, 4625 N. University, Peoria, IL 61614.",
+      "product_quantity": "1 vial",
+      "reason_for_recall": "Lack of Assurance of Sterility:  A recall of all compounded sterile preparations within expiry is being initiated due to observations associated with poor sterile production practices resulting in a lack of sterility assurance for their finished drugs.",
+      "recall_initiation_date": "20150903",
+      "center_classification_date": "20151117",
+      "termination_date": "20171229",
+      "report_date": "20151125",
+      "code_info": "Lot #: 072915, Exp 10/29/2015"
+    },
+    {
+      "status": "Ongoing",
+      "city": "Austin",
+      "state": "TX",
+      "country": "United States",
+      "classification": "Class II",
+      "openfda": {},
+      "product_type": "Drugs",
+      "event_id": "100168",
+      "recalling_firm": "Victory Medical Center Pharmacy",
+      "address_1": "4303 Victory Dr",
+      "address_2": "",
+      "postal_code": "78704-7507",
+      "voluntary_mandated": "Voluntary: Firm initiated",
+      "initial_firm_notification": "Letter",
+      "distribution_pattern": "CO, FL, TX",
+      "recall_number": "D-0145-2027",
+      "product_description": "THYMOSIN ALPHA-1 (MDV) 3MG/ML **5ML**, VMC, Victory Medical Center Pharmacy, Austin, Texas",
+      "product_quantity": "201 vials",
+      "reason_for_recall": "Lack of Processing Controls",
+      "recall_initiation_date": "20261019",
+      "center_classification_date": "20261030",
+      "report_date": "20261111",
+      "code_info": "Lot, expiry:  Lot  2033588 , exp 11/3/2026;  Lot  2044847 , exp 11/13/2026",
+      "more_code_info": ""
+    },
+    {
+      "status": "Ongoing",
+      "city": "San Juan Del Rio",
+      "state": "N/A",
+      "country": "Mexico",
+      "classification": "Class II",
+      "openfda": {},
+      "product_type": "Drugs",
+      "event_id": "86162",
+      "recalling_firm": "Albek De Mexico S.A. De C.V.",
+      "address_1": "Oriente Cuatro No. 11 Nuevo",
+      "address_2": "N/A",
+      "postal_code": "N/A",
+      "voluntary_mandated": "Voluntary: Firm initiated",
+      "initial_firm_notification": "Press Release",
+      "distribution_pattern": "USA Nationwide",
+      "recall_number": "D-0080-2021",
+      "product_description": "Assured Instant Hand Sanitizer Aloe & Moisturizers (Ethyl Alcohol 70% v/v) 8 fl oz / 237 mL bottle, Distributed By: Greenbrier International, Inc. 500 Volvo Parkway, Chesapeake, VA 23320. Made in Mexico.UPC 639277928610",
+      "product_quantity": "27,000 bottles",
+      "reason_for_recall": "CGMP Deviations: Next Advanced Antibacterial Hand Sanitizer was found to be below the label claim for ethanol content and contained methanol. Other products were recalled because they were manufactured in the same facility as the product found to contain methanol.",
+      "recall_initiation_date": "20200730",
+      "center_classification_date": "20201117",
+      "report_date": "20201125",
+      "code_info": "1931102AL"
+    },
+    {
+      "status": "Ongoing",
+      "city": "Exton",
+      "state": "PA",
+      "country": "United States",
+      "classification": "Class II",
+      "openfda": {},
+      "product_type": "Drugs",
+      "event_id": "97808",
+      "recalling_firm": "ProRx LLC",
+      "address_1": "619 Jeffers Cir",
+      "address_2": "N/A",
+      "postal_code": "19341-2540",
+      "voluntary_mandated": "Voluntary: Firm initiated",
+      "initial_firm_notification": "Letter",
+      "distribution_pattern": "TX and UT",
+      "recall_number": "D-0115-2026",
+      "product_description": "Semaglutide Injection, 10 mg/4 mL (2.5 mg/mL), 4mL Multidose Vial, For Subcutaneous Use, Rx Only, Mfd by: ProRx, 619 Jeffers Cir, Exton, PA 19341.  NDC:  84139-225-04",
+      "product_quantity": "8,400 vials",
+      "reason_for_recall": "Lack of Assurance of Sterility",
+      "recall_initiation_date": "20251015",
+      "center_classification_date": "20251027",
+      "report_date": "20251105",
+      "code_info": "Lot, Best Use Date (BUD):  Lot PRORX050925-1, BUD November 4, 2025;  Lot ProRx051425-5, BUD November 10, 2025; Lot ProRx051425-6, BUD November 10, 2025"
+    },
+    {
+      "status": "Terminated",
+      "city": "Parsippany",
+      "state": "NJ",
+      "country": "United States",
+      "classification": "Class II",
+      "openfda": {
+        "application_number": [
+          "ANDA040422"
+        ],
+        "brand_name": [
+          "DEXTROAMPHETAMINE SACCHARATE, AMPHETAMINE ASPARTATE, DEXTROAMPHETAMINE SULFATE AND AMPHETAMINE SULFATE"
+        ],
+        "generic_name": [
+          "DEXTROAMPHETAMINE SACCHARATE, AMPHETAMINE ASPARTATE, DEXTROAMPHETAMINE SULFATE AND AMPHETAMINE SULFATE"
+        ],
+        "manufacturer_name": [
+          "Teva Pharmaceuticals USA, Inc."
+        ],
+        "product_ndc": [
+          "0555-0775",
+          "0555-0971",
+          "0555-0972",
+          "0555-0776",
+          "0555-0777",
+          "0555-0973",
+          "0555-0974"
+        ],
+        "product_type": [
+          "HUMAN PRESCRIPTION DRUG"
+        ],
+        "route": [
+          "ORAL"
+        ],
+        "substance_name": [
+          "DEXTROAMPHETAMINE SACCHARATE",
+          "AMPHETAMINE ASPARTATE MONOHYDRATE",
+          "DEXTROAMPHETAMINE SULFATE",
+          "AMPHETAMINE SULFATE"
+        ],
+        "rxcui": [
+          "541363",
+          "541878",
+          "541892",
+          "577957",
+          "577961",
+          "687043",
+          "1009145"
+        ],
+        "spl_id": [
+          "88468f3d-7d03-4cee-aabf-3abc8c9b5e38"
+        ],
+        "spl_set_id": [
+          "cffbbb15-d776-41ae-a8a6-687f2c07bfa4"
+        ],
+        "package_ndc": [
+          "0555-0971-02",
+          "0555-0775-02",
+          "0555-0972-02",
+          "0555-0776-02",
+          "0555-0777-02",
+          "0555-0973-02",
+          "0555-0974-02"
+        ],
+        "is_original_packager": [
+          true
+        ],
+        "unii": [
+          "G83415V073",
+          "O1ZPV620O4",
+          "JJ768O327N",
+          "6DPV8NK46S"
+        ]
+      },
+      "product_type": "Drugs",
+      "event_id": "85712",
+      "recalling_firm": "Teva Pharmaceuticals USA",
+      "address_1": "400 Interpace Pkwy",
+      "address_2": "N/A",
+      "postal_code": "07054-1120",
+      "voluntary_mandated": "Voluntary: Firm initiated",
+      "initial_firm_notification": "Letter",
+      "distribution_pattern": "Nationwide within the United State and Puerto Rico.",
+      "recall_number": "D-1285-2020",
+      "product_description": "Dextroamphetamine Saccharate, Amphetamine Aspartate, Dextroamphetamine Sulfate and Amphetamine Sulfate Tablets ( Mixed Amphetamine Salts Product), 5 mg, 100 count bottles, Rx Only, Teva Pharmaceuticals USA, INC. North Wales, PA 19454, NDC 0555-0971-02",
+      "product_quantity": "33,280 bottles",
+      "reason_for_recall": "Some bottles may contain mixed strengths of the product.",
+      "recall_initiation_date": "20200522",
+      "center_classification_date": "20200604",
+      "termination_date": "20210525",
+      "report_date": "20200610",
+      "code_info": "Lot #: 42614718, Exp. date 02/2021"
+    },
+    {
+      "status": "Terminated",
+      "city": "Allegan",
+      "state": "MI",
+      "country": "United States",
+      "classification": "Class II",
+      "openfda": {
+        "application_number": [
+          "M012"
+        ],
+        "brand_name": [
+          "EQUALINE NASAL"
+        ],
+        "generic_name": [
+          "OXYMETAZOLINE HCL"
+        ],
+        "manufacturer_name": [
+          "United Natural Foods, Inc. dba UNFI"
+        ],
+        "product_ndc": [
+          "41163-703"
+        ],
+        "product_type": [
+          "HUMAN OTC DRUG"
+        ],
+        "route": [
+          "NASAL"
+        ],
+        "substance_name": [
+          "OXYMETAZOLINE HYDROCHLORIDE"
+        ],
+        "rxcui": [
+          "1000990"
+        ],
+        "spl_id": [
+          "00703ca9-7bc4-48a8-9e49-3688fffce57f"
+        ],
+        "spl_set_id": [
+          "69308693-a094-42a9-a041-e73647a25cc1"
+        ],
+        "package_ndc": [
+          "41163-703-10"
+        ],
+        "is_original_packager": [
+          true
+        ],
+        "unii": [
+          "K89MJ0S5VY"
+        ]
+      },
+      "product_type": "Drugs",
+      "event_id": "88905",
+      "recalling_firm": "Perrigo Company PLC",
+      "address_1": "515 Eastern Ave",
+      "address_2": "",
+      "postal_code": "49010-9070",
+      "voluntary_mandated": "Voluntary: Firm initiated",
+      "initial_firm_notification": "Letter",
+      "distribution_pattern": "Nationwide in the USA",
+      "recall_number": "D-0623-2022",
+      "product_description": "No Drip Nasal Spray, Oxymetazoline HCl 0.05% Nasal Decongestant, 1 FL Oz (30 mL) per bottle, Distributed by SUPERVALU INC., Eden Prairie, MN 55344 USA. NDC 41163-703-10",
+      "product_quantity": "1,560 bottles",
+      "reason_for_recall": "CGMP Deviations: Products were manufactured with contaminated excipient that was recalled from the excipient supplier.",
+      "recall_initiation_date": "20211026",
+      "center_classification_date": "20220223",
+      "termination_date": "20230929",
+      "report_date": "20220302",
+      "code_info": "Batch: 1BK0964, Exp 01/31/2023",
+      "more_code_info": ""
+    },
+    {
+      "status": "Terminated",
+      "city": "Lake Forest",
+      "state": "IL",
+      "country": "United States",
+      "classification": "Class II",
+      "openfda": {},
+      "product_type": "Drugs",
+      "event_id": "74057",
+      "recalling_firm": "Pharmedium Services, LLC",
+      "address_1": "150 N Field Dr Ste 350",
+      "address_2": "N/A",
+      "postal_code": "60045-2506",
+      "voluntary_mandated": "Voluntary: Firm initiated",
+      "initial_firm_notification": "E-Mail",
+      "distribution_pattern": "Nationwide",
+      "recall_number": "D-1398-2016",
+      "product_description": "2 mcg/mL Fentanyl Citrate and 0.16% Bupivacaine HCl (Preservative Free) in 0.9% Sodium Chloride,\t 100 mL in 150 mL Baxter Intravia Bag, Service Code 2K8102, Rx Only,  Compounded by PharMEDium Services, LLC, Memphis, TN 36141, NDC 61553-102-48",
+      "product_quantity": "940 bags",
+      "reason_for_recall": "Presence of Particulate Matter: API contaminated with glass particulate was used to produce sterile injectable drugs.",
+      "recall_initiation_date": "20160505",
+      "center_classification_date": "20160716",
+      "termination_date": "20180306",
+      "report_date": "20160727",
+      "code_info": "Lot Number 160380168M , Exp. Date 5/8/2016 ;  Lot Number 160410137M , Exp. Date 5/11/2016 ;  Lot Number 160460150M , Exp. Date 5/16/2016 ;  Lot Number 160530279M , Exp. Date 5/23/2016 ;  Lot Number 160590185M , Exp. Date 5/29/2016 ;  Lot Number 160630160M , Exp. Date 6/2/2016 ;  Lot Number 160680179M , Exp. Date 6/7/2016 ;  Lot Number 160730238M , Exp. Date 6/12/2016 ;  Lot Number 160840215M , Exp. Date 6/23/2016 ;  Lot Number 160880193M , Exp. Date 6/27/2016 ;  Lot Number 160890187M , Exp. Date 6/28/2016 ;",
+      "more_code_info": ""
+    },
+    {
+      "status": "Terminated",
+      "city": "New York",
+      "state": "NY",
+      "country": "United States",
+      "classification": "Class III",
+      "openfda": {
+        "application_number": [
+          "NDA020779"
+        ],
+        "brand_name": [
+          "VIRACEPT"
+        ],
+        "generic_name": [
+          "NELFINAVIR MESYLATE"
+        ],
+        "manufacturer_name": [
+          "AGOURON"
+        ],
+        "product_ndc": [
+          "63010-010",
+          "63010-027"
+        ],
+        "product_type": [
+          "HUMAN PRESCRIPTION DRUG"
+        ],
+        "route": [
+          "ORAL"
+        ],
+        "substance_name": [
+          "NELFINAVIR MESYLATE"
+        ],
+        "rxcui": [
+          "212118",
+          "311924",
+          "403978",
+          "542370"
+        ],
+        "spl_id": [
+          "4af6d4ca-b410-48e3-925e-ce23a14db18a"
+        ],
+        "spl_set_id": [
+          "e72c2bc6-9462-4a2e-8e1d-b97592376cbd"
+        ],
+        "package_ndc": [
+          "63010-010-30",
+          "63010-027-70"
+        ],
+        "is_original_packager": [
+          true
+        ],
+        "upc": [
+          "0363010010309"
+        ],
+        "unii": [
+          "98D603VP8V"
+        ]
+      },
+      "product_type": "Drugs",
+      "event_id": "68660",
+      "recalling_firm": "Pfizer Inc.",
+      "address_1": "235 East 42nd Street",
+      "address_2": "N/A",
+      "postal_code": "10017-5703",
+      "voluntary_mandated": "Voluntary: Firm initiated",
+      "initial_firm_notification": "Letter",
+      "distribution_pattern": "Nationwide and Puerto Rico",
+      "recall_number": "D-1443-2014",
+      "product_description": "VIRACEPT (R) (nelfinavir mesylate) Tablets, 625 mg, 120-count bottle, Rx only, Manufactured by: Agouron Pharmaceuticals, Inc. A Pfizer Company,  Distributed by: ViV Healthcare Company, Research Triangle Park, NC 27709  NDC 63010-027-70",
+      "product_quantity": "1200  tablets",
+      "reason_for_recall": "Labeling: Incorrect or missing lot and or Exp Date: The bottles were labeled with an incorrect expiry date 11/2016.  The correct expiry date is 09/2016.",
+      "recall_initiation_date": "20140708",
+      "center_classification_date": "20140717",
+      "termination_date": "20150706",
+      "report_date": "20140723",
+      "code_info": "Lot H45241, exp. 11/16"
+    },
+    {
+      "status": "Ongoing",
+      "city": "Dania Beach",
+      "state": "FL",
+      "country": "United States",
+      "classification": "Class II",
+      "openfda": {},
+      "product_type": "Drugs",
+      "event_id": "94788",
+      "recalling_firm": "Little Moon Essentials LLC",
+      "address_1": "501 Old Griffin Rd",
+      "address_2": "N/A",
+      "postal_code": "33004-2774",
+      "voluntary_mandated": "Voluntary: Firm initiated",
+      "initial_firm_notification": "Letter",
+      "distribution_pattern": "Nationwide USA and Ontario, Canada (2 retailers)",
+      "recall_number": "D-0572-2024",
+      "product_description": "Little Moon Essentials, Crampy Belly Rub (Camphor 1.1%), Packaged as a) 4 FL OZ (118ML) glass jar, UPC Code 6 73673 88260 2, NDC 70722-260-04; b) 2 FL OZ (59ML) glass jar, UPC Code 6 73673 88204 6, NDC 70722-260-02, Little Moon Essentials LLC Dania Beach, Fl 33004",
+      "product_quantity": "788 glass jars",
+      "reason_for_recall": "CGMP deviations",
+      "recall_initiation_date": "20240620",
+      "center_classification_date": "20240702",
+      "report_date": "20240710",
+      "code_info": "lot code No Expiration Date on product:  a) 224010,  b) 321260, 322260, 320280, 328080, 325021, 321121, 423010, 427110, 429120, 420220, 422140"
+    },
+    {
+      "status": "Terminated",
+      "city": "Houston",
+      "state": "TX",
+      "country": "United States",
+      "classification": "Class II",
+      "openfda": {},
+      "product_type": "Drugs",
+      "event_id": "81002",
+      "recalling_firm": "Pharm D Solutions, LLC",
+      "address_1": "1304 S Loop W",
+      "address_2": "N/A",
+      "postal_code": "77054-4010",
+      "voluntary_mandated": "Voluntary: Firm initiated",
+      "initial_firm_notification": "Press Release",
+      "distribution_pattern": "Nationwide",
+      "recall_number": "D-0194-2019",
+      "product_description": "Trimix QM10 Papaverine 30 mg/Phentolamine 4 mg/Atropine 1 mg/PGE 150 mcg/mL Injectable, Pharm D Solutions, Houston, Texas --- NDC 69699-1352-05",
+      "product_quantity": "9 vials",
+      "reason_for_recall": "Lack of Assurance of Sterility",
+      "recall_initiation_date": "20180910",
+      "center_classification_date": "20181101",
+      "termination_date": "20210205",
+      "report_date": "20181107",
+      "code_info": "Lot: 04262018:09 Discard by: 10/22/2018; 07022018:48 Discard by: 12/29/2018"
+    }
+  ]
+}
