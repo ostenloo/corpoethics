@@ -53,14 +53,28 @@ services:
       context: .
       target: worker
     restart: unless-stopped
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
       DATABASE_URL: postgres://corpoethics:${POSTGRES_PASSWORD:-corpoethics}@db:5432/corpoethics?sslmode=disable
       RAW_DIR: /data/raw
       SEC_USER_AGENT: ${SEC_USER_AGENT:-corpoethics (set SEC_USER_AGENT to name + contact email)}
       FEC_API_KEY: ${FEC_API_KEY:-}
       DOL_API_KEY: ${DOL_API_KEY:-}
+      OPENFDA_API_KEY: ${OPENFDA_API_KEY:-}
       ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
-      LLM_ENABLED: "false"
+      LLM_ENABLED: ${LLM_ENABLED:-false}
+      LLM_LOCAL_BASE_URL: ${LLM_LOCAL_BASE_URL:-http://host.docker.internal:8000/v1}
+      LLM_LOCAL_MODEL: ${LLM_LOCAL_MODEL:-qwen}
+      LLM_HOSTED_BASE_URL: ${LLM_HOSTED_BASE_URL:-}
+      LLM_HOSTED_MODEL: ${LLM_HOSTED_MODEL:-}
+      LLM_HOSTED_CHECK_MODEL: ${LLM_HOSTED_CHECK_MODEL:-}
+      LLM_HOSTED_API_KEY: ${LLM_HOSTED_API_KEY:-}
+      LLM_HOSTED_MAX_USD_PER_MONTH: ${LLM_HOSTED_MAX_USD_PER_MONTH:-0}
+      LLM_MAX_CONCURRENCY: ${LLM_MAX_CONCURRENCY:-1}
+      LLM_WINDOW: ${LLM_WINDOW:-01:00-07:00}
+      LLM_WINDOW_TZ: ${LLM_WINDOW_TZ:-America/Chicago}
+      LLM_MAX_TOKENS_PER_DAY: ${LLM_MAX_TOKENS_PER_DAY:-0}
     depends_on:
       db:
         condition: service_healthy

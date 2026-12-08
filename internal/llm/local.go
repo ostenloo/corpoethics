@@ -77,6 +77,9 @@ func (c *LocalClient) Complete(ctx context.Context, r LocalRequest) (*LocalRespo
 	body := map[string]any{
 		"model":       r.Model,
 		"temperature": 0,
+		// Disable chain-of-thought reasoning on local Qwen3-style models so short
+		// JSON-schema tasks (128-256 max_tokens) never spend their budget in reasoning_content.
+		"chat_template_kwargs": map[string]any{"enable_thinking": false},
 		"messages": []map[string]string{
 			{"role": "system", "content": r.SystemPrompt},
 			{"role": "user", "content": r.UserPrompt},
