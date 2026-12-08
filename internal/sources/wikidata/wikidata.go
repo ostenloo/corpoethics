@@ -64,12 +64,13 @@ type ownershipProp struct {
 
 // Properties harvested, per spec 5.1: P749 parent organization, P127 owned by,
 // P355 subsidiary, P1830 owner of, P1716 brand, P176 manufacturer.
+// P1716 ("brand") points from an item/product to its brand/owner (Inverse: false).
 var ownershipProps = []ownershipProp{
 	{"P749", false, db.RelSubsidiary},
 	{"P127", false, db.RelSubsidiary},
 	{"P355", true, db.RelSubsidiary},
 	{"P1830", true, db.RelSubsidiary},
-	{"P1716", true, db.RelBrandOf},
+	{"P1716", false, db.RelBrandOf},
 	{"P176", false, db.RelProductOf},
 }
 

@@ -14,7 +14,7 @@ This document summarizes what is built, what can be completed cleanly in v1 with
 The v1 backend codebase is **implemented, tested, and verified on `fedora`**:
 - All Go packages pass unit + Postgres integration tests (`go test -count=1 ./...`).
 - The 30-item report latency benchmark (`TestReportMeetsItsLatencyBudget`) runs in **7.4 ms median / 8.9 ms worst** against local Postgres on `fedora` (budget: `< 500 ms` p95).
-- Real keyless data is already flowing into Postgres on `fedora` (`cpr`, `openfda`, `echo`, partial `sec`, and `wikidata` currently harvesting).
+- Real keyless data is loaded in Postgres on `fedora` (**1.30M entities**, **23.86M ownership closure pairs**, **208k+ incidents** across `cpr`, `openfda`, `echo`, partial `sec`, and `wikidata`), and all three Docker services (`db`, `api` on `:8088`, `worker` with 12 River schedules) are up and healthy.
 - What keeps v1 from checking 100% of `docs/spec-v1.md` §8.3 is **external/human gates**, not core backend engineering:
   1. API keys for gated sources (`DOL_API_KEY` for OSHA/WHD, `FEC_API_KEY` for OpenFEC, `SEC_USER_AGENT` contact email for the full 12k-registrant SEC walk).
   2. Human review of the drafted golden sets (`testdata/golden/ownership_chains.json` and `testdata/golden/party_matches.json`) before `ce eval` passes.
@@ -101,12 +101,11 @@ All endpoints specified in `docs/spec-v1.md` §7 are implemented and integration
 These items can be finished immediately and autonomously on `fedora`:
 
 1. **Finish keyless data bootstrap:**
-   - Complete `wikidata` ingest (currently running).
-   - Run `off` (Open Food Facts) for grocery brands, categories, and GTIN barcodes.
-   - Run `ce graph` → `ce resolve` → `ce dedupe` → `ce rescore` → `ce coverage` to connect the ~208k loaded incidents (`cpr` + `openfda` + `echo`) to the Wikidata/SEC/OFF ownership graph.
-2. **Stand up the containerized services on `fedora`:**
-   - Run `docker compose up -d --build` to bring up `api` (port `8088`) and `worker` alongside `db`.
-   - Smoke-test live endpoints (`/healthz`, `/readyz`, `/v1/issues`, `/v1/categories`, `/v1/search`, `/v1/entities/{id}/lineage`, `/v1/entities/{id}/incidents`, `/v1/profiles` → `/report`, `/v1/meta/sources`, `/v1/meta/coverage`).
+   - Run `off` (Open Food Facts) for grocery brands, categories, and GTIN barcodes (~10–20 min on `fedora`).
+   - Re-ingest `wikidata` once after the `P1716` edge-direction fix (clearing old `P1716` edges) and rebuild `ce graph`.
+   - Run full `ce resolve` (237k unmatched parties; ~11 ms/party single-threaded, or parallelize across workers), followed by `ce dedupe` → `ce rescore` → `ce coverage`.
+2. **Containerized services on `fedora` (already running & healthy):**
+   - `corpoethics-db-1`, `corpoethics-api-1` (`100.71.95.25:8088`), and `corpoethics-worker-1` (12 periodic River schedules) are up and verified (`/healthz`, `/readyz`, `/v1/meta/sources`, `/v1/search`, `/v1/entities/{id}/lineage`).
    - Reconcile raw-file volume sharing between host `ce` (`./data/raw`) and Docker `worker` (`rawdata:/data/raw`) if both will run ingests.
 3. **Optional quick follow-ups in v1 (if desired before v2):**
    - Full `sec` walk (~12k registrants, ~1 hr) once a contact email is added to `SEC_USER_AGENT` in `fedora:~/corpoethics/.env`.
@@ -148,7 +147,11 @@ The v2 planning agent can build directly on these existing foundations without s
 ## 7. Real-World Quirks & Recommended Scope for v2 Planning
 
 ### Engineering Lessons Learned From Live v1 Runs
-- **Wikidata / QLever:** QLever meters 30s query time / 60s per IP and rejects SPARQL `AS` aliases that shadow `WHERE` variables. Always aggregate multi-valued properties with `GROUP BY` + truthy `wdt:` predicates (avoiding Cartesian products) and use large pages (100k).
+- **Wikidata / QLever:** QLever meters 30s query time / 60s per IP and rejects SPARQL `AS` aliases that shadow `WHERE` variables. Always aggregate multi-valued properties with `GROUP BY` + truthy `wdt:` predicates (avoiding Cartesian products) and use large pages (100k). Also discovered during live smoke testing:
+  - Unfiltered `P127` / `P176` edge queries pull non-business items (post offices, weather stations, museum artifacts) as `kind = 'company'`, inflating `entities` to 1.30M and `ownership_closure` to 23.86M rows; v2 should restrict edge queries to business/brand/product items or disallow creating non-business entities from edges.
+  - `P1716` ("brand") points from item → brand/owner (`Inverse: false`), not inverse (fixed in `wikidata.go`; existing `P1716` edges in the DB need a clean re-ingest).
+  - Unpruned recursive `UNION ALL` closure blows up exponentially on Wikidata diamond DAGs; replaced with level-by-level BFS (`ON CONFLICT DO NOTHING`) in `ownership.sql` / `ownership.go`.
+  - Large entity graphs (1.3M entities) make `AllScorableEntities` very large for `ce rescore` and single-threaded `ce resolve` (~11 ms/party × 237k parties ≈ 40 min); scoping Wikidata entities + parallelizing `ce resolve` will make full pipeline runs take minutes.
 - **Agency export hygiene:** Bulk CSVs (EPA ECHO) contain embedded `\x00` NUL bytes and mojibake that Postgres UTF-8 rejects; `sources.CleanUTF8` now guards CSV reads and `Loader`.
 - **EDGAR quirks:** Manual `Accept-Encoding: gzip` breaks Go's transparent decompression (fixed + regression tested); Workiva/Toppan EX-21 HTML uses spacer columns (`\u200b`) and multi-row headers; truly prose-based EX-21s still need the Phase 2 LLM fallback.
 - **openFDA pagination:** `skip` caps at 25,000; cold backfills for endpoints >25k rows (e.g., `device` and `food`) need date-windowed chunking in v2 if full multi-decade history is desired (weekly incremental refreshes never hit the ceiling).

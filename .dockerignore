@@ -1,0 +1,7 @@
+.git
+data/
+bin/
+.env
+.envrc.local
+*.test
+coverage.out
