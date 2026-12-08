@@ -151,6 +151,150 @@
       "title": "Coffee roasting — Commercial methods",
       "text": "Modern commercial drum roasters heat green coffee beans to temperatures between 180 and 240 degrees Celsius, producing Maillard reactions that shape flavor and aroma.",
       "expected": []
+    },
+    {
+      "id": "real-wiki-amazon-prime",
+      "kind": "wikipedia",
+      "url": "https://en.wikipedia.org/wiki/Amazon_%28company%29",
+      "title": "Amazon (company) — Lawsuits and cases",
+      "text": "In 2025, Federal Trade Commission alleged that Amazon used deceptive methods to sign up consumers for Prime subscriptions and made it exceedingly difficult to cancel. The United States District Court for the Western District of Washington decided Amazon will be required to pay a $1 billion civil penalty and also provide $1.5 billion in refunds back to consumers.",
+      "expected": [
+        {
+          "parties": ["Amazon"],
+          "issues": ["consumer.fraud_deception"],
+          "status": "adjudicated"
+        }
+      ]
+    },
+    {
+      "id": "real-wiki-exxon-benzene",
+      "kind": "wikipedia",
+      "url": "https://en.wikipedia.org/wiki/ExxonMobil",
+      "title": "ExxonMobil — Exposure to benzene",
+      "text": "In May 2024, a Pennsylvania jury found ExxonMobil liable for negligently failing to warn about the health risks of benzene, which is classified by the US Environmental Protection Agency as a known carcinogen, and ordered the company to pay $725.5 million in compensatory damages to a former mechanic, Paul Gill, who claimed that his cancer was caused by exposure.",
+      "expected": [
+        {
+          "parties": ["ExxonMobil"],
+          "issues": ["consumer.product_safety", "env.pollution", "labor.worker_safety"],
+          "status": "adjudicated"
+        }
+      ]
+    },
+    {
+      "id": "real-wiki-wf-sec-2012",
+      "kind": "wikipedia",
+      "url": "https://en.wikipedia.org/wiki/Wells_Fargo",
+      "title": "Wells Fargo — SEC fine due to inadequate risk disclosures",
+      "text": "On August 14, 2012, Wells Fargo agreed to pay around $6.5 million to settle U.S. Securities and Exchange Commission (SEC) charges that in 2007 it sold risky mortgage-backed securities without fully realizing their dangers.",
+      "expected": [
+        {
+          "parties": ["Wells Fargo"],
+          "issues": ["gov.securities_fraud"],
+          "status": "settled"
+        }
+      ]
+    },
+    {
+      "id": "real-wiki-wf-fha-2016",
+      "kind": "wikipedia",
+      "url": "https://en.wikipedia.org/wiki/Wells_Fargo",
+      "title": "Wells Fargo — Lawsuit by FHA over loan underwriting",
+      "text": "In 2016, Wells Fargo agreed to pay $1.2 billion to settle allegations that the company violated the False Claims Act by underwriting over 100,000 Federal Housing Administration (FHA) backed loans when over half of the applicants did not qualify for the program.",
+      "expected": [
+        {
+          "parties": ["Wells Fargo"],
+          "issues": ["consumer.fraud_deception", "consumer.predatory_finance"],
+          "status": "settled"
+        }
+      ]
+    },
+    {
+      "id": "real-wiki-wf-insurance-2013",
+      "kind": "wikipedia",
+      "url": "https://en.wikipedia.org/wiki/Wells_Fargo",
+      "title": "Wells Fargo — Lawsuit due to premium inflation on forced place insurance",
+      "text": "In April 2013, Wells Fargo settled a suit with 24,000 Florida homeowners alongside insurer QBE Insurance, in which Wells Fargo was accused of inflating premiums on forced-place insurance.",
+      "expected": [
+        {
+          "parties": ["Wells Fargo", "QBE Insurance"],
+          "issues": ["consumer.predatory_finance", "consumer.fraud_deception"],
+          "status": "settled"
+        }
+      ]
+    },
+    {
+      "id": "real-ftc-sfg-2026",
+      "kind": "agency_pr",
+      "url": "https://www.ftc.gov/news-events/news/press-releases/2026/12/spray-foam-genie-settles-ftc-charges",
+      "title": "Spray Foam Genie Settles FTC Charges the Franchisor Violated the Franchise Rule",
+      "text": "Under proposed order, SFG and principals must pay $125,000 in redress and provide franchisees with the right to rescind contracts. Spray Foam Genie (SFG) franchisor and its principals will be required to allow franchisees to rescind their franchise contracts without penalty as part of a settlement of Federal Trade Commission allegations that they engaged in deceptive conduct that violated the FTC Act and the Franchise Rule.",
+      "expected": [
+        {
+          "parties": ["Spray Foam Genie"],
+          "issues": ["consumer.fraud_deception"],
+          "status": "settled"
+        }
+      ]
+    },
+    {
+      "id": "real-ftc-cintas-2026",
+      "kind": "agency_pr",
+      "url": "https://www.ftc.gov/news-events/news/press-releases/2026/12/ftc-states-move-block-cintass-acquisition-rival-unifirst",
+      "title": "FTC, States Move to Block Cintas's Acquisition of Rival UniFirst",
+      "text": "The Federal Trade Commission, seven states and the District of Columbia filed a lawsuit to block Cintas's $5.5 billion acquisition of its chief rival, UniFirst, alleging the deal will dramatically reduce competition, raise prices and reduce the quality of uniform rental and laundry services used by businesses employing millions of Americans across the country.",
+      "expected": [
+        {
+          "parties": ["Cintas", "UniFirst"],
+          "issues": ["gov.antitrust"],
+          "status": "charged"
+        }
+      ]
+    },
+    {
+      "id": "real-sec-uncle-nearest-2026",
+      "kind": "agency_pr",
+      "url": "https://www.sec.gov/newsroom/press-releases/2026-123-sec-charges-co-founders-former-cfo-tennessee-based-whiskey-company-uncle-nearest-fraudulently",
+      "title": "SEC Charges Co-Founders, Former CFO, and Tennessee-Based Whiskey Company Uncle Nearest for Fraudulently Inflating Millions of Dollars of Revenue to Attract Private Investors",
+      "text": "The Securities and Exchange Commission today charged co-founders Fawn and Keith Weaver, former CFO Michael Senzaki, and Shelbyville, Tennessee-based whiskey company Uncle Nearest for fraudulently raising more than $136 million from investors.",
+      "expected": [
+        {
+          "parties": ["Uncle Nearest"],
+          "issues": ["gov.securities_fraud"],
+          "status": "charged"
+        }
+      ]
+    },
+    {
+      "id": "real-neg-cfpb-education",
+      "kind": "negative",
+      "url": "https://www.consumerfinance.gov/about-us/newsroom/cfpb-expands-financial-education-resources-to-support-families-use-of-trump-accounts/",
+      "title": "CFPB Expands Financial Education Resources to Support Families' Use of Trump Accounts",
+      "text": "Today the CFPB announced the release of five new family activities designed to help parents and caregivers talk with children about saving, investing, and planning for the future through tax-advantaged Trump Accounts.",
+      "expected": []
+    },
+    {
+      "id": "real-neg-cfpb-thresholds",
+      "kind": "negative",
+      "url": "https://www.consumerfinance.gov/about-us/newsroom/agencies-announce-dollar-thresholds-for-smaller-loan-exemption-from-appraisal-requirements-for-higher-priced-mortgage-loans/",
+      "title": "Agencies Announce Dollar Thresholds for Smaller Loan Exemption from Appraisal Requirements",
+      "text": "The CFPB, FRB, and OCC are announcing that the 2027 threshold for higher-priced mortgage loans that are subject to special appraisal requirements will increase from $34,200 to $35,500.",
+      "expected": []
+    },
+    {
+      "id": "real-neg-sec-individual-only",
+      "kind": "negative",
+      "url": "https://www.sec.gov/newsroom/press-releases/2026-124-sec-charges-recently-extradited-russian-national-40-million-fake-cd-investment-scheme",
+      "title": "SEC Charges Recently Extradited Russian National in $40 Million Fake CD Investment Scheme",
+      "text": "The Securities and Exchange Commission today charged Viacheslav Slabenko, a Russian national who was recently extradited to the United States, for his alleged role in a long-running fraudulent scheme that used websites offering fake certificates of deposit.",
+      "expected": []
+    },
+    {
+      "id": "real-neg-cfpb-hmda",
+      "kind": "negative",
+      "url": "https://www.consumerfinance.gov/about-us/newsroom/2025-hmda-data-on-mortgage-lending-now-available/",
+      "title": "2025 HMDA Data on Mortgage Lending Now Available",
+      "text": "The 2025 HMDA Loan Application Register data can be found on the FFIEC's HMDA Platform.",
+      "expected": []
     }
   ]
 }

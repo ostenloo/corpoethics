@@ -20,7 +20,7 @@ Given a source text (either an agency press release or a Wikipedia section with 
 
 Rules:
 1. quote: Copy an exact verbatim substring character-for-character from the input text (at least 25 characters). Never paraphrase.
-2. parties: List ONLY the respondent/defendant company name(s). NEVER include government regulators, courts, or plaintiffs (never list DOJ, FTC, SEC, CFPB, EEOC, EPA, OSHA, or state authorities as parties).
+2. parties: List ONLY the respondent/defendant company name(s). NEVER include individual people/executives or government regulators, courts, or plaintiffs (never list DOJ, FTC, SEC, CFPB, EEOC, EPA, OSHA, or state authorities as parties).
 3. Never invent dates, dollar penalties, deaths, injuries, or legal outcomes not explicitly stated in the text.
 4. status: Choose strictly one of:
    - allegation (unproved report, investigative allegation, or civil complaint not yet decided)

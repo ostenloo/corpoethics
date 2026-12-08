@@ -19,6 +19,8 @@ import (
 	"github.com/ostenloo/corpoethics/internal/sources/fec"
 	"github.com/ostenloo/corpoethics/internal/sources/ghgrp"
 	"github.com/ostenloo/corpoethics/internal/sources/gleif"
+	"github.com/ostenloo/corpoethics/internal/sources/hhsocr"
+	"github.com/ostenloo/corpoethics/internal/sources/nhtsa"
 	"github.com/ostenloo/corpoethics/internal/sources/nlrb"
 	"github.com/ostenloo/corpoethics/internal/sources/off"
 	"github.com/ostenloo/corpoethics/internal/sources/openfda"
@@ -55,11 +57,13 @@ var builders = []struct {
 	{"echo", func(b *sources.Base, l *slog.Logger) sources.Source { return echo.New(b, l) }, false},
 	{"openfda", func(b *sources.Base, l *slog.Logger) sources.Source { return openfda.New(b, l) }, false},
 	{"cpsc", func(b *sources.Base, l *slog.Logger) sources.Source { return cpsc.New(b, l) }, false},
+	{"nhtsa", func(b *sources.Base, l *slog.Logger) sources.Source { return nhtsa.New(b, l) }, false},
 	{"cpr", func(b *sources.Base, l *slog.Logger) sources.Source { return cpr.New(b, l) }, false},
 	{"fec", func(b *sources.Base, l *slog.Logger) sources.Source { return fec.New(b, l) }, false},
 	{"ghgrp", func(b *sources.Base, l *slog.Logger) sources.Source { return ghgrp.New(b, l) }, false},
 	{"opensanctions", func(b *sources.Base, l *slog.Logger) sources.Source { return opensanctions.New(b, l) }, false},
 	{"nlrb", func(b *sources.Base, l *slog.Logger) sources.Source { return nlrb.New(b, l) }, false},
+	{"hhs_ocr", func(b *sources.Base, l *slog.Logger) sources.Source { return hhsocr.New(b, l) }, false},
 }
 
 // Build constructs one adapter by name.

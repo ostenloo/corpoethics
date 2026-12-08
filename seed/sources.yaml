@@ -83,8 +83,8 @@ sources:
     homepage_url: https://www.nhtsa.gov/recalls
     schedule_cron: "0 7 * * 4"
     max_staleness: 10 days
-    phase: 1
-    enabled: false # adapter cut in v1 (spec 8.4; flat file retired)
+    phase: 2
+    enabled: true
   - name: cpr
     license_id: public-records
     attribution: >-
@@ -127,6 +127,14 @@ sources:
     max_staleness: 45 days
     phase: 2
     enabled: true
+  - name: hhs_ocr
+    license_id: public-domain
+    attribution: "U.S. Department of Health and Human Services, Office for Civil Rights Breach Portal (public domain)"
+    homepage_url: https://ocrportal.hhs.gov/ocr/breach/breach_report.jsf
+    schedule_cron: "0 8 8 * *"
+    max_staleness: 45 days
+    phase: 2
+    enabled: false # requires HHS_OCR_CSV_PATH or HHS_OCR_CSV_URL (JSF portal export; see docs/source-notes.md)
   - name: nlrb
     license_id: public-domain
     attribution: "U.S. National Labor Relations Board case data (public domain)"

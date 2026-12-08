@@ -26,7 +26,8 @@ a live request yet, because it needs a credential we do not hold.
 | opensanctions | confirmed | none | `sanctions/targets.simple.csv`, CC BY-NC 4.0 (M2) |
 | nlrb | portal-only | none | No static bulk URL; export CSV via Advanced Data Search |
 | wikirate | blocked (403) | API key | Unauthenticated `.json` hits Cloudflare; use `data.wikirate.org/api` |
-| nhtsa | partly broken | none | Flat file is gone; API works |
+| nhtsa | confirmed | none | Keyless REST API (`models` + `recallsByVehicle`); flat file retired |
+| hhs_ocr | portal-only | none | JSF PrimeFaces portal; export CSV (`HHS_OCR_CSV_PATH` / `HHS_OCR_CSV_URL`) |
 | lda | **unreachable** | unknown | Re-probed 2026-12-08: still returns 503 |
 | bcorp | not probed | data.world account | Use Wikirate B Lab metric once key is configured |
 
@@ -462,14 +463,47 @@ These were reachable but deferred:
   in 2025). Plan per spec v2 §B.1 is to pull B Corp certification status (yes/no + date)
   from Wikirate once its API key is configured.
 
+### nhtsa (National Highway Traffic Safety Administration) — public domain, weekly
+
+Confirmed 2026-12-08 via keyless NHTSA Recalls REST API (bulk `FLAT_RCL.zip` remains 404):
+
+- `https://api.nhtsa.gov/products/vehicle/models?modelYear={year}&issueType=r&make={MAKE}`
+  returns only models with recalls in that year.
+- `https://api.nhtsa.gov/recalls/recallsByVehicle?make={MAKE}&model={MODEL}&modelYear={year}`
+  returns campaign details (`Manufacturer`, `NHTSACampaignNumber`, `ReportReceivedDate`
+  in **`DD/MM/YYYY`** format, `Component`, `Summary`, `Consequence`).
+- Walks ~37 major consumer vehicle makes in our ownership graph (overridable via
+  `NHTSA_MAKES` / `NHTSA_YEARS`) and deduplicates by `NHTSACampaignNumber`.
+- **First real run (2026-12-08, 2024–2026):** 36 automaker files fetched in 3m44s;
+  **496 deduplicated vehicle recall campaigns loaded** (`0` rejected).
+
+### hhs_ocr (HHS Office for Civil Rights Breach Portal) — public domain, monthly
+
+Probed 2026-12-08: `https://ocrportal.hhs.gov/ocr/breach/breach_report.jsf` uses a
+stateful JSF PrimeFaces web session with no static bulk CSV URL. The adapter
+(`internal/sources/hhsocr`) reads `HHS_OCR_CSV_PATH` or `HHS_OCR_CSV_URL`, filters to
+breaches affecting ≥ 500 individuals, and maps to `consumer.privacy_data` with
+`AffectedCount` feeding the severity rubric. Kept `enabled: false` until a CSV export
+is configured; non-healthcare companies stay `coverage: none` for `consumer.privacy_data`.
+
+### agency_pr (DOJ, FTC, SEC, CFPB, EEOC press releases) — public domain, daily
+
+Confirmed 2026-12-08 (1 req/s per host):
+- DOJ: `https://www.justice.gov/api/v1/press_releases.json?pagesize=50&sort=date&direction=DESC` (50 rows)
+- FTC: `https://www.ftc.gov/feeds/press-release.xml` (10 rows)
+- SEC: `https://www.sec.gov/news/pressreleases.rss` (25 rows)
+- CFPB: `https://www.consumerfinance.gov/about-us/newsroom/feed/` (25 rows)
+- EEOC: `https://www.eeoc.gov/rss/newsroom` (note: `/newsroom/rss.xml` returns 404; `/rss/newsroom` is the live feed)
+
+### wikipedia — CC-BY-SA-4.0, weekly
+
+Confirmed 2026-12-08 via MediaWiki `action=parse` (`https://en.wikipedia.org/w/api.php`,
+1 req/s). First 10-company test fetch (`Boeing`, `Nestlé`, `Amazon_(company)`,
+`Meta_Platforms`, `ExxonMobil`, `Wells_Fargo`, `Tyson_Foods`, `Walmart`, `Uber`,
+`Shell_plc`) queued 34 controversy sections with numbered external citation URLs.
+
 ## Broken or unreachable
 
-- **nhtsa** — the flat file is **gone**: `https://static.nhtsa.gov/odi/ffdd/rcl/FLAT_RCL.zip`
-  answers `404`, as does `RCL.zip`, and the nhtsa.gov document path answers `403`.
-  The REST API works —
-  `https://api.nhtsa.gov/recalls/recallsByVehicle?make=ford&model=f-150&modelYear=2020`
-  answers `200` — but it is per-vehicle, so a bulk harvest needs a make/model/year
-  walk. Worth it only after the sources above are in.
 - **lda (Senate lobbying)** — `https://lda.senate.gov/api/v1/filings/` answers **503**
   with and without an `Accept: application/json` header (re-probed 2026-12-08: still
   `503`; `lda.clerk.house.gov` did not resolve DNS). Spec 8.4 lists LDA as the first

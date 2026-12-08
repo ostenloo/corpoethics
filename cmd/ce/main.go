@@ -61,7 +61,8 @@ func commands() []command {
 		{"coverage", "ce coverage", "Print what the system knows, by issue and source.", true, cmdCoverage},
 		{"eval", "ce eval [--set S]", "Run the hand-labelled evaluation sets; non-zero below the bar.", true, cmdEval},
 		{"export", "ce export <table> [--out FILE]", "Export a table as CSV.", true, cmdExport},
-		{"llm", "ce llm pause|resume|status|estimate", "Control the phase-2 batch LLM queue.", true, cmdLLM},
+		{"llm", "ce llm pause|resume|status|estimate|run <task>", "Control and run phase-2 LLM jobs.", true, cmdLLM},
+		{"extract", "ce extract fetch|run ...", "Fetch text sources (agency_pr, wikipedia) and extract verified incidents.", true, cmdExtract},
 		{"sources", "ce sources", "List the adapters this build carries.", false, cmdSources},
 	}
 }

@@ -32,7 +32,7 @@ var DefaultFeeds = []Feed{
 	{Agency: "FTC", Format: "rss", URL: "https://www.ftc.gov/feeds/press-release.xml"},
 	{Agency: "SEC", Format: "rss", URL: "https://www.sec.gov/news/pressreleases.rss"},
 	{Agency: "CFPB", Format: "rss", URL: "https://www.consumerfinance.gov/about-us/newsroom/feed/"},
-	{Agency: "EEOC", Format: "rss", URL: "https://www.eeoc.gov/newsroom/rss.xml"},
+	{Agency: "EEOC", Format: "rss", URL: "https://www.eeoc.gov/rss/newsroom"},
 }
 
 // Release is one parsed agency press release ready for CPR dedupe check and queueing.
@@ -65,35 +65,42 @@ func NewFetcher(d *db.DB, store *sources.RawStore) *Fetcher {
 }
 
 // FetchAll pulls every configured feed, skips items older than since (if non-zero) or
-// already present in CPR, and upserts the rest into text_documents.
+// already present in CPR, and upserts the rest into text_documents. One failing feed
+// does not abort the others unless every feed fails.
 func (f *Fetcher) FetchAll(ctx context.Context, runID int64, since time.Time) (queued, skippedCPR int, err error) {
+	var succeeded int
+	var lastErr error
 	for _, feed := range f.Feeds {
-		raw, err := f.Store.GetJSON(ctx, feed.URL)
-		if err != nil {
-			return queued, skippedCPR, fmt.Errorf("fetch %s feed: %w", feed.Agency, err)
+		raw, ferr := f.Store.GetJSON(ctx, feed.URL)
+		if ferr != nil {
+			lastErr = fmt.Errorf("fetch %s feed: %w", feed.Agency, ferr)
+			continue
 		}
 		ext := ".xml"
 		if feed.Format == "doj_json" {
 			ext = ".json"
 		}
-		rf, err := f.Store.Save(ctx, "agency_pr", runID, feed.URL, raw, sources.FetchOptions{
+		rf, ferr := f.Store.Save(ctx, "agency_pr", runID, feed.URL, raw, sources.FetchOptions{
 			Tag: "feed:" + strings.ToLower(feed.Agency),
 			Ext: ext,
 		})
-		if err != nil {
-			return queued, skippedCPR, err
+		if ferr != nil {
+			lastErr = ferr
+			continue
 		}
 
 		var rels []Release
 		switch feed.Format {
 		case "doj_json":
-			rels, err = ParseDOJJSON(raw)
+			rels, ferr = ParseDOJJSON(raw)
 		default:
-			rels, err = ParseRSS(feed.Agency, raw)
+			rels, ferr = ParseRSS(feed.Agency, raw)
 		}
-		if err != nil {
-			return queued, skippedCPR, fmt.Errorf("parse %s feed: %w", feed.Agency, err)
+		if ferr != nil {
+			lastErr = fmt.Errorf("parse %s feed: %w", feed.Agency, ferr)
+			continue
 		}
+		succeeded++
 
 		for _, rel := range rels {
 			if !since.IsZero() && rel.PublishedOn != nil && rel.PublishedOn.Before(since) {
@@ -130,6 +137,9 @@ func (f *Fetcher) FetchAll(ctx context.Context, runID int64, since time.Time) (q
 				queued++
 			}
 		}
+	}
+	if succeeded == 0 && lastErr != nil {
+		return queued, skippedCPR, lastErr
 	}
 	return queued, skippedCPR, nil
 }

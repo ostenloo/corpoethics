@@ -3,6 +3,7 @@ package llm
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -251,13 +252,18 @@ func (r *Router) RecordBatchResults(
 		sha := InputHash(it.SystemPrompt, it.UserPrompt)
 		cost := r.Prices.ComputeCost(model, res.TokensIn, res.TokensOut)
 		bid := batchID
+		validJSON := res.Err == "" && len(res.Content) > 0 && json.Valid(res.Content)
+		var outJSON json.RawMessage
+		if validJSON {
+			outJSON = res.Content
+		}
 		call := db.LLMCall{
 			Task:          task,
 			Model:         model,
 			PromptVersion: tc.PromptVersion,
 			InputSHA256:   sha,
-			Output:        res.Content,
-			OK:            res.Err == "" && len(res.Content) > 0,
+			Output:        outJSON,
+			OK:            validJSON,
 			TokensIn:      res.TokensIn,
 			TokensOut:     res.TokensOut,
 			Profile:       db.LLMProfileHosted,
@@ -332,6 +338,9 @@ func (r *Router) CallLocal(ctx context.Context, task, systemPrompt, userPrompt s
 	})
 	if err != nil {
 		return nil, err
+	}
+	if !json.Valid(resp.Content) {
+		return nil, fmt.Errorf("local llm returned truncated or invalid JSON (%d bytes)", len(resp.Content))
 	}
 	call := &db.LLMCall{
 		Task:          task,

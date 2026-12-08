@@ -20,7 +20,7 @@ const llmPausedKey = "llm_paused"
 func cmdLLM(ctx context.Context, a *app, args []string) error {
 	sub := positional(args)
 	if len(sub) == 0 {
-		return fmt.Errorf("usage: ce llm pause|resume|status|estimate <task> [--limit N]")
+		return fmt.Errorf("usage: ce llm pause|resume|status|estimate|run <task> [--limit N]")
 	}
 
 	switch sub[0] {
@@ -126,8 +126,11 @@ func cmdLLM(ctx context.Context, a *app, args []string) error {
 		}
 		return nil
 
+	case "run":
+		return a.cmdLLMRun(ctx, args[1:])
+
 	default:
-		return fmt.Errorf("unknown llm subcommand %q; want pause, resume, status or estimate", sub[0])
+		return fmt.Errorf("unknown llm subcommand %q; want pause, resume, status, estimate or run", sub[0])
 	}
 }
 
