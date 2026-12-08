@@ -16,6 +16,7 @@ import (
 
 	"github.com/ostenloo/corpoethics/internal/api"
 	"github.com/ostenloo/corpoethics/internal/config"
+	"github.com/ostenloo/corpoethics/internal/narrative"
 	"github.com/ostenloo/corpoethics/internal/score"
 	"github.com/ostenloo/corpoethics/internal/seed"
 )
@@ -60,8 +61,12 @@ func routerRoutes(t *testing.T) map[string]bool {
 	if err != nil {
 		t.Fatal(err)
 	}
+	narrativeCfg, err := narrative.LoadConfig("../../config/narrative.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
 	handler := api.New(api.Options{
-		Config: cfg, Scoring: scoring, Seeds: seeds,
+		Config: cfg, Scoring: scoring, Seeds: seeds, Narrative: narrativeCfg,
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}).Handler()
 

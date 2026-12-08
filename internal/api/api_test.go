@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 	"github.com/ostenloo/corpoethics/internal/config"
 	"github.com/ostenloo/corpoethics/internal/db"
 	"github.com/ostenloo/corpoethics/internal/dbtest"
+	"github.com/ostenloo/corpoethics/internal/narrative"
 	"github.com/ostenloo/corpoethics/internal/resolve"
 	"github.com/ostenloo/corpoethics/internal/score"
 	"github.com/ostenloo/corpoethics/internal/seed"
@@ -56,8 +58,12 @@ func newHarness(t *testing.T) *harness {
 		DatabaseURL: "test", AdminToken: adminToken, RateLimitRPM: 10000,
 		SeedDir: "../../seed", ScoringPath: "../../config/scoring.yaml",
 	}
+	narrativeCfg, err := narrative.LoadConfig("../../config/narrative.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
 	srv := api.New(api.Options{
-		DB: d, Config: cfg, Scoring: scoring, Seeds: seeds,
+		DB: d, Config: cfg, Scoring: scoring, Seeds: seeds, Narrative: narrativeCfg,
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 	h := &harness{t: t, d: d, server: srv.Handler(), ids: map[string]uuid.UUID{}, scoring: scoring}
@@ -986,4 +992,162 @@ func TestSubsidiariesPaging(t *testing.T) {
 	if len(subs) != 1 {
 		t.Errorf("depth=1 returned %d, want 1", len(subs))
 	}
+}
+
+// The report now opens with the generated summary (spec v2 §D). This checks the
+// shape the frontend binds to, and that every sentence carries refs so the UI can
+// link a claim to the evidence behind it.
+func TestReportCarriesTheGeneratedSummary(t *testing.T) {
+	h := newHarness(t)
+
+	code, body := h.post("/v1/profiles", map[string]any{
+		"issue_weights": map[string]float64{
+			"env.pollution":         1.0,
+			"labor.worker_safety":   1.0,
+			"labor.wage_theft":      0.33,
+			"consumer.privacy_data": 0.33, // no v1 source
+		},
+		"political_prefs": map[string]any{"oppose_parties": []string{"REP"}},
+		"dealbreakers":    []string{"labor.worker_safety"},
+		"items": []map[string]any{
+			{"raw_input": "Crunchos", "entity_id": h.ids["Crunchos"].String(), "usage": "daily"},
+			{"raw_input": "Honest Crisps", "entity_id": h.ids["Honest Crisps"].String(), "usage": "weekly"},
+			{"raw_input": "Big Snacks", "entity_id": h.ids["Big Snacks Inc."].String(), "usage": "monthly"},
+		},
+	}, nil)
+	if code != http.StatusCreated {
+		t.Fatalf("create profile = %d: %v", code, body)
+	}
+	profile, _ := body["profile"].(map[string]any)
+	id, _ := profile["id"].(string)
+
+	code, report, _ := h.get("/v1/profiles/" + id + "/report")
+	if code != http.StatusOK {
+		t.Fatalf("report = %d: %v", code, report)
+	}
+
+	summary, ok := report["summary"].(map[string]any)
+	if !ok {
+		t.Fatalf("report carries no summary: %v", keysOf(report))
+	}
+	for _, field := range []string{"profile_type", "alignment_band", "sentences", "narrative_version"} {
+		if _, ok := summary[field]; !ok {
+			t.Errorf("summary is missing %s", field)
+		}
+	}
+	if summary["profile_type"] == "" {
+		t.Error("profile_type is empty")
+	}
+	sentences, _ := summary["sentences"].([]any)
+	if len(sentences) == 0 {
+		t.Fatal("summary has no sentences")
+	}
+	for i, raw := range sentences {
+		s, _ := raw.(map[string]any)
+		text, _ := s["text"].(string)
+		if text == "" {
+			t.Errorf("sentence %d has no text", i)
+		}
+		refs, _ := s["refs"].([]any)
+		if len(refs) == 0 {
+			t.Errorf("sentence %d (%q) carries no refs", i, text)
+		}
+	}
+	// The first sentence always applies.
+	first, _ := sentences[0].(map[string]any)
+	if text, _ := first["text"].(string); !strings.HasPrefix(text, "Your products line up") {
+		t.Errorf("first sentence = %q, want the always-applies opener", text)
+	}
+	// The user opted into politics and the fixture has PAC money, so the line is there
+	// and separate from the score sentences.
+	if _, ok := summary["politics_line"]; !ok {
+		t.Error("politics_line missing though the profile states a preference")
+	}
+
+	// The three fields D.4 adds.
+	overall, _ := report["overall"].(map[string]any)
+	for _, field := range []string{"parent_concentration", "issues_ok", "issues_total"} {
+		if _, ok := overall[field]; !ok {
+			t.Errorf("overall is missing %s", field)
+		}
+	}
+	if _, ok := report["best_swaps"]; !ok {
+		t.Error("report is missing best_swaps")
+	}
+	total, _ := overall["issues_total"].(float64)
+	okCount, _ := overall["issues_ok"].(float64)
+	if total <= 0 {
+		t.Errorf("issues_total = %v, want the weighted issues counted", total)
+	}
+	if okCount > total {
+		t.Errorf("issues_ok (%v) exceeds issues_total (%v)", okCount, total)
+	}
+	conc, _ := overall["parent_concentration"].([]any)
+	if len(conc) == 0 {
+		t.Error("parent_concentration is empty though three products were resolved")
+	} else {
+		var sum float64
+		for _, raw := range conc {
+			p, _ := raw.(map[string]any)
+			share, _ := p["share"].(float64)
+			sum += share
+			if p["name"] == "" {
+				t.Error("a parent_concentration entry has no name")
+			}
+		}
+		if sum <= 0 || sum > 1.01 {
+			t.Errorf("parent shares sum to %v, want a fraction of 1", sum)
+		}
+	}
+}
+
+// A profile whose weighted issues have no data must not be given an alignment band
+// that implies a verdict (spec v2 §D.1).
+func TestSummarySaysSoWhenNothingIsCovered(t *testing.T) {
+	h := newHarness(t)
+	code, body := h.post("/v1/profiles", map[string]any{
+		"issue_weights": map[string]float64{
+			"consumer.privacy_data": 1.0,
+			"animals.welfare":       1.0,
+		},
+		"items": []map[string]any{
+			{"raw_input": "Crunchos", "entity_id": h.ids["Crunchos"].String(), "usage": "daily"},
+		},
+	}, nil)
+	if code != http.StatusCreated {
+		t.Fatalf("create = %d: %v", code, body)
+	}
+	profile, _ := body["profile"].(map[string]any)
+	id, _ := profile["id"].(string)
+
+	_, report, _ := h.get("/v1/profiles/" + id + "/report")
+	summary, _ := report["summary"].(map[string]any)
+	if band, _ := summary["alignment_band"].(string); band != "Not enough data yet" {
+		t.Errorf("alignment band = %q, want \"Not enough data yet\"", band)
+	}
+	overall, _ := report["overall"].(map[string]any)
+	if overall["personal_score"] != nil {
+		t.Errorf("personal_score = %v, want null when nothing is covered", overall["personal_score"])
+	}
+	// And it says which issues are missing.
+	var said bool
+	sentences, _ := summary["sentences"].([]any)
+	for _, raw := range sentences {
+		s, _ := raw.(map[string]any)
+		if text, _ := s["text"].(string); strings.Contains(text, "don't have enough data") {
+			said = true
+		}
+	}
+	if !said {
+		t.Error("the summary never says which issues have no data")
+	}
+}
+
+func keysOf(m map[string]any) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }

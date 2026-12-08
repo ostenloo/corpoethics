@@ -67,3 +67,16 @@ SELECT value FROM settings WHERE key = $1;
 -- name: SetSetting
 INSERT INTO settings (key, value, updated_at) VALUES ($1, $2, now())
 ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now();
+
+-- name: LatestSourceRuns
+-- Most recent run per enabled source, used by the hourly alert check (spec v2 E.3).
+SELECT DISTINCT ON (s.id) s.name, r.status, r.started_at, r.finished_at, r.error
+FROM sources s
+JOIN source_runs r ON r.source_id = s.id
+WHERE s.enabled = true
+ORDER BY s.id, r.started_at DESC;
+
+-- name: LLMTokensToday
+SELECT coalesce(sum(coalesce(tokens_in, 0) + coalesce(tokens_out, 0)), 0)
+FROM llm_calls
+WHERE created_at >= date_trunc('day', now());

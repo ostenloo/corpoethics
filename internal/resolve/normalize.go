@@ -4,6 +4,7 @@ package resolve
 import (
 	"regexp"
 	"strings"
+	"sync"
 	"unicode"
 
 	"golang.org/x/text/runes"
@@ -25,12 +26,18 @@ var legalSuffixes = map[string]bool{
 	"kk": true, "sdn": true, "bhd": true, "cv": true, "ug": true, "se": true,
 }
 
-// stripUnicodeMarks removes combining marks, which is the `unaccent` step.
-var stripUnicodeMarks = transform.Chain(
-	norm.NFD,
-	runes.Remove(runes.In(unicode.Mn)),
-	norm.NFC,
-)
+// stripMarksPool hands out per-call transformers for the `unaccent` step.
+// transform.Chain carries internal mutable state and is not safe for concurrent use
+// (which happens under concurrent /v1/search requests and parallel ce resolve).
+var stripMarksPool = sync.Pool{
+	New: func() any {
+		return transform.Chain(
+			norm.NFD,
+			runes.Remove(runes.In(unicode.Mn)),
+			norm.NFC,
+		)
+	},
+}
 
 // dottedAbbrev matches a run of single letters separated by periods, so that "S.A."
 // collapses to "sa" and reaches the legal-suffix list instead of splitting into
@@ -43,9 +50,12 @@ var dottedAbbrev = regexp.MustCompile(`\b(?:[a-z]\.){2,}`)
 // requires re-normalizing the table.
 func Normalize(s string) string {
 	s = strings.ToLower(strings.TrimSpace(s))
-	if out, _, err := transform.String(stripUnicodeMarks, s); err == nil {
+	t := stripMarksPool.Get().(transform.Transformer)
+	t.Reset()
+	if out, _, err := transform.String(t, s); err == nil {
 		s = out
 	}
+	stripMarksPool.Put(t)
 	s = dottedAbbrev.ReplaceAllStringFunc(s, func(m string) string {
 		return strings.ReplaceAll(m, ".", "")
 	})

@@ -22,6 +22,9 @@ EXCLUDES="
 --exclude=node_modules
 --exclude=web/node_modules
 --exclude=web/.svelte-kit
+--exclude=web/build
+--exclude=web/test-results
+--exclude=web/playwright-report
 "
 
 # Refuse to run if the server has no .env: that means a previous sync already ate it,

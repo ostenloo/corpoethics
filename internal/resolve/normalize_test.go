@@ -1,6 +1,9 @@
 package resolve
 
-import "testing"
+import (
+	"sync"
+	"testing"
+)
 
 func TestNormalize(t *testing.T) {
 	cases := []struct{ in, want string }{
@@ -57,4 +60,21 @@ func TestFranchiseBrand(t *testing.T) {
 			t.Errorf("FranchiseBrand(%q) = (%q, %v), want (%q, %v)", c.in, brand, ok, c.brand, c.ok)
 		}
 	}
+}
+
+func TestNormalizeIsSafeConcurrently(t *testing.T) {
+	inputs := []string{"Nestlé S.A.", "Société Générale", "Procter & Gamble Co", "WAL-MART ASSOCIATES INC"}
+	var wg sync.WaitGroup
+	for g := 0; g < 16; g++ {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			for i := 0; i < 200; i++ {
+				if got := Normalize(inputs[(id+i)%len(inputs)]); got == "" {
+					t.Errorf("unexpected empty normalize output")
+				}
+			}
+		}(g)
+	}
+	wg.Wait()
 }

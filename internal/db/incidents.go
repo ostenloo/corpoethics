@@ -192,6 +192,17 @@ func (d *DB) SetPartyMatch(ctx context.Context, incidentID uuid.UUID, rawName st
 	return err
 }
 
+// SetPartyMatchWithRole records resolution and updates the party role (for example
+// when a reviewer marks a match as a franchisee).
+func (d *DB) SetPartyMatchWithRole(ctx context.Context, incidentID uuid.UUID, rawName string, entityID *uuid.UUID, method string, score *float64, status, role string) error {
+	var m *string
+	if method != "" {
+		m = &method
+	}
+	_, err := d.Pool.Exec(ctx, d.q.get("SetPartyMatchWithRole"), incidentID, rawName, entityID, m, score, status, role)
+	return err
+}
+
 // PartiesToResolve returns unmatched parties for the resolver.
 func (d *DB) PartiesToResolve(ctx context.Context, limit int) ([]Party, error) {
 	rows, err := d.Pool.Query(ctx, d.q.get("PartiesToResolve"), limit)

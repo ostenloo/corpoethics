@@ -30,6 +30,7 @@ type Deps struct {
 	Dedupe   *dedupe.Runner
 	Score    *score.Runner
 	Ingest   *sources.Runner
+	Alerts   *AlertRunner
 	Log      *slog.Logger
 }
 
@@ -41,6 +42,7 @@ func Register(w *river.Workers, d Deps) {
 	river.AddWorker(w, &dedupeWorker{d: d})
 	river.AddWorker(w, &rescoreWorker{d: d})
 	river.AddWorker(w, &stalenessWorker{d: d})
+	river.AddWorker(w, &cleanupProfilesWorker{d: d})
 }
 
 // ingestWorker runs one source, then enqueues the stages that depend on it:
@@ -222,6 +224,27 @@ func (w *stalenessWorker) Work(ctx context.Context, job *river.Job[StalenessArgs
 	if stale == 0 {
 		w.d.Log.Info("every enabled source is fresh", "sources", len(srcs))
 	}
+	if w.d.Alerts != nil {
+		if err := w.d.Alerts.Run(ctx); err != nil {
+			w.d.Log.Error("alert check failed", "err", err)
+		}
+	}
+	return nil
+}
+
+// cleanupProfilesWorker deletes anonymous profiles unviewed for 12 months (v2 E.4).
+type cleanupProfilesWorker struct {
+	river.WorkerDefaults[CleanupProfilesArgs]
+	d Deps
+}
+
+func (w *cleanupProfilesWorker) Work(ctx context.Context, job *river.Job[CleanupProfilesArgs]) error {
+	cutoff := time.Now().AddDate(0, -12, 0)
+	deleted, err := w.d.DB.DeleteStaleProfiles(ctx, cutoff)
+	if err != nil {
+		return err
+	}
+	w.d.Log.Info("profile retention cleanup complete", "deleted", deleted, "cutoff", cutoff.Format("2006-01-02"))
 	return nil
 }
 

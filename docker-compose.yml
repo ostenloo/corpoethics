@@ -59,12 +59,28 @@ services:
       SEC_USER_AGENT: ${SEC_USER_AGENT:-corpoethics (set SEC_USER_AGENT to name + contact email)}
       FEC_API_KEY: ${FEC_API_KEY:-}
       DOL_API_KEY: ${DOL_API_KEY:-}
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
       LLM_ENABLED: "false"
     depends_on:
       db:
         condition: service_healthy
     volumes:
       - rawdata:/data/raw
+
+  web:
+    build:
+      context: .
+      dockerfile: web/Dockerfile
+    restart: unless-stopped
+    environment:
+      API_ORIGIN: http://api:8080
+      ADMIN_TOKEN: ${ADMIN_TOKEN:?set ADMIN_TOKEN in .env}
+      PROTOCOL_HEADER: x-forwarded-proto
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "${WEB_BIND_ADDR:-${API_BIND_ADDR:-127.0.0.1}}:3000:3000"
 
 volumes:
   pgdata:

@@ -10,3 +10,10 @@ docs/ex21-unparsed.csv
 /api
 /worker
 /ce
+
+# SvelteKit frontend build & deps
+/web/node_modules/
+/web/.svelte-kit/
+/web/build/
+/web/test-results/
+/web/playwright-report/

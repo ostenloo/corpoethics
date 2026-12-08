@@ -384,7 +384,7 @@ paths:
                       flows:
                         type: array
                         items: { $ref: "#/components/schemas/PoliticalFlow" }
-                      summary: "{ $ref: \"#/components/schemas/PoliticalSummary\" }"
+                      summary: { $ref: "#/components/schemas/PoliticalSummary" }
 
   /v1/entities/{id}/alternatives:
     get:
@@ -496,9 +496,12 @@ paths:
       tags: [profiles]
       summary: Full report data
       description: |
-        Everything the report UI or the report-writing model needs, with no extra
-        calls. Scores are precomputed, so this endpoint only joins and assembles; it
-        answers in under 500 ms for a profile with 30 items on a warm cache.
+        Everything the report UI needs, with no extra calls. Scores are precomputed,
+        so this endpoint only joins and assembles; it answers in under 500 ms for a
+        profile with 30 items on a warm cache.
+
+        `summary` carries the written analysis, generated from these same numbers by
+        fixed templates. Every sentence lists the payload fields it was built from.
       operationId: getReport
       parameters: [{ $ref: "#/components/parameters/ProfileID" }]
       responses:
@@ -582,6 +585,39 @@ paths:
                         type: [object, "null"]
                         description: The last recorded `ce eval` result.
 
+  /v1/feedback:
+    post:
+      tags: [meta]
+      summary: Submit a public error report
+      description: |
+        Records a user-submitted error report against an entity, incident, or report
+        and queues it for human review (spec v2 E.2). Rate-limited to 5 reports per
+        IP per day.
+      operationId: submitFeedback
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FeedbackRequest" }
+      responses:
+        "201":
+          description: Error report accepted
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    required: [id, status, target_kind, target_id]
+                    properties:
+                      id: { type: integer }
+                      status: { type: string, enum: [open, accepted, rejected] }
+                      target_kind: { type: string, enum: [entity, incident, report] }
+                      target_id: { type: string, format: uuid }
+                      created_at: { type: string, format: date-time }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
   /v1/admin/review:
     get:
       tags: [admin]
@@ -612,6 +648,7 @@ paths:
                       open_by_kind:
                         type: object
                         additionalProperties: { type: integer }
+                      decided_last_hour: { type: integer }
         "401": { $ref: "#/components/responses/Unauthorized" }
 
   /v1/admin/review/{id}:
@@ -653,7 +690,9 @@ paths:
               properties:
                 action: { type: string, enum: [confirm, reject, skip] }
                 entity_id: { type: string, format: uuid }
-                note: "{ type: string }"
+                role: { type: string }
+                note: { type: string }
+                correction: { $ref: "#/components/schemas/CorrectionRequest" }
       responses:
         "200":
           description: The decision
@@ -666,6 +705,152 @@ paths:
                     properties:
                       id: { type: integer }
                       status: { type: string, enum: [resolved, skipped] }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /v1/admin/corrections:
+    get:
+      tags: [admin]
+      summary: List accepted corrections
+      operationId: listCorrections
+      security: [{ adminToken: [] }]
+      parameters:
+        - name: target_kind
+          in: query
+          schema: { type: string, enum: [entity, incident] }
+        - name: target_id
+          in: query
+          schema: { type: string, format: uuid }
+        - { $ref: "#/components/parameters/Limit" }
+      responses:
+        "200":
+          description: Corrections
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    required: [corrections]
+                    properties:
+                      corrections:
+                        type: array
+                        items: { $ref: "#/components/schemas/Correction" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [admin]
+      summary: Apply a human correction
+      description: |
+        Records a reviewed correction layered on top of source data so re-ingest
+        never overwrites it (spec v2 E.2).
+      operationId: createCorrection
+      security: [{ adminToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CorrectionRequest" }
+      responses:
+        "201":
+          description: Correction saved
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    required: [correction]
+                    properties:
+                      correction: { $ref: "#/components/schemas/Correction" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /v1/admin/llm:
+    get:
+      tags: [admin]
+      summary: LLM budget and queue status
+      operationId: adminLLMStatus
+      security: [{ adminToken: [] }]
+      responses:
+        "200":
+          description: LLM budget status
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    required: [enabled, paused, hosted_spend_usd_month, hosted_max_usd_per_month, local_tokens_today, local_max_tokens_per_day, queue_depth]
+                    properties:
+                      enabled: { type: boolean }
+                      paused: { type: boolean }
+                      hosted_spend_usd_month: { type: number }
+                      hosted_max_usd_per_month: { type: number }
+                      local_tokens_today: { type: integer }
+                      local_max_tokens_per_day: { type: integer }
+                      queue_depth: { type: integer }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /v1/admin/unresolved:
+    get:
+      tags: [admin]
+      summary: List unresolved user inputs
+      operationId: listUnresolvedInputs
+      security: [{ adminToken: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Limit" }
+      responses:
+        "200":
+          description: Unresolved inputs
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    required: [items]
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: "#/components/schemas/UnresolvedInput" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /v1/admin/unresolved/{norm}:
+    post:
+      tags: [admin]
+      summary: Attach or drop an unresolved user input
+      operationId: resolveUnresolvedInput
+      security: [{ adminToken: [] }]
+      parameters:
+        - name: norm
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: { type: string, enum: [attach, drop] }
+                entity_id: { type: string, format: uuid }
+                raw_example: { type: string }
+      responses:
+        "200":
+          description: Resolved
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      norm: { type: string }
+                      action: { type: string }
+                      entity_id: { type: string, format: uuid }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
 
@@ -771,7 +956,7 @@ components:
       required: [type, title, status]
       properties:
         type: { type: string, format: uri }
-        title: "{ type: string }"
+        title: { type: string }
         status: { type: integer }
         detail: { type: string }
         instance: { type: string }
@@ -811,16 +996,16 @@ components:
 
     ReviewKind:
       type: string
-      enum: [party_match, ownership_conflict, ownership_cycle, dedupe, identifier_clash]
+      enum: [party_match, ownership_conflict, ownership_cycle, dedupe, identifier_clash, feedback, extraction]
 
     Issue:
       type: object
       required: [code, name, description, polarity]
       properties:
         code: { type: string }
-        name: "{ type: string }"
+        name: { type: string }
         parent_code: { type: [string, "null"] }
-        description: "{ type: string }"
+        description: { type: string }
         polarity: { type: string, enum: [harm, benefit, directional] }
         deprecated: { type: boolean }
         v1_sources:
@@ -833,7 +1018,7 @@ components:
       required: [code, name]
       properties:
         code: { type: string }
-        name: "{ type: string }"
+        name: { type: string }
         parent_code: { type: [string, "null"] }
 
     Candidate:
@@ -842,7 +1027,7 @@ components:
       properties:
         entity_id: { type: string, format: uuid }
         kind: { type: string }
-        name: "{ type: string }"
+        name: { type: string }
         country: { type: [string, "null"] }
         industry_code: { type: [string, "null"] }
         match_confidence: { type: number, minimum: 0, maximum: 1 }
@@ -852,7 +1037,7 @@ components:
       type: object
       properties:
         id: { type: string, format: uuid }
-        name: "{ type: [string, \"null\"] }"
+        name: { type: [string, "null"] }
         kind: { type: [string, "null"] }
 
     Entity:
@@ -861,11 +1046,11 @@ components:
       properties:
         id: { type: string, format: uuid }
         kind: { type: string, enum: [company, brand, product, fund, government, person] }
-        name: "{ type: string }"
+        name: { type: string }
         wikidata_qid: { type: [string, "null"] }
         country: { type: [string, "null"] }
         website: { type: [string, "null"] }
-        description: "{ type: [string, \"null\"] }"
+        description: { type: [string, "null"] }
         revenue_usd: { type: [number, "null"] }
         revenue_year: { type: [integer, "null"] }
         employees: { type: [integer, "null"] }
@@ -873,6 +1058,7 @@ components:
         is_public: { type: [boolean, "null"] }
         dissolved_on: { type: [string, "null"], format: date }
         industry_code: { type: [string, "null"] }
+        corrected_on: { type: [string, "null"], format: date }
 
     LineageStep:
       type: object
@@ -880,7 +1066,7 @@ components:
       properties:
         depth: { type: integer }
         id: { type: string, format: uuid }
-        name: "{ type: string }"
+        name: { type: string }
         kind: { type: string }
         relation: { type: string, enum: [subsidiary, brand_of, product_of, stake] }
         stake_pct: { type: [number, "null"] }
@@ -898,7 +1084,7 @@ components:
       required: [id, depth]
       properties:
         id: { type: string, format: uuid }
-        name: "{ type: string }"
+        name: { type: string }
         kind: { type: string }
         depth: { type: integer }
         effective_stake: { type: [number, "null"] }
@@ -935,8 +1121,8 @@ components:
       required: [id, title, summary, status, severity, announced_on, evidence, points]
       properties:
         id: { type: string, format: uuid }
-        title: "{ type: string }"
-        summary: "{ type: string }"
+        title: { type: string }
+        summary: { type: string }
         status: { $ref: "#/components/schemas/IncidentStatus" }
         severity: { type: integer, minimum: 1, maximum: 5 }
         severity_basis:
@@ -953,6 +1139,7 @@ components:
         extraction: { type: string, enum: [structured, llm] }
         confidence: { type: number }
         source: { type: string }
+        corrected_on: { type: [string, "null"], format: date }
         issues:
           type: array
           items: { type: string }
@@ -1143,6 +1330,11 @@ components:
           required: [profile_id, overall, items]
           properties:
             profile_id: { type: string, format: uuid }
+            summary: { $ref: "#/components/schemas/Summary" }
+            best_swaps:
+              type: array
+              description: The alternatives that would raise the overall score most.
+              items: { $ref: "#/components/schemas/BestSwap" }
             overall:
               type: object
               required: [personal_score, usage_weighted, dealbreaker_hits, by_issue]
@@ -1151,6 +1343,15 @@ components:
                 usage_weighted: { type: boolean }
                 uncovered_weight_share: { type: number }
                 dealbreaker_hits: { type: integer }
+                issues_ok:
+                  type: integer
+                  description: Weighted issues whose usage-weighted score is 50 or above.
+                issues_total:
+                  type: integer
+                  description: Weighted issues counted, covered or not.
+                parent_concentration:
+                  type: array
+                  items: { $ref: "#/components/schemas/ParentShare" }
                 by_issue:
                   type: array
                   items:
@@ -1204,7 +1405,7 @@ components:
       type: object
       required: [name, license, attribution, stale]
       properties:
-        name: "{ type: string }"
+        name: { type: string }
         license: { type: string }
         attribution: { type: string }
         homepage_url: { type: string }
@@ -1223,6 +1424,59 @@ components:
             political_flows: { type: integer }
             ratings: { type: integer }
 
+    Sentence:
+      type: object
+      required: [text, refs]
+      properties:
+        text: { type: string }
+        refs:
+          type: array
+          description: The report fields this sentence was built from, so the UI can link each claim to its evidence.
+          items: { type: string }
+
+    Summary:
+      type: object
+      description: |
+        The written analysis, generated in Go from the report numbers using fixed
+        templates (spec v2 D). There is no LLM involved: the API never calls a model.
+      required: [profile_type, alignment_band, sentences, narrative_version]
+      properties:
+        profile_type:
+          type: string
+          description: From the user's highest-weighted issue group, or "Balanced" on a near-tie.
+          examples: [Earth Keeper, Worker Advocate, Balanced]
+        alignment_band:
+          type: string
+          description: From the overall score, or "Not enough data yet" when too little is covered.
+          examples: [Aligned, Mixed alignment, Out of step, Not enough data yet]
+        sentences:
+          type: array
+          maxItems: 6
+          items: { $ref: "#/components/schemas/Sentence" }
+        politics_line:
+          description: Kept separate from the score sentences; political money is reported, never scored.
+          oneOf:
+            - $ref: "#/components/schemas/Sentence"
+            - type: "null"
+        narrative_version: { type: string }
+
+    BestSwap:
+      type: object
+      required: [product, alternative, score_gain]
+      properties:
+        product: { type: string }
+        alternative: { type: string }
+        score_gain: { type: number }
+
+    ParentShare:
+      type: object
+      required: [name, share]
+      properties:
+        name: { type: string }
+        share:
+          type: number
+          description: Usage-weighted share of the user's products under this ultimate parent.
+
     ReviewItem:
       type: object
       required: [id, kind, subject, status]
@@ -1235,3 +1489,47 @@ components:
         decision: { type: [object, "null"] }
         created_at: { type: string, format: date-time }
         decided_at: { type: [string, "null"], format: date-time }
+
+    FeedbackRequest:
+      type: object
+      required: [target_kind, target_id, reason, message]
+      properties:
+        target_kind: { type: string, enum: [entity, incident, report] }
+        target_id: { type: string, format: uuid }
+        reason: { type: string }
+        message: { type: string }
+        email: { type: [string, "null"], format: email }
+
+    CorrectionRequest:
+      type: object
+      required: [target_kind, target_id, field, new_value, reason]
+      properties:
+        target_kind: { type: string, enum: [entity, incident] }
+        target_id: { type: string, format: uuid }
+        field: { type: string }
+        old_value: {}
+        new_value: {}
+        reason: { type: string }
+
+    Correction:
+      type: object
+      required: [id, target_kind, target_id, field, new_value, reason, decided_at]
+      properties:
+        id: { type: integer }
+        target_kind: { type: string, enum: [entity, incident] }
+        target_id: { type: string, format: uuid }
+        field: { type: string }
+        old_value: {}
+        new_value: {}
+        reason: { type: string }
+        decided_at: { type: string, format: date-time }
+
+    UnresolvedInput:
+      type: object
+      required: [norm, raw_example, seen_count, first_seen, last_seen]
+      properties:
+        norm: { type: string }
+        raw_example: { type: string }
+        seen_count: { type: integer }
+        first_seen: { type: string, format: date-time }
+        last_seen: { type: string, format: date-time }

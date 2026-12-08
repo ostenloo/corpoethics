@@ -59,9 +59,17 @@ func (s *Server) handleEntity(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
+	corrs, err := s.db.CorrectionsForTargets(ctx, "entity", []uuid.UUID{id})
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+
+	dto := entityDTO(entity)
+	applyEntityCorrections(dto, corrs[id])
 
 	payload := map[string]any{
-		"entity":      entityDTO(entity),
+		"entity":      dto,
 		"identifiers": identifiers,
 		"categories":  categories,
 		// Positive signals are returned in their own block and are never netted
@@ -291,11 +299,23 @@ func (s *Server) handleIncidents(w http.ResponseWriter, r *http.Request) {
 	}
 
 	asOf := time.Now()
+	incIDs := make([]uuid.UUID, 0, len(incidents))
+	for _, in := range incidents {
+		incIDs = append(incIDs, in.ID)
+	}
+	corrs, err := s.db.CorrectionsForTargets(ctx, "incident", incIDs)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+
 	used := map[string]bool{}
 	out := make([]map[string]any, 0, len(incidents))
 	for _, in := range incidents {
 		used[in.SourceName] = true
-		out = append(out, s.incidentDTO(in, weights, asOf))
+		dto := s.incidentDTO(in, weights, asOf)
+		s.applyIncidentCorrections(dto, in, weights, asOf, corrs[in.ID])
+		out = append(out, dto)
 	}
 
 	s.respond(w, r, http.StatusOK, nil, keys(used), map[string]any{

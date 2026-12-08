@@ -4,11 +4,13 @@ import (
 	"context"
 	"net/http"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/ostenloo/corpoethics/internal/db"
+	"github.com/ostenloo/corpoethics/internal/narrative"
 	"github.com/ostenloo/corpoethics/internal/score"
 )
 
@@ -33,6 +35,7 @@ func (s *Server) handleReport(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
+	_ = s.db.TouchProfileLastViewed(ctx, id)
 
 	report, asOf, used, err := s.buildReport(ctx, profile)
 	if err != nil {
@@ -113,6 +116,23 @@ func (s *Server) buildReport(ctx context.Context, profile db.Profile) (map[strin
 	// Memos for work that repeats whenever two items share an entity or a parent.
 	memo := newReportMemo()
 
+	// The summary is built from exactly these facts, gathered as the payload is
+	// assembled, so the text can never state a number the response does not carry.
+	issues, err := s.db.ListIssues(ctx)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	facts := newReportFacts(profile.IssueWeights, issues)
+
+	type swapCandidate struct {
+		product     string
+		alternative string
+		usageWeight float64
+		itemScore   float64
+		altScore    float64
+	}
+	var swapCandidates []swapCandidate
+
 	var itemsOut []map[string]any
 	var weightedSum, weightTotal, uncoveredWeighted float64
 	dealbreakerHits := 0
@@ -165,7 +185,7 @@ func (s *Server) buildReport(ctx context.Context, profile db.Profile) (map[strin
 		}
 
 		now := time.Now()
-		top := s.topIncidents(incidents, profile.IssueWeights, weights, now)
+		top := s.topIncidents(ctx, incidents, profile.IssueWeights, weights, now)
 		for _, in := range incidents {
 			used[in.SourceName] = true
 		}
@@ -189,6 +209,52 @@ func (s *Server) buildReport(ctx context.Context, profile db.Profile) (map[strin
 		}
 
 		usageWeight := s.scoring.UsageWeight(ri.item.Usage)
+
+		parentName := ri.entity.Name
+		if top, ok := entities[ri.ultimate]; ok {
+			parentName = top.Name
+		} else if len(lineage) > 0 {
+			parentName = lineage[len(lineage)-1].Name
+		}
+		byIssueFacts := make([]score2Issue, 0, len(personal.ByIssue))
+		for _, wi := range personal.ByIssue {
+			byIssueFacts = append(byIssueFacts, score2Issue{
+				Issue: wi.Issue, Score: wi.Score, Weight: wi.Weight, Coverage: wi.Coverage,
+			})
+		}
+		facts.addItem(usageWeight, ri.ultimate, parentName, byIssueFacts, incidents, hits, now)
+
+		// Record candidate swaps so we can compute exact overall-score gains once
+		// total usage weight is known (spec v2 §D.4).
+		if personal.Score != nil {
+			for _, alt := range alternatives {
+				altScore, ok := alt["personal_score"].(float64)
+				if !ok || altScore <= *personal.Score {
+					continue
+				}
+				name, _ := alt["entity"].(map[string]any)["name"].(string)
+				if name == "" {
+					continue
+				}
+				swapCandidates = append(swapCandidates, swapCandidate{
+					product:     ri.entity.Name,
+					alternative: name,
+					usageWeight: usageWeight,
+					itemScore:   *personal.Score,
+					altScore:    altScore,
+				})
+			}
+		}
+
+		if political.ToOpposedShare != nil && facts.politics == nil &&
+			profile.PoliticalPrefs != nil && len(profile.PoliticalPrefs.OpposeParties) > 0 {
+			facts.politics = &narrative.Politics{
+				Cycle:        political.Cycle,
+				OpposedShare: *political.ToOpposedShare,
+				Party:        partyLabel(profile.PoliticalPrefs.OpposeParties),
+			}
+		}
+
 		if personal.Score != nil {
 			weightedSum += usageWeight * *personal.Score
 			weightTotal += usageWeight
@@ -228,14 +294,23 @@ func (s *Server) buildReport(ctx context.Context, profile db.Profile) (map[strin
 		})
 	}
 
+	// The entities map is needed for parent names, so it is loaded alongside scores.
 	overall := map[string]any{
 		"usage_weighted":   true,
 		"dealbreaker_hits": dealbreakerHits,
 		"by_issue":         rollupSlice(overallByIssue),
+		// New in v2 (§D.4), computed here from the precomputed scores.
+		"parent_concentration": facts.Concentration(),
 	}
+	var overallScore *float64
+	coveredShare := 0.0
 	if weightTotal > 0 {
-		overall["personal_score"] = round(weightedSum / weightTotal)
-		overall["uncovered_weight_share"] = round(uncoveredWeighted / weightTotal)
+		v := round(weightedSum / weightTotal)
+		overallScore = &v
+		uncovered := round(uncoveredWeighted / weightTotal)
+		overall["personal_score"] = v
+		overall["uncovered_weight_share"] = uncovered
+		coveredShare = 1 - uncovered
 	} else {
 		// Nothing resolved or nothing covered: the report says so rather than
 		// reporting a clean score (6.4).
@@ -243,11 +318,97 @@ func (s *Server) buildReport(ctx context.Context, profile db.Profile) (map[strin
 		overall["uncovered_weight_share"] = 1.0
 	}
 
+	// Compute the top 3 swaps by overall-score gain from replacing one product and
+	// recomputing the usage-weighted overall score (spec v2 §D.4).
+	type rankedSwap struct {
+		product     string
+		alternative string
+		gain        float64
+	}
+	var rankedSwaps []rankedSwap
+	if weightTotal > 0 {
+		for _, sc := range swapCandidates {
+			gain := (sc.usageWeight * (sc.altScore - sc.itemScore)) / weightTotal
+			if gain <= 0 {
+				continue
+			}
+			rankedSwaps = append(rankedSwaps, rankedSwap{
+				product:     sc.product,
+				alternative: sc.alternative,
+				gain:        gain,
+			})
+		}
+		sort.Slice(rankedSwaps, func(i, j int) bool {
+			if rankedSwaps[i].gain != rankedSwaps[j].gain {
+				return rankedSwaps[i].gain > rankedSwaps[j].gain
+			}
+			if rankedSwaps[i].product != rankedSwaps[j].product {
+				return rankedSwaps[i].product < rankedSwaps[j].product
+			}
+			return rankedSwaps[i].alternative < rankedSwaps[j].alternative
+		})
+		if len(rankedSwaps) > 3 {
+			rankedSwaps = rankedSwaps[:3]
+		}
+		if len(rankedSwaps) > 0 {
+			facts.bestSwap = &narrative.Swap{
+				Product:     rankedSwaps[0].product,
+				Alternative: rankedSwaps[0].alternative,
+				Gain:        rankedSwaps[0].gain,
+			}
+		}
+	}
+
+	narrativeInput := facts.Input(overallScore, coveredShare)
+	summary := s.narrative.Build(narrativeInput)
+	overall["issues_ok"] = narrativeInput.IssuesOK
+	overall["issues_total"] = narrativeInput.IssuesTotal
+
+	var bestSwaps []map[string]any
+	for _, sw := range rankedSwaps {
+		bestSwaps = append(bestSwaps, map[string]any{
+			"product":     sw.product,
+			"alternative": sw.alternative,
+			"score_gain":  round(sw.gain),
+		})
+	}
+
 	return map[string]any{
 		"profile_id": profile.ID,
 		"overall":    overall,
 		"items":      itemsOut,
+		"summary":    summary,
+		"best_swaps": orEmptyMaps(bestSwaps),
 	}, asOf, keys(used), nil
+}
+
+// partyLabel renders the user's opposed parties the way a sentence names them.
+func partyLabel(parties []string) string {
+	names := make([]string, 0, len(parties))
+	for _, p := range parties {
+		switch strings.ToUpper(p) {
+		case "REP":
+			names = append(names, "Republican candidates")
+		case "DEM":
+			names = append(names, "Democratic candidates")
+		default:
+			names = append(names, p)
+		}
+	}
+	if len(names) == 2 {
+		return names[0] + " and " + names[1]
+	}
+	if len(names) == 0 {
+		return "parties you oppose"
+	}
+	return names[0]
+}
+
+func orEmptyMaps(v []map[string]any) []map[string]any {
+	if v == nil {
+		return []map[string]any{}
+	}
+	return v
 }
 
 // issueRollup accumulates one issue across every product in the profile.
@@ -287,9 +448,10 @@ func entityCard(e db.Entity) map[string]any {
 }
 
 // topIncidents picks the incidents that matter most to this user: the ones carrying
-// the most points on the issues they weighted.
-func (s *Server) topIncidents(incidents []db.Incident, weights map[string]float64, rollup map[uuid.UUID]float64, asOf time.Time) []map[string]any {
+// the most points on the issues they weighted, with any human corrections overlaid.
+func (s *Server) topIncidents(ctx context.Context, incidents []db.Incident, weights map[string]float64, rollup map[uuid.UUID]float64, asOf time.Time) []map[string]any {
 	type scored struct {
+		in     db.Incident
 		dto    map[string]any
 		points float64
 	}
@@ -307,16 +469,29 @@ func (s *Server) topIncidents(incidents []db.Incident, weights map[string]float6
 				userWeight = w
 			}
 		}
-		all = append(all, scored{dto: dto, points: points * userWeight})
+		all = append(all, scored{in: in, dto: dto, points: points * userWeight})
 	}
 	sort.SliceStable(all, func(i, j int) bool { return all[i].points > all[j].points })
 
-	out := make([]map[string]any, 0, topIncidentsPerItem)
-	for i, s := range all {
-		if i == topIncidentsPerItem {
-			break
+	n := topIncidentsPerItem
+	if len(all) < n {
+		n = len(all)
+	}
+	topIDs := make([]uuid.UUID, 0, n)
+	for i := 0; i < n; i++ {
+		topIDs = append(topIDs, all[i].in.ID)
+	}
+	corrs, err := s.db.CorrectionsForTargets(ctx, "incident", topIDs)
+	if err != nil {
+		s.log.Warn("load incident corrections for report", "err", err)
+	}
+
+	out := make([]map[string]any, 0, n)
+	for i := 0; i < n; i++ {
+		if len(corrs[all[i].in.ID]) > 0 {
+			s.applyIncidentCorrections(all[i].dto, all[i].in, rollup, asOf, corrs[all[i].in.ID])
 		}
-		out = append(out, s.dto)
+		out = append(out, all[i].dto)
 	}
 	return out
 }

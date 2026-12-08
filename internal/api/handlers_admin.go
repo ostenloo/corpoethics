@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -56,8 +57,14 @@ func (s *Server) handleListReview(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
+	decidedLastHour, err := s.db.CountDecidedReviewSince(r.Context(), time.Now().Add(-time.Hour))
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
 	s.respond(w, r, http.StatusOK, nil, nil, map[string]any{
 		"items": items, "next_cursor": next, "open_by_kind": counts,
+		"decided_last_hour": decidedLastHour,
 	})
 }
 
@@ -76,11 +83,13 @@ func (s *Server) handleGetReview(w http.ResponseWriter, r *http.Request) {
 }
 
 // decision is a human's answer to a queue item. It is the same vocabulary `ce review`
-// uses, so the two interfaces stay interchangeable (spec 5.3, 7).
+// uses, so the two interfaces stay interchangeable (spec 5.3, 7; spec v2 E.1, E.2).
 type decision struct {
-	Action   string     `json:"action"` // confirm | reject | skip
-	EntityID *uuid.UUID `json:"entity_id,omitempty"`
-	Note     string     `json:"note,omitempty"`
+	Action     string             `json:"action"` // confirm | reject | skip
+	EntityID   *uuid.UUID         `json:"entity_id,omitempty"`
+	Role       string             `json:"role,omitempty"` // optional party role override (e.g. franchisee)
+	Note       string             `json:"note,omitempty"`
+	Correction *correctionRequest `json:"correction,omitempty"`
 }
 
 // handleDecideReview records a decision (POST /v1/admin/review/{id}).
@@ -108,13 +117,20 @@ func (s *Server) handleDecideReview(w http.ResponseWriter, r *http.Request) {
 
 	switch dec.Action {
 	case "confirm":
-		if dec.EntityID == nil {
-			badRequest(w, r, "entity_id is required to confirm a match")
-			return
-		}
-		if _, err := s.db.GetEntity(ctx, *dec.EntityID); err != nil {
-			s.serverError(w, r, err)
-			return
+		if item.Kind == db.ReviewPartyMatch {
+			if dec.EntityID == nil {
+				badRequest(w, r, "entity_id is required to confirm a match")
+				return
+			}
+			if _, err := s.db.GetEntity(ctx, *dec.EntityID); err != nil {
+				s.serverError(w, r, err)
+				return
+			}
+		} else if dec.EntityID != nil {
+			if _, err := s.db.GetEntity(ctx, *dec.EntityID); err != nil {
+				s.serverError(w, r, err)
+				return
+			}
 		}
 	case "reject", "skip":
 	default:
@@ -127,6 +143,14 @@ func (s *Server) handleDecideReview(w http.ResponseWriter, r *http.Request) {
 	if item.Kind == db.ReviewPartyMatch && dec.Action != "skip" {
 		if err := s.applyPartyDecision(w, r, item, dec); err != nil {
 			return // the helper already wrote the response
+		}
+	}
+
+	// A feedback decision updates the public report and optionally applies a
+	// correction layered on top of source data (spec v2 §E.2).
+	if item.Kind == db.ReviewFeedback && dec.Action != "skip" {
+		if err := s.applyFeedbackDecision(w, r, item, dec); err != nil {
+			return
 		}
 	}
 
@@ -165,14 +189,58 @@ func (s *Server) applyPartyDecision(w http.ResponseWriter, r *http.Request, item
 		status = db.MatchRejected
 	}
 	one := 1.0
-	if err := s.db.SetPartyMatch(ctx, subject.IncidentID, subject.RawName,
-		dec.EntityID, db.MethodHuman, &one, status); err != nil {
-		s.serverError(w, r, err)
-		return err
+	if dec.Role != "" {
+		if dec.Role != db.RoleFranchisee && dec.Role != db.RoleDefendant &&
+			dec.Role != db.RoleRespondent && dec.Role != db.RoleFacility &&
+			dec.Role != db.RoleCoDefendant && dec.Role != db.RoleSubsidiaryNamed {
+			badRequest(w, r, "invalid party role")
+			return fmt.Errorf("bad role")
+		}
+		if err := s.db.SetPartyMatchWithRole(ctx, subject.IncidentID, subject.RawName,
+			dec.EntityID, db.MethodHuman, &one, status, dec.Role); err != nil {
+			s.serverError(w, r, err)
+			return err
+		}
+	} else {
+		if err := s.db.SetPartyMatch(ctx, subject.IncidentID, subject.RawName,
+			dec.EntityID, db.MethodHuman, &one, status); err != nil {
+			s.serverError(w, r, err)
+			return err
+		}
 	}
 	if err := s.db.SavePartyDecision(ctx, norm, dec.EntityID, dec.Action == "reject"); err != nil {
 		s.serverError(w, r, err)
 		return err
+	}
+	return nil
+}
+
+// applyFeedbackDecision marks the underlying public error report accepted/rejected
+// and records an accompanying correction when provided.
+func (s *Server) applyFeedbackDecision(w http.ResponseWriter, r *http.Request, item db.ReviewItem, dec decision) error {
+	ctx := r.Context()
+	var subject struct {
+		FeedbackID int64 `json:"feedback_id"`
+	}
+	if err := json.Unmarshal(item.Subject, &subject); err != nil {
+		badRequest(w, r, "this review item does not carry a feedback subject")
+		return fmt.Errorf("bad feedback subject")
+	}
+	fbStatus := "accepted"
+	if dec.Action == "reject" {
+		fbStatus = "rejected"
+	}
+	if dec.Action == "confirm" && dec.Correction != nil {
+		if _, err := s.recordCorrection(ctx, *dec.Correction); err != nil {
+			badRequest(w, r, err.Error())
+			return err
+		}
+	}
+	if subject.FeedbackID > 0 {
+		if err := s.db.UpdateFeedbackStatus(ctx, subject.FeedbackID, fbStatus); err != nil {
+			s.serverError(w, r, err)
+			return err
+		}
 	}
 	return nil
 }

@@ -17,6 +17,7 @@ type Config struct {
 	RawDir         string
 	SeedDir        string
 	ScoringPath    string
+	NarrativePath  string
 	MigrationsDir  string
 	AdminToken     string
 	MigrateOnStart bool
@@ -27,6 +28,10 @@ type Config struct {
 	SECUserAgent string
 	FECAPIKey    string
 
+	// Operational alerting (spec v2 E.3).
+	AlertWebhookURL string
+	DiskAlertPath   string
+
 	// Phase 2. The API never calls an LLM in any phase; these are read by the worker
 	// and the CLI only (spec 5.8).
 	LLM LLMConfig
@@ -34,40 +39,45 @@ type Config struct {
 
 // LLMConfig holds the phase-2 batch LLM settings. LLMEnabled is false in v1.
 type LLMConfig struct {
-	Enabled         bool
-	BaseURL         string
-	Model           string
-	APIKey          string
-	MaxConcurrency  int
-	Window          string // "01:00-07:00"
-	WindowTZ        string
-	MaxTokensPerDay int
+	Enabled              bool
+	BaseURL              string
+	Model                string
+	APIKey               string
+	MaxConcurrency       int
+	Window               string // "01:00-07:00"
+	WindowTZ             string
+	MaxTokensPerDay      int
+	HostedMaxUSDPerMonth float64
 }
 
 // Load reads configuration from the environment, applying v1 defaults.
 func Load() (*Config, error) {
 	c := &Config{
-		DatabaseURL:    env("DATABASE_URL", ""),
-		Port:           envInt("PORT", 8080),
-		RawDir:         env("RAW_DIR", "data/raw"),
-		SeedDir:        env("SEED_DIR", "seed"),
-		ScoringPath:    env("SCORING_CONFIG", "config/scoring.yaml"),
-		MigrationsDir:  env("MIGRATIONS_DIR", "migrations"),
-		AdminToken:     env("ADMIN_TOKEN", ""),
-		MigrateOnStart: envBool("MIGRATE_ON_START", false),
-		RateLimitRPM:   envInt("RATE_LIMIT_RPM", 60),
-		LogLevel:       env("LOG_LEVEL", "info"),
-		SECUserAgent:   env("SEC_USER_AGENT", ""),
-		FECAPIKey:      env("FEC_API_KEY", ""),
+		DatabaseURL:     env("DATABASE_URL", ""),
+		Port:            envInt("PORT", 8080),
+		RawDir:          env("RAW_DIR", "data/raw"),
+		SeedDir:         env("SEED_DIR", "seed"),
+		ScoringPath:     env("SCORING_CONFIG", "config/scoring.yaml"),
+		NarrativePath:   env("NARRATIVE_CONFIG", "config/narrative.yaml"),
+		MigrationsDir:   env("MIGRATIONS_DIR", "migrations"),
+		AdminToken:      env("ADMIN_TOKEN", ""),
+		MigrateOnStart:  envBool("MIGRATE_ON_START", false),
+		RateLimitRPM:    envInt("RATE_LIMIT_RPM", 60),
+		LogLevel:        env("LOG_LEVEL", "info"),
+		SECUserAgent:    env("SEC_USER_AGENT", ""),
+		FECAPIKey:       env("FEC_API_KEY", ""),
+		AlertWebhookURL: env("ALERT_WEBHOOK_URL", ""),
+		DiskAlertPath:   env("DISK_ALERT_PATH", "/"),
 		LLM: LLMConfig{
-			Enabled:         envBool("LLM_ENABLED", false),
-			BaseURL:         env("LLM_BASE_URL", ""),
-			Model:           env("LLM_MODEL", ""),
-			APIKey:          env("LLM_API_KEY", ""),
-			MaxConcurrency:  envInt("LLM_MAX_CONCURRENCY", 1),
-			Window:          env("LLM_WINDOW", "01:00-07:00"),
-			WindowTZ:        env("LLM_WINDOW_TZ", "America/Chicago"),
-			MaxTokensPerDay: envInt("LLM_MAX_TOKENS_PER_DAY", 0),
+			Enabled:              envBool("LLM_ENABLED", false),
+			BaseURL:              env("LLM_BASE_URL", ""),
+			Model:                env("LLM_MODEL", ""),
+			APIKey:               env("LLM_API_KEY", ""),
+			MaxConcurrency:       envInt("LLM_MAX_CONCURRENCY", 1),
+			Window:               env("LLM_WINDOW", "01:00-07:00"),
+			WindowTZ:             env("LLM_WINDOW_TZ", "America/Chicago"),
+			MaxTokensPerDay:      envInt("LLM_MAX_TOKENS_PER_DAY", 0),
+			HostedMaxUSDPerMonth: envFloat("LLM_HOSTED_MAX_USD_PER_MONTH", 0),
 		},
 	}
 	if c.DatabaseURL == "" {
@@ -104,6 +114,15 @@ func envBool(key string, def bool) bool {
 	if v, ok := os.LookupEnv(key); ok && v != "" {
 		if b, err := strconv.ParseBool(v); err == nil {
 			return b
+		}
+	}
+	return def
+}
+
+func envFloat(key string, def float64) float64 {
+	if v, ok := os.LookupEnv(key); ok && v != "" {
+		if f, err := strconv.ParseFloat(v, 64); err == nil {
+			return f
 		}
 	}
 	return def

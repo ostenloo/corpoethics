@@ -1,0 +1,122 @@
+/* Self-hosted OFL fonts (zero third-party requests, spec v2 §C.1). */
+@font-face {
+	font-family: 'Inter';
+	font-style: normal;
+	font-weight: 400 700;
+	font-display: swap;
+	src: url('/fonts/inter-latin.woff2') format('woff2');
+}
+
+@font-face {
+	font-family: 'Space Grotesk';
+	font-style: normal;
+	font-weight: 500 700;
+	font-display: swap;
+	src: url('/fonts/space-grotesk-latin.woff2') format('woff2');
+}
+
+:root {
+	/* Palette — warm editorial paper & deep teal / burnt terracotta (docs/mockups.html) */
+	--bg: #f6f4ee;
+	--bg-subtle: #efece4;
+	--bg-pill: #f1eee6;
+	--surface: #ffffff;
+	--border: #e2dfd6;
+	--border-strong: #d6d2c7;
+	--border-dashed: #c9c4b8;
+	--divider: #efece4;
+
+	--ink: #17181b;
+	--ink-secondary: #3d4046;
+	--ink-muted: #55585f;
+	--ink-faint: #757982;
+
+	--accent: #0e6b62;
+	--accent-hover: #0a4f48;
+	--accent-soft: #dcefec;
+	--accent-tint: #eaf4f2;
+	--accent-ink: #0a4f48;
+	--accent-muted: #2f4a46;
+
+	--warn: #b4490f;
+	--warn-bar: #c8642b;
+	--warn-soft: #f6e3d6;
+	--warn-tint: #fbede3;
+	--warn-border: #ebc3a6;
+	--warn-ink: #7a2f08;
+	--warn-ink-body: #4a2a17;
+
+	--danger-soft: #f3d9d0;
+	--danger-ink: #7a1f08;
+
+	--neutral-chip-bg: #eceae4;
+	--neutral-chip-fg: #3d4046;
+
+	--invert-bg: #17181b;
+	--invert-fg: #f6f4ee;
+	--invert-muted: #c9c6bd;
+	--invert-badge-bg: #2e3036;
+
+	/* Typography */
+	--font-sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+	--font-display: 'Space Grotesk', 'Inter', system-ui, sans-serif;
+	--font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+	/* Radii & layout */
+	--radius-sm: 8px;
+	--radius-md: 12px;
+	--radius-lg: 16px;
+	--radius-xl: 20px;
+	--radius-pill: 999px;
+
+	--max-w: 1120px;
+	--max-w-narrow: 760px;
+	--max-w-quiz: 520px;
+	--focus-ring: 0 0 0 3px rgba(14, 107, 98, 0.35);
+}
+
+@media (prefers-color-scheme: dark) {
+	:root {
+		--bg: #121417;
+		--bg-subtle: #191c20;
+		--bg-pill: #23272d;
+		--surface: #1b1e23;
+		--border: #2c3138;
+		--border-strong: #3b424c;
+		--border-dashed: #464e59;
+		--divider: #262a31;
+
+		--ink: #f3f1eb;
+		--ink-secondary: #cfd2d8;
+		--ink-muted: #9da3ad;
+		--ink-faint: #7d838e;
+
+		--accent: #2ba89b;
+		--accent-hover: #3bc0b2;
+		--accent-soft: #133834;
+		--accent-tint: #102b28;
+		--accent-ink: #82e3d8;
+		--accent-muted: #9ed4cd;
+
+		--warn: #e0763d;
+		--warn-bar: #df753b;
+		--warn-soft: #3d2213;
+		--warn-tint: #2e190e;
+		--warn-border: #6e3b1e;
+		--warn-ink: #f5a97c;
+		--warn-ink-body: #ebc4ac;
+
+		--danger-soft: #421c14;
+		--danger-ink: #f59f89;
+
+		--neutral-chip-bg: #272b32;
+		--neutral-chip-fg: #cfd2d8;
+
+		--invert-bg: #f3f1eb;
+		--invert-fg: #121417;
+		--invert-muted: #4a4e57;
+		--invert-badge-bg: #323740;
+
+		--focus-ring: 0 0 0 3px rgba(43, 168, 155, 0.45);
+	}
+}

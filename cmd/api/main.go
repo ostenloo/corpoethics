@@ -18,6 +18,7 @@ import (
 	"github.com/ostenloo/corpoethics/internal/api"
 	"github.com/ostenloo/corpoethics/internal/config"
 	"github.com/ostenloo/corpoethics/internal/db"
+	"github.com/ostenloo/corpoethics/internal/narrative"
 	"github.com/ostenloo/corpoethics/internal/score"
 	"github.com/ostenloo/corpoethics/internal/seed"
 )
@@ -50,6 +51,10 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	narrativeCfg, err := narrative.LoadConfig(cfg.NarrativePath)
+	if err != nil {
+		return err
+	}
 	seeds, err := seed.Load(cfg.SeedDir)
 	if err != nil {
 		return err
@@ -67,7 +72,8 @@ func run() error {
 	}
 
 	server := api.New(api.Options{
-		DB: store, Config: cfg, Scoring: scoring, Seeds: seeds, Log: log,
+		DB: store, Config: cfg, Scoring: scoring, Seeds: seeds,
+		Narrative: narrativeCfg, Log: log,
 		Enqueue: enqueueThroughQueue(store, log),
 	})
 

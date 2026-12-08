@@ -55,8 +55,15 @@ type RescoreArgs struct {
 func (RescoreArgs) Kind() string { return "rescore" }
 
 // StalenessArgs checks every source against its max_staleness and logs the ones that
-// have fallen behind (5.7).
+// have fallen behind (5.7), and runs the hourly operational alert checks (v2 E.3).
 type StalenessArgs struct{}
 
 // Kind implements river.JobArgs.
 func (StalenessArgs) Kind() string { return "staleness" }
+
+// CleanupProfilesArgs deletes anonymous profiles that have not been opened in 12
+// months (spec v2 E.4).
+type CleanupProfilesArgs struct{}
+
+// Kind implements river.JobArgs.
+func (CleanupProfilesArgs) Kind() string { return "cleanup_profiles" }

@@ -27,7 +27,7 @@ COPY api/ /app/api/
 COPY testdata/golden/ /app/testdata/golden/
 RUN mkdir -p /data/raw && chown -R corpoethics /data
 USER corpoethics
-ENV RAW_DIR=/data/raw SEED_DIR=/app/seed SCORING_CONFIG=/app/config/scoring.yaml
+ENV RAW_DIR=/data/raw SEED_DIR=/app/seed SCORING_CONFIG=/app/config/scoring.yaml NARRATIVE_CONFIG=/app/config/narrative.yaml
 
 FROM runtime AS api
 EXPOSE 8080

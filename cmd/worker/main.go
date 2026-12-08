@@ -83,7 +83,14 @@ func run() error {
 		Score: score.NewRunner(store, scoring, seeds.IssueSources(),
 			seeds.IssueCodes(), log),
 		Ingest: sources.NewRunner(store, log),
-		Log:    log,
+		Alerts: &jobs.AlertRunner{
+			DB:                   store,
+			WebhookURL:           cfg.AlertWebhookURL,
+			DiskPath:             cfg.DiskAlertPath,
+			HostedMaxUSDPerMonth: cfg.LLM.HostedMaxUSDPerMonth,
+			Log:                  log,
+		},
+		Log: log,
 	}
 
 	workers := river.NewWorkers()
@@ -199,6 +206,14 @@ func periodicJobs(ctx context.Context, store *db.DB, log *slog.Logger) ([]*river
 	out = append(out, river.NewPeriodicJob(hourlyStaleness,
 		func() (river.JobArgs, *river.InsertOpts) { return jobs.StalenessArgs{}, nil },
 		&river.PeriodicJobOpts{RunOnStart: true}))
+
+	nightlyRetention, err := cronSchedule("0 4 * * *")
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, river.NewPeriodicJob(nightlyRetention,
+		func() (river.JobArgs, *river.InsertOpts) { return jobs.CleanupProfilesArgs{}, nil },
+		&river.PeriodicJobOpts{}))
 
 	log.Info("periodic schedules installed", "count", len(out))
 	return out, nil

@@ -209,3 +209,37 @@ func (d *DB) SetSetting(ctx context.Context, key string, value any) error {
 	_, err = d.Pool.Exec(ctx, d.q.get("SetSetting"), key, raw)
 	return err
 }
+
+// SourceRunSummary is the latest run of one enabled source, used for alerts.
+type SourceRunSummary struct {
+	SourceName string
+	Status     string
+	StartedAt  time.Time
+	FinishedAt *time.Time
+	Error      *string
+}
+
+// LatestSourceRuns returns the most recent run for each enabled source.
+func (d *DB) LatestSourceRuns(ctx context.Context) ([]SourceRunSummary, error) {
+	rows, err := d.Pool.Query(ctx, d.q.get("LatestSourceRuns"))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []SourceRunSummary{}
+	for rows.Next() {
+		var r SourceRunSummary
+		if err := rows.Scan(&r.SourceName, &r.Status, &r.StartedAt, &r.FinishedAt, &r.Error); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// LLMTokensToday returns total LLM tokens logged in llm_calls since midnight UTC.
+func (d *DB) LLMTokensToday(ctx context.Context) (int64, error) {
+	var n int64
+	err := d.Pool.QueryRow(ctx, d.q.get("LLMTokensToday")).Scan(&n)
+	return n, err
+}

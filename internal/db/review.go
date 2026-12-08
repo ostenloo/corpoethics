@@ -9,13 +9,15 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// Review item kinds (spec 5.2, 5.3, 5.5).
+// Review item kinds (spec 5.2, 5.3, 5.5; spec v2 E.2, A).
 const (
 	ReviewPartyMatch        = "party_match"
 	ReviewOwnershipConflict = "ownership_conflict"
 	ReviewOwnershipCycle    = "ownership_cycle"
 	ReviewDedupe            = "dedupe"
 	ReviewIdentifierClash   = "identifier_clash"
+	ReviewFeedback          = "feedback"
+	ReviewExtraction        = "extraction"
 )
 
 // ReviewItem is one thing a human has to decide.
@@ -110,4 +112,12 @@ func (d *DB) CountOpenReviewByKind(ctx context.Context) (map[string]int64, error
 		out[k] = n
 	}
 	return out, rows.Err()
+}
+
+// CountDecidedReviewSince counts how many items a reviewer has decided since the
+// given time (e.g. last hour, shown in the admin review UI).
+func (d *DB) CountDecidedReviewSince(ctx context.Context, since time.Time) (int64, error) {
+	var n int64
+	err := d.Pool.QueryRow(ctx, d.q.get("CountDecidedReviewSince"), since).Scan(&n)
+	return n, err
 }

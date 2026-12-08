@@ -100,3 +100,17 @@ logs: ## Follow the compose logs
 .PHONY: psql
 psql: ## Open psql against DATABASE_URL
 	psql "$(DATABASE_URL)"
+
+.PHONY: api-types
+api-types: ## Regenerate web/ TypeScript API types from api/openapi.yaml
+	npm --prefix web run gen:api
+
+.PHONY: web-dev
+web-dev: ## Run the SvelteKit frontend dev server on :3000
+	npm --prefix web run dev
+
+.PHONY: web-check
+web-check: ## Verify OpenAPI types drift, svelte-check, and production build
+	npm --prefix web run check:api
+	npm --prefix web run check
+	npm --prefix web run build

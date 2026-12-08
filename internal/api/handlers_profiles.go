@@ -132,6 +132,7 @@ func (s *Server) handleGetProfile(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
+	_ = s.db.TouchProfileLastViewed(r.Context(), id)
 	s.respond(w, r, http.StatusOK, nil, nil, map[string]any{"profile": profile})
 }
 

@@ -185,3 +185,16 @@ func (d *DB) ResolveUnresolvedInput(ctx context.Context, norm string) error {
 	_, err := d.Pool.Exec(ctx, d.q.get("DeleteUnresolvedInput"), norm)
 	return err
 }
+
+// TouchProfileLastViewed stamps last_viewed_at when a profile or report is read,
+// resetting the 12-month retention clock (spec v2 E.4).
+func (d *DB) TouchProfileLastViewed(ctx context.Context, id uuid.UUID) error {
+	_, err := d.Pool.Exec(ctx, d.q.get("TouchProfileLastViewed"), id)
+	return err
+}
+
+// DeleteStaleProfiles removes profiles that have not been opened since olderThan.
+func (d *DB) DeleteStaleProfiles(ctx context.Context, olderThan time.Time) (int64, error) {
+	tag, err := d.Pool.Exec(ctx, d.q.get("DeleteStaleProfiles"), olderThan)
+	return tag.RowsAffected(), err
+}

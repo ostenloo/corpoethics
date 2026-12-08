@@ -43,3 +43,9 @@ FROM unresolved_inputs ORDER BY seen_count DESC, last_seen DESC LIMIT $1;
 
 -- name: DeleteUnresolvedInput
 DELETE FROM unresolved_inputs WHERE norm = $1;
+
+-- name: TouchProfileLastViewed
+UPDATE profiles SET last_viewed_at = now() WHERE id = $1;
+
+-- name: DeleteStaleProfiles
+DELETE FROM profiles WHERE last_viewed_at < $1;

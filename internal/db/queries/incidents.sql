@@ -68,6 +68,11 @@ UPDATE incident_parties
 SET entity_id = $3, match_method = $4, match_score = $5, match_status = $6
 WHERE incident_id = $1 AND raw_name = $2;
 
+-- name: SetPartyMatchWithRole
+UPDATE incident_parties
+SET entity_id = $3, match_method = $4, match_score = $5, match_status = $6, role = $7
+WHERE incident_id = $1 AND raw_name = $2;
+
 -- name: PartiesToResolve
 SELECT incident_id, raw_name, role
 FROM incident_parties

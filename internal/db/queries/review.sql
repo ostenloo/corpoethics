@@ -19,3 +19,6 @@ UPDATE review_queue SET status = $2, decision = $3, decided_at = now() WHERE id 
 
 -- name: CountOpenReviewByKind
 SELECT kind, count(*) FROM review_queue WHERE status = 'open' GROUP BY kind ORDER BY kind;
+
+-- name: CountDecidedReviewSince
+SELECT count(*) FROM review_queue WHERE decided_at IS NOT NULL AND decided_at >= $1;
