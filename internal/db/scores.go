@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 // Coverage verdicts (spec 6.4). No data is not clean: `none` means the API returns a
@@ -37,6 +38,38 @@ func (d *DB) UpsertIssueScore(ctx context.Context, s IssueScore) error {
 		s.OwnScore, s.RolledScore, s.Normalized, s.DisplayScore, s.IncidentCount,
 		s.EvidenceCount, s.Coverage, s.SizeUnknown, s.ScoringVersion)
 	return err
+}
+
+// UpsertIssueScores stores a batch of computed score rows in one transaction using
+// pgx pipelining, avoiding one round trip per (entity, issue) row during rescoring.
+func (d *DB) UpsertIssueScores(ctx context.Context, rows []IssueScore) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	tx, err := d.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+
+	sql := d.q.get("UpsertEntityIssueScore")
+	var batch pgx.Batch
+	for _, s := range rows {
+		batch.Queue(sql, s.EntityID, s.IssueCode,
+			s.OwnScore, s.RolledScore, s.Normalized, s.DisplayScore, s.IncidentCount,
+			s.EvidenceCount, s.Coverage, s.SizeUnknown, s.ScoringVersion)
+	}
+	br := tx.SendBatch(ctx, &batch)
+	for range rows {
+		if _, err := br.Exec(); err != nil {
+			_ = br.Close()
+			return err
+		}
+	}
+	if err := br.Close(); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // RecomputeDisplayScores converts normalized scores into the 0-100 display scale by

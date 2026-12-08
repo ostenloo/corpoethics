@@ -144,17 +144,17 @@ func (r *Runner) rescoreBatch(ctx context.Context, ids []uuid.UUID, active map[s
 		byEntity[in.EntityID] = append(byEntity[in.EntityID], in)
 	}
 
+	toStore := make([]db.IssueScore, 0, len(ids)*len(r.IssueCodes))
 	for _, id := range ids {
 		entity, ok := facts[id]
 		if !ok {
 			continue // deleted between listing and scoring
 		}
 		rows := r.scoreEntity(entity, descByAncestor[id], byEntity, evidence, universe[id], active, asOf)
-		for _, row := range rows {
-			if err := r.DB.UpsertIssueScore(ctx, row); err != nil {
-				return 0, fmt.Errorf("store score for %s/%s: %w", id, row.IssueCode, err)
-			}
-		}
+		toStore = append(toStore, rows...)
+	}
+	if err := r.DB.UpsertIssueScores(ctx, toStore); err != nil {
+		return 0, fmt.Errorf("store score batch: %w", err)
 	}
 	return len(ids), nil
 }
