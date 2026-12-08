@@ -423,6 +423,12 @@ func (r *Runner) coverage(issue string, u db.Universe, active map[string]bool, i
 		}
 	}
 	if !hasActiveSource {
+		// An entity with verified incidents (e.g. from Wikipedia, agency press releases,
+		// or a partial structured walk like WHD) gets thin coverage so real harm is
+		// never hidden; companies with zero incidents stay "none" (never fake clean 100).
+		if incidents > 0 {
+			return db.CoverageThin
+		}
 		return db.CoverageNone
 	}
 	inferred := u.USDescendant || incidents > 0

@@ -702,3 +702,27 @@ func TestUnverifiedWikipediaIncidentScoresHalf(t *testing.T) {
 		t.Errorf("own scores: verified=%v (want 9.0), unverified=%v (want 4.5)", *vScore.OwnScore, *uScore.OwnScore)
 	}
 }
+
+func TestIncidentOnUncoveredIssueScoresThin(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	breached := f.entity("Breached Tech Co", db.KindCompany, "US", usd(5e9))
+	quiet := f.entity("Quiet Tech Co", db.KindCompany, "US", usd(5e9))
+	f.build()
+
+	// consumer.privacy_data has no universal active source, so Quiet Tech Co must stay
+	// coverage: none / nil score, while Breached Tech Co (with a real incident) gets thin.
+	f.incident("Breached Tech Co", "consumer.privacy_data", db.StatusSettled, 4, asOf, db.RoleRespondent)
+
+	if _, err := f.runner.Rescore(ctx, []uuid.UUID{breached, quiet}); err != nil {
+		t.Fatalf("rescore: %v", err)
+	}
+	b := f.scores("Breached Tech Co")["consumer.privacy_data"]
+	q := f.scores("Quiet Tech Co")["consumer.privacy_data"]
+	if b.Coverage != db.CoverageThin || b.DisplayScore == nil {
+		t.Errorf("breached privacy = coverage %q score %v, want thin + non-nil", b.Coverage, b.DisplayScore)
+	}
+	if q.Coverage != db.CoverageNone || q.DisplayScore != nil {
+		t.Errorf("quiet privacy = coverage %q score %v, want none + nil", q.Coverage, q.DisplayScore)
+	}
+}
