@@ -4,7 +4,7 @@
 #
 # Bump `version` on any wording or rule change. It is returned as
 # `narrative_version` alongside the summary.
-version: "2026.12.1"
+version: "2026.12.2"
 
 # D.1 Value type, from the user's highest-weighted issue group.
 value_types:

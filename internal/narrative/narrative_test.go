@@ -404,7 +404,7 @@ func TestGoldenFixtureSnapshots(t *testing.T) {
 			wantBand: "Out of step",
 			wantLines: []string{
 				"Your products line up with your values on 1 of the 3 issues you care about.",
-				"Your biggest gap is product safety: 1 of your 3 products come from companies with 6 product safety cases since 2021, led by MegaCorp (recalled faulty batteries, found liable).",
+				"Your biggest gap is product safety: 1 of your 3 products comes from a company with 6 product safety cases since 2021, led by MegaCorp (recalled faulty batteries, found liable).",
 				"MegaCorp hits your product safety dealbreaker: recalled faulty batteries (found liable, 2024).",
 				"60% of what you use most goes to 1 parent company: MegaCorp.",
 			},
@@ -524,7 +524,7 @@ func TestGoldenFixtureSnapshots(t *testing.T) {
 			wantBand: "Out of step",
 			wantLines: []string{
 				"Your products line up with your values on 0 of the 1 issue you care about.",
-				"Your biggest gap is antitrust: 1 of your 1 product come from companies with 1 antitrust case since 2023, led by Monolith (price fixing conspiracy, pleaded guilty).",
+				"Your biggest gap is antitrust: your one product comes from a company with 1 antitrust case since 2023, led by Monolith (price fixing conspiracy, pleaded guilty).",
 			},
 		},
 		{
@@ -597,3 +597,105 @@ func dump(s narrative.Summary) string {
 }
 
 func ftoa(v float64) string { return fmt.Sprintf("%.0f", v) }
+
+// Real agency titles run to hundreds of characters, and the first live report read
+// "1 of your 1 product come from companies with 1 case ... (Food recall: BrightFarms
+// Southwest Chipotle Salad Kit Ready to eat salad kit containing green lettuce
+// (grown by indoors at BrightFar…, settled)". Both halves of that are fixed here.
+func TestGapSentenceAgreesAndStaysReadable(t *testing.T) {
+	c := load(t)
+
+	// A single product: no "1 of your 1 product come from".
+	got := c.Build(narrative.Input{
+		GroupWeights: map[string]float64{"env": 1}, IssuesOK: 2, IssuesTotal: 4,
+		Gap: &narrative.Gap{
+			IssueLabel: "product safety", ProductsAffected: 1, ProductsTotal: 1,
+			IncidentCount: 1, SinceYear: 2024, LeadCompany: "BrightFarms",
+			LeadIncident: "Food recall: BrightFarms Southwest Chipotle Salad Kit Ready to eat salad kit containing green lettuce (grown by indoors at BrightFar…",
+			LeadStatus:   "settled",
+		},
+	})
+	gap := sentenceContaining(got, "biggest gap")
+	if gap == "" {
+		t.Fatalf("no gap sentence:\n%s", dump(got))
+	}
+	for _, bad := range []string{"1 of your 1", "product come from", "products come from a company"} {
+		if strings.Contains(gap, bad) {
+			t.Errorf("gap sentence contains %q: %s", bad, gap)
+		}
+	}
+	if !strings.Contains(gap, "your one product comes from a company") {
+		t.Errorf("single-product phrasing missing: %s", gap)
+	}
+	// The quoted title is trimmed to something readable and never ends mid-word or
+	// with an unbalanced bracket.
+	if len(gap) > 220 {
+		t.Errorf("gap sentence is %d chars, too long to read: %s", len(gap), gap)
+	}
+	if strings.Contains(gap, "BrightFar…") {
+		t.Errorf("the source's own mid-word truncation survived: %s", gap)
+	}
+	if strings.Count(gap, "(") != strings.Count(gap, ")") {
+		t.Errorf("unbalanced brackets: %s", gap)
+	}
+
+	// Several products out of several: plural verb.
+	got = c.Build(narrative.Input{
+		GroupWeights: map[string]float64{"env": 1}, IssuesOK: 1, IssuesTotal: 3,
+		Gap: &narrative.Gap{
+			IssueLabel: "pollution", ProductsAffected: 2, ProductsTotal: 4,
+			IncidentCount: 11, SinceYear: 2019, LeadCompany: "Halvard Group",
+			LeadIncident: "wastewater discharge violations", LeadStatus: "settled",
+		},
+	})
+	gap = sentenceContaining(got, "biggest gap")
+	if !strings.Contains(gap, "2 of your 4 products come from companies") {
+		t.Errorf("plural phrasing wrong: %s", gap)
+	}
+
+	// One product out of several: singular verb, singular company.
+	got = c.Build(narrative.Input{
+		GroupWeights: map[string]float64{"env": 1}, IssuesOK: 2, IssuesTotal: 3,
+		Gap: &narrative.Gap{
+			IssueLabel: "pollution", ProductsAffected: 1, ProductsTotal: 4,
+			IncidentCount: 3, SinceYear: 2021, LeadCompany: "X", LeadIncident: "y", LeadStatus: "settled",
+		},
+	})
+	gap = sentenceContaining(got, "biggest gap")
+	if !strings.Contains(gap, "1 of your 4 products comes from a company") {
+		t.Errorf("mixed singular phrasing wrong: %s", gap)
+	}
+}
+
+func TestShortenNeverEndsMidWordOrUnbalanced(t *testing.T) {
+	c := load(t)
+	long := "Civil penalty assessed against the operator for discharge of pollutants into waters of the United States without a permit"
+	got := c.Build(narrative.Input{
+		GroupWeights: map[string]float64{"env": 1}, IssuesTotal: 2,
+		Gap: &narrative.Gap{
+			IssueLabel: "pollution", ProductsAffected: 2, ProductsTotal: 3,
+			IncidentCount: 4, SinceYear: 2020,
+			LeadCompany: "Some Co", LeadIncident: long, LeadStatus: "adjudicated",
+		},
+	})
+	gap := sentenceContaining(got, "biggest gap")
+	// Trimmed, and the trailing word is a real one rather than a preposition.
+	trimmedPart := gap[strings.Index(gap, "led by"):]
+	for _, dangling := range []string{" of…", " at…", " the…", " into…", " for…", " and…"} {
+		if strings.Contains(trimmedPart, dangling) {
+			t.Errorf("title ends on a dangling word (%q): %s", dangling, trimmedPart)
+		}
+	}
+	if strings.Count(gap, "(") != strings.Count(gap, ")") {
+		t.Errorf("unbalanced brackets: %s", gap)
+	}
+}
+
+func sentenceContaining(s narrative.Summary, needle string) string {
+	for _, x := range s.Sentences {
+		if strings.Contains(x.Text, needle) {
+			return x.Text
+		}
+	}
+	return ""
+}

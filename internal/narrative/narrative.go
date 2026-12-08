@@ -118,14 +118,26 @@ func (c *Config) Build(in Input) Summary {
 	// 2. The biggest gap.
 	if g := in.Gap; g != nil {
 		var b strings.Builder
-		fmt.Fprintf(&b, "Your biggest gap is %s: %d of your %d %s come from companies with %d %s %s since %d",
-			g.IssueLabel, g.ProductsAffected, g.ProductsTotal,
-			plural(g.ProductsTotal, "product", "products"),
-			g.IncidentCount, g.IssueLabel,
-			plural(g.IncidentCount, "case", "cases"), g.SinceYear)
+		// Subject and verb have to agree, and "1 of your 1 product" reads badly, so
+		// a single affected product gets its own phrasing.
+		if g.ProductsAffected == 1 && g.ProductsTotal == 1 {
+			fmt.Fprintf(&b, "Your biggest gap is %s: your one product comes from a company with %d %s %s since %d",
+				g.IssueLabel, g.IncidentCount, g.IssueLabel,
+				plural(g.IncidentCount, "case", "cases"), g.SinceYear)
+		} else {
+			subject, verb := "products", "come"
+			if g.ProductsAffected == 1 {
+				subject, verb = "products", "comes"
+			}
+			company := plural(g.ProductsAffected, "a company", "companies")
+			fmt.Fprintf(&b, "Your biggest gap is %s: %d of your %d %s %s from %s with %d %s %s since %d",
+				g.IssueLabel, g.ProductsAffected, g.ProductsTotal, subject, verb,
+				company, g.IncidentCount, g.IssueLabel,
+				plural(g.IncidentCount, "case", "cases"), g.SinceYear)
+		}
 		if g.LeadCompany != "" && g.LeadIncident != "" {
-			fmt.Fprintf(&b, ", led by %s (%s, %s)", g.LeadCompany, g.LeadIncident,
-				c.StatusPhrase(g.LeadStatus))
+			fmt.Fprintf(&b, ", led by %s (%s, %s)", g.LeadCompany,
+				shorten(g.LeadIncident, maxIncidentWords), c.StatusPhrase(g.LeadStatus))
 		}
 		b.WriteString(".")
 		add(b.String(), "items[].by_issue", "items[].top_incidents")
@@ -248,6 +260,44 @@ func countWords(sentences []Sentence) int {
 		n += len(strings.Fields(s.Text))
 	}
 	return n
+}
+
+// maxIncidentWords caps the incident title quoted inside a sentence. Agency titles
+// run to hundreds of characters ("Food recall: ... Ready to eat salad kit containing
+// green lettuce (grown by indoors at ...") and quoting one whole makes the sentence
+// unreadable.
+const maxIncidentWords = 9
+
+// shorten trims to a word boundary and drops any trailing punctuation or a truncation
+// ellipsis the source already added, so the result never ends mid-word.
+func shorten(s string, maxWords int) string {
+	s = strings.TrimSpace(strings.TrimRight(s, ".…"))
+	words := strings.Fields(s)
+	if len(words) <= maxWords {
+		return strings.Join(words, " ")
+	}
+	out := strings.Join(words[:maxWords], " ")
+	// A dangling word like "of" or "at" reads worse than one word fewer.
+	for len(out) > 0 {
+		last := words[len(strings.Fields(out))-1]
+		if !danglingWords[strings.ToLower(strings.Trim(last, "(),;:"))] {
+			break
+		}
+		words = words[:len(strings.Fields(out))-1]
+		out = strings.Join(words, " ")
+	}
+	out = strings.TrimRight(out, " ,;:(")
+	// Close a parenthesis the trim left open, so the sentence stays balanced.
+	if strings.Count(out, "(") > strings.Count(out, ")") {
+		out = strings.TrimRight(out[:strings.LastIndex(out, "(")], " ,;:")
+	}
+	return out + "…"
+}
+
+var danglingWords = map[string]bool{
+	"a": true, "an": true, "the": true, "of": true, "at": true, "in": true,
+	"on": true, "by": true, "for": true, "to": true, "and": true, "or": true,
+	"with": true, "from": true, "containing": true, "including": true,
 }
 
 func plural(n int, one, many string) string {
