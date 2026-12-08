@@ -14,12 +14,12 @@ a live request yet, because it needs a credential we do not hold.
 | wikidata | confirmed | none | QLever moved host; meters query time per IP |
 | sec | confirmed | contact in User-Agent | EX-21 found via the typed filing index |
 | off | confirmed | none | Tab-separated, 211 columns, multi-GB |
-| osha | **unconfirmed** | `DOL_API_KEY` | DOL retired the open CSV catalog |
-| whd | **unconfirmed** | `DOL_API_KEY` | same catalog as OSHA |
+| osha | confirmed, **impractical** | `DOL_API_KEY` | API works; rate limit makes a full pass take days |
+| whd | confirmed, **slow** | `DOL_API_KEY` | same portal and limit; walk is resumable |
 | echo | confirmed | none | REST caps result sets; use the bulk zip |
 | openfda | confirmed | none (key raises limits) | `skip` ceiling at 25,000 |
 | cpr | confirmed | none | One CSV, 5,312 rows |
-| fec | confirmed | `FEC_API_KEY` | `schedule_b` embeds the recipient's party |
+| fec | confirmed, **loaded** | none (bulk) | key metered at 60/hour, so bulk files are used instead |
 | gleif | confirmed reachable | none | Adapter not built in v1 |
 | cpsc | confirmed reachable | none | Adapter not built in v1 |
 | nhtsa | partly broken | none | Flat file is gone; API works |
@@ -106,53 +106,114 @@ three requests each, so an unbounded first pass takes roughly an hour.
 
 ### osha and whd (Department of Labor) — public domain, weekly
 
-**This is the one real gap in v1, and it needs a credential only Austin can get.**
+**Status 2026-12-08: the API is confirmed working and the data is practically out of
+reach. It needs a quota increase from DOL, which only Austin can request.**
 
-DOL retired the open enforcement data catalog. Every old path now redirects:
+DOL retired the open enforcement data catalog. Every old path still redirects:
 
 ```
-https://enforcedata.dol.gov/views/data_catalogs.php        -> 301 -> data.dol.gov
+https://enforcedata.dol.gov/views/data_catalogs.php        -> 200 but a JS shell
 https://enfxfr.dol.gov/data_catalog/OSHA/osha_inspection_*  -> 301 -> data.dol.gov
+https://www.osha.gov/opengov/data-downloads                 -> 403
+https://www.dol.gov/agencies/whd/data                       -> 403
 ```
 
-`https://data.dol.gov/` and `https://dataportal.dol.gov/` are JavaScript apps with no
-public dataset index. The data now lives behind the Open Data Portal API:
+There is no bulk file left. The data lives behind the Open Data Portal API, and
+probing it with a real key on 2026-12-08 turned up four things its shape does not
+suggest. Each one broke the adapter as originally written.
+
+**1. The key is a query parameter here, not a header.**
 
 ```
-https://apiprod.dol.gov/v4/get/{agency}/{endpoint}/json
+GET /v4/get/osha/inspection/json?limit=1000&X-API-KEY=<key>   -> 200
+GET /v4/get/osha/inspection/json?limit=1000   (key as header)  -> 401
+GET /v4/datasets                               (key as header)  -> 200
 ```
 
-That route **exists** — it answers `401` ("The API key is either incorrect or missing
-from your query"), not `404` — and needs a free key sent as `X-API-KEY`.
+The catalog accepts the header form; the data endpoint does not, and says "the API
+key is either incorrect or missing from your query". Other parameter names
+(`api_key`, `apikey`, `key`) answer 400.
 
-**What is needed:** register for a key at the DOL Open Data Portal and set
-`DOL_API_KEY`. Then confirm the dataset identifiers, which could not be enumerated
-without a key. The adapter takes them from the environment so no code change is
-needed:
+**2. The dataset identifiers are the agency's own short names.**
 
-| Variable | Default (from the retired catalog) |
+`GET /v4/datasets` (paged, 45 datasets) lists every dataset with its agency and the
+`api_url` that addresses it. The ones that matter:
+
+| Agency | `api_url` | Rows | Notes |
+| --- | --- | --- | --- |
+| `osha` | `inspection` | millions | No fatality column |
+| `osha` | `violation` | millions | `viol_type` W/R/S drives the rubric |
+| `osha` | `accident_injury` | — | Where fatalities live; wired as `DOL_OSHA_INJURY_DATASET` |
+| `whd` | `enforcement` | ~hundreds of thousands | One row per compliance action |
+
+The retired CSV names the adapter defaulted to (`osha_inspection`, `whd_whisard`) do
+not exist. `ce sources` prints the live catalog through `dol.Catalog`.
+
+MSHA also publishes `violation`, `accident` and `inspection` datasets through the same
+portal. Mine safety is a real worker-safety source v2 could add; it is not wired.
+
+**3. There is no ordering and no filtering, so there is no incremental refresh.**
+
+```
+?sort=open_date&sort_by=desc  -> 500
+?sort=activity_nr             -> 500
+?filter_object={...}          -> 500
+?$filter=... / ?where=... / ?order=...  -> 400
+?fields=activity_nr,estab_name -> 200
+```
+
+`sort` and `filter_object` answer **500** while unknown parameters answer **400**, so
+they are recognised parameters whose handling is broken server-side — a DOL bug, not a
+syntax problem. Offsets are not in date order either:
+
+| offset | first `open_date` |
 | --- | --- |
-| `DOL_OSHA_AGENCY` | `osha` |
-| `DOL_OSHA_INSPECTION_DATASET` | `osha_inspection` |
-| `DOL_OSHA_VIOLATION_DATASET` | `osha_violation` |
-| `DOL_WHD_AGENCY` | `whd` |
-| `DOL_WHD_DATASET` | `whd_whisard` |
+| 0 | 1978-08-18 |
+| 1,000,000 | 2004-06-14 |
+| 2,000,000 | 1976-04-29 |
+| 4,000,000 | 1991-10-22 |
 
-Column names are read with fallbacks (`estab_name` / `establishment_name` /
-`company_name`), and the portal's row wrapper is tried under `data`, `results`,
-`records`, `rows` and `items`, so a rename degrades a field rather than the run.
+So a bounded run holds an arbitrary slice of history rather than the recent part, and
+there is no watermark to resume from. A complete pass is the only correct option.
+`fields` does work and is used to narrow responses to the mapped columns.
 
-Two mapping decisions worth knowing:
+**4. The rate limit makes a complete pass take days.**
 
-- **An OSHA inspection becomes an incident only if it produced violations.** An
+`limit` caps at 1,000 (10,000 answers 413, 50,000 answers 400). Roughly ten requests
+in quick succession trip a 429 that persists for tens of minutes; no `X-RateLimit`
+headers are returned, so the exact allowance is unpublished. Observed throughput is
+about 1,000 rows and then a long wait.
+
+OSHA's inspection table alone needs 4,000–8,000 requests. At the observed rate that is
+**days, not hours**.
+
+Because of this the walk is **resumable**: the offset reached is persisted per dataset
+in `settings` under `dol_offset:<agency>/<dataset>`, so each scheduled run continues
+where the last stopped instead of re-reading page one forever, and the table fills in
+across nights. `dol.ResetWalk` clears a position. `DOL_RATE_PER_SEC` (default 1) and
+`DOL_MAX_ROWS` (default 0 = unlimited) tune a run; a capped run logs that it is
+explicitly incomplete.
+
+**What Austin needs to do:** ask DOL to raise this key's quota (the Open Data Portal
+support address, citing the dataset sizes). Until then OSHA and WHD fill in slowly and
+`labor.worker_safety`, `labor.wage_theft` and `labor.forced_child_labor` stay partial.
+
+**Mapping notes.**
+
+- An OSHA inspection becomes an incident only if it produced violations. An
   inspection that found nothing is not something a company did.
-- **A WHD compliance action can produce two incidents**, one for wage theft and one
-  for child labor, because they are different issues the user weights separately.
-  Folding child labor into a wage-theft row would hide it. A child labor finding
-  (`flsa_cl_minor_cnt > 0`, a child-labor penalty, or a child-labor violation count)
+- A citation is recorded `adjudicated` once the case is closed and `charged` while it
+  is open; the dataset's own status fields are not reliable enough to distinguish a
+  contested citation from a settled one.
+- Fatalities are not in the inspection table, so without `accident_injury` the rubric
+  can never reach level 5 on a death.
+- A WHD compliance action can produce two incidents, one for wage theft and one for
+  child labor, because they are different issues the user weights separately. A child
+  labor finding (`flsa_cl_minor_cnt`, `flsa_cl_violtn_cnt` or `flsa_cl_cmp_assd_amt`)
   sets `ForcedOrChildLabor`, which the rubric scores at level 5.
-
-`DOL_MAX_ROWS` (default 200,000) bounds a run; the tables hold millions of rows.
+- **The civil-money-penalty column is `cmp_assd`, not `cmp_assd_amt`.** The adapter
+  was looking for the longer name and silently dropping every WHD penalty, which fed
+  the rubric a smaller number than the record states. Confirmed against live columns.
 
 ### echo (EPA) — public domain, weekly
 
@@ -230,32 +291,56 @@ The registry publishes the dataset rather than a page per case, so evidence rows
 carry the dataset URL plus the case's own `CASE_ID` — which satisfies "URL or record
 ID" in spec 8.3.
 
-### fec (OpenFEC) — public domain, monthly
+### fec — public domain, monthly
 
-`https://api.open.fec.gov/v1/`. Needs a free api.data.gov key in `FEC_API_KEY`;
-`DEMO_KEY` works for a handful of requests an hour. Roughly 1,000 requests an hour
-with a registered key.
+**Bulk files, not the API.** Confirmed and loaded 2026-12-08.
 
-- `GET /v1/committees/?organization_type=C` lists **5,663 corporate PACs**.
-- **`GET /v1/schedules/schedule_b/` embeds `recipient_committee.party`** on every
-  disbursement. That is the whole reason this is one request per PAC per cycle rather
-  than a three-way join through candidate records.
-- Deep paging uses keyset indexes (`last_index`, `last_disbursement_date`), not page
-  numbers, and `last_index` comes back as a **number for some endpoints and a string
-  for others**.
+The OpenFEC API is the obvious route and it does one thing beautifully:
+`GET /v1/schedules/schedule_b/` embeds `recipient_committee.party` on every
+disbursement, so party attribution needs no join. But the key is metered. The key
+issued for this project reports:
 
-`connected_organization_name` is usually empty, so the company is recovered from the
-PAC's own name by stripping committee boilerplate
-(`OSCAR HEALTH, INC. POLITICAL ACTION COMMITTEE` → `OSCAR HEALTH, INC.`). The longest
-matching suffix wins, so `… EMPLOYEES POLITICAL ACTION COMMITTEE` loses the
-`EMPLOYEES` too. A PAC that matches no company in the graph is **rejected, not
-invented**: the first run after an ownership harvest will match far more than a run
-before one.
+```
+x-ratelimit-limit: 60        (per hour)
+x-ratelimit-remaining: 44
+```
 
-`FEC_MAX_COMMITTEES` (default 1,500) bounds a run.
+Walking 5,663 corporate PACs needs about 11,000 requests, which is **roughly 190
+hours**. The first run against the API lost almost every committee to 429s.
+
+FEC's bulk downloads cover the same ground in 10 MB:
+
+| File | Size | Entry | Carries |
+| --- | --- | --- | --- |
+| `cm<yy>.zip` | 0.8 MB | `cm.txt` | Committee master: `CMTE_ID`, `CMTE_NM`, `ORG_TP`, **`CONNECTED_ORG_NM`**, `CMTE_PTY_AFFILIATION` |
+| `cn<yy>.zip` | 0.3 MB | `cn.txt` | Candidate master: `CAND_ID` -> `CAND_PTY_AFFILIATION` |
+| `pas2<yy>.zip` | 9.3 MB | `itpas2.txt` | PAC -> candidate transactions: `CMTE_ID`, `CAND_ID`, `OTHER_ID`, `TRANSACTION_TP`, `TRANSACTION_AMT` |
+
+Base: `https://www.fec.gov/files/bulk-downloads/<cycle>/`. Column order is published
+separately as `<name>_header_file.csv` and is pinned in the readers; the files
+themselves are **pipe-delimited with no header row**. Keyless and unmetered, so
+`FEC_API_KEY` is no longer needed for this source at all.
+
+The bulk route is also more accurate. `CONNECTED_ORG_NM` — the sponsoring
+organisation, stated by the filer — is **populated in the bulk file and empty in the
+API listing**, so the company name comes from FEC rather than from stripping
+boilerplate off the PAC's name. `ORG_TP = 'C'` is what marks a corporate PAC rather
+than a union, trade association or ideological committee: 1,738 of them in the 2026
+cycle.
+
+**Opposition spending is excluded.** Transaction types `24A` (independent expenditure
+opposing a candidate) and `24N` (communication cost against) are not counted:
+money spent attacking a party's candidate is not money given to that party, and
+counting it as support would invert the fact the report shows. Counted as support:
+`24K`, `24C`, `24E`, `24F`, `24Z`.
 
 Contributions are aggregated to one row per (company, cycle, party). Storing millions
 of individual contributions would buy nothing the API serves.
+
+**First real run:** 1,738 corporate PACs and 8,981 candidates read, 2,420 aggregates
+built in 21 seconds, **557 rows loaded across 273 companies totalling $62.4M**. The
+1,863 rejected aggregates are PACs whose company is not in the ownership graph yet;
+that number falls as the SEC walk and a clean Wikidata harvest land.
 
 ---
 
