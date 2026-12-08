@@ -199,6 +199,22 @@ func (d *DB) PartiesToResolve(ctx context.Context, limit int) ([]Party, error) {
 		return nil, err
 	}
 	defer rows.Close()
+	return scanParties(rows)
+}
+
+// PartiesToResolveAfter returns the next keyset page of unmatched parties after
+// (afterIncident, afterName), so a full pass advances past rows that remain
+// unmatched instead of looping on the same first page.
+func (d *DB) PartiesToResolveAfter(ctx context.Context, afterIncident uuid.UUID, afterName string, limit int) ([]Party, error) {
+	rows, err := d.Pool.Query(ctx, d.q.get("PartiesToResolveAfter"), afterIncident, afterName, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanParties(rows)
+}
+
+func scanParties(rows pgx.Rows) ([]Party, error) {
 	var out []Party
 	for rows.Next() {
 		var p Party

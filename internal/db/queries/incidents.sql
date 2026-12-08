@@ -75,6 +75,14 @@ WHERE match_status = 'unmatched'
 ORDER BY incident_id, raw_name
 LIMIT $1;
 
+-- name: PartiesToResolveAfter
+SELECT incident_id, raw_name, role
+FROM incident_parties
+WHERE match_status = 'unmatched'
+  AND (incident_id, raw_name) > ($1::uuid, $2::text)
+ORDER BY incident_id, raw_name
+LIMIT $3;
+
 -- name: PartiesForIncidents
 SELECT incident_id, raw_name, role, entity_id, match_method, match_score, match_status
 FROM incident_parties WHERE incident_id = ANY($1::uuid[]) ORDER BY incident_id, raw_name;

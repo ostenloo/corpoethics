@@ -195,6 +195,15 @@ func (r *Resolver) ApplyParty(ctx context.Context, incidentID uuid.UUID, rawName
 	if err != nil {
 		return res, err
 	}
+	if err := r.ApplyResolved(ctx, incidentID, rawName, role, h, res); err != nil {
+		return res, err
+	}
+	return res, nil
+}
+
+// ApplyResolved persists a precomputed resolution result. Batch callers can reuse
+// ResolveParty across incidents that share a raw_name and pass the cached result here.
+func (r *Resolver) ApplyResolved(ctx context.Context, incidentID uuid.UUID, rawName, role string, h Hints, res Result) error {
 	finalRole := role
 	if res.Role != "" {
 		finalRole = res.Role
@@ -202,11 +211,11 @@ func (r *Resolver) ApplyParty(ctx context.Context, incidentID uuid.UUID, rawName
 	if err := r.DB.UpsertParty(ctx, db.Party{
 		IncidentID: incidentID, RawName: rawName, Role: finalRole, Status: db.MatchUnmatched,
 	}); err != nil {
-		return res, err
+		return err
 	}
 	if err := r.DB.SetPartyMatch(ctx, incidentID, rawName, res.EntityID, res.Method,
 		res.Score, res.Status); err != nil {
-		return res, err
+		return err
 	}
 	if res.Status == db.MatchNeedsReview {
 		subject := map[string]any{
@@ -214,10 +223,10 @@ func (r *Resolver) ApplyParty(ctx context.Context, incidentID uuid.UUID, rawName
 			"role": finalRole, "country": h.Country, "naics": h.NAICS,
 		}
 		if _, _, err := r.DB.EnqueueReview(ctx, db.ReviewPartyMatch, subject, res.Candidates); err != nil {
-			return res, fmt.Errorf("queue party review: %w", err)
+			return fmt.Errorf("queue party review: %w", err)
 		}
 	}
-	return res, nil
+	return nil
 }
 
 // ResolveUserInput ranks candidates for a product or brand the user typed. The API

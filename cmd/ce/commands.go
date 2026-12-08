@@ -192,22 +192,36 @@ func cmdResolve(ctx context.Context, a *app, args []string) error {
 	return resolveAll(ctx, a)
 }
 
-// resolveAll works the backlog in slices until nothing unmatched is left.
+// resolveAll walks every unmatched party once using keyset pagination, reusing
+// resolution results for repeated raw names within the run.
 func resolveAll(ctx context.Context, a *app) error {
 	const batch = 20000
 	total := 0
+	cache := map[string]resolve.Result{}
+	var cursor db.Party
+	hasCursor := false
 	for {
-		parties, err := a.db.PartiesToResolve(ctx, batch)
+		var (
+			parties []db.Party
+			err     error
+		)
+		if !hasCursor {
+			parties, err = a.db.PartiesToResolve(ctx, batch)
+		} else {
+			parties, err = a.db.PartiesToResolveAfter(ctx, cursor.IncidentID, cursor.RawName, batch)
+		}
 		if err != nil {
 			return err
 		}
 		if len(parties) == 0 {
 			break
 		}
-		if err := resolveList(ctx, a, parties); err != nil {
+		if err := resolveListCached(ctx, a, parties, cache); err != nil {
 			return err
 		}
 		total += len(parties)
+		cursor = parties[len(parties)-1]
+		hasCursor = true
 		if len(parties) < batch {
 			break
 		}
@@ -219,7 +233,8 @@ func resolveAll(ctx context.Context, a *app) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("   resolved %d parties; now %v\n", total, sortedCounts(counts))
+	fmt.Printf("   resolved %d parties (%d unique names); now %v\n",
+		total, len(cache), sortedCounts(counts))
 	// The spec's precision target is for `auto` matches, and `ce eval` is what
 	// measures it against the labelled sample (8.1).
 	if counts[db.MatchNeedsReview] > 0 {
@@ -233,21 +248,36 @@ func resolveBatch(ctx context.Context, a *app, limit int) error {
 	if err != nil {
 		return err
 	}
-	if err := resolveList(ctx, a, parties); err != nil {
+	cache := map[string]resolve.Result{}
+	if err := resolveListCached(ctx, a, parties, cache); err != nil {
 		return err
 	}
-	fmt.Printf("   resolved %d parties\n", len(parties))
+	fmt.Printf("   resolved %d parties (%d unique names)\n", len(parties), len(cache))
 	return nil
 }
 
-func resolveList(ctx context.Context, a *app, parties []db.Party) error {
+func resolveListCached(ctx context.Context, a *app, parties []db.Party, cache map[string]resolve.Result) error {
 	r := a.resolver()
 	for _, p := range parties {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if _, err := r.ApplyParty(ctx, p.IncidentID, p.RawName, p.Role, resolve.Hints{}); err != nil {
-			return fmt.Errorf("resolve %q: %w", p.RawName, err)
+		key := p.Role + "\x00" + p.RawName
+		res, ok := cache[key]
+		if !ok {
+			var err error
+			res, err = r.ResolveParty(ctx, p.RawName, p.Role, resolve.Hints{})
+			if err != nil {
+				return fmt.Errorf("resolve %q: %w", p.RawName, err)
+			}
+			cache[key] = res
+		}
+		// A row that is already unmatched and stays unmatched needs no write.
+		if res.Status == db.MatchUnmatched && res.Role == "" {
+			continue
+		}
+		if err := r.ApplyResolved(ctx, p.IncidentID, p.RawName, p.Role, resolve.Hints{}, res); err != nil {
+			return fmt.Errorf("apply %q: %w", p.RawName, err)
 		}
 	}
 	return nil
