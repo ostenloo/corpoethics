@@ -21,6 +21,7 @@ type Config struct {
 	Rollup          Rollup             `yaml:"rollup"`
 	SizeNorm        SizeNorm           `yaml:"size_normalization"`
 	Coverage        CoverageRules      `yaml:"coverage"`
+	Blend           BlendRules         `yaml:"blend"`
 	Personalization Personalization    `yaml:"personalization"`
 	Alternatives    AlternativeRules   `yaml:"alternatives"`
 	Resolution      ResolutionRules    `yaml:"resolution"`
@@ -75,6 +76,12 @@ type SizeNorm struct {
 // CoverageRules decides good / thin / none (6.4).
 type CoverageRules struct {
 	ThinMaxEvidence int `yaml:"thin_max_evidence"`
+}
+
+// BlendRules weights incidents against metrics or ratings (spec v2 §B.2).
+type BlendRules struct {
+	IncidentWeight float64 `yaml:"incident_weight"`
+	RatingWeight   float64 `yaml:"rating_weight"`
 }
 
 // Personalization holds the per-user scoring inputs (6.7).
@@ -156,6 +163,15 @@ func (c *Config) validate() error {
 	}
 	if c.Resolution.FuzzyAutoMin <= c.Resolution.FuzzyReviewMin {
 		return fmt.Errorf("resolution.fuzzy_auto_min must exceed fuzzy_review_min")
+	}
+	if c.Blend.IncidentWeight == 0 && c.Blend.RatingWeight == 0 {
+		c.Blend.IncidentWeight = 0.6
+		c.Blend.RatingWeight = 0.4
+	}
+	if c.Blend.IncidentWeight < 0 || c.Blend.RatingWeight < 0 ||
+		c.Blend.IncidentWeight+c.Blend.RatingWeight < 0.99 ||
+		c.Blend.IncidentWeight+c.Blend.RatingWeight > 1.01 {
+		return fmt.Errorf("blend weights must be non-negative and sum to 1")
 	}
 	return nil
 }

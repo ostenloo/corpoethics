@@ -63,13 +63,31 @@ func TestSeedsLoad(t *testing.T) {
 		}
 	}
 
-	// Issues no v1 source covers must stay uncovered, not quietly claim a source.
+	// Issues with no structured incident source must stay uncovered, not quietly claim a source.
+	// (env.climate is populated via GHGRP metric ratings rather than universal incident coverage,
+	// so non-reporters keep coverage "none" instead of receiving a clean score.)
 	for _, uncovered := range []string{
 		"consumer.privacy_data", "consumer.predatory_finance", "hr.supply_chain_abuse",
-		"animals.welfare", "labor.discrimination", "labor.union_busting", "env.climate",
+		"animals.welfare", "labor.discrimination", "env.climate",
 	} {
 		if len(sources[uncovered]) != 0 {
-			t.Errorf("issue %s claims v1 sources %v, but the spec has no v1 source for it", uncovered, sources[uncovered])
+			t.Errorf("issue %s claims incident sources %v, but should stay uncovered until a source is added", uncovered, sources[uncovered])
+		}
+	}
+	// Phase 2 structured incident sources wired in M2.
+	for issue, want := range map[string]string{
+		"labor.union_busting":     "nlrb",
+		"hr.conflict_sanctions":   "opensanctions",
+		"consumer.product_safety": "cpsc",
+	} {
+		found := false
+		for _, src := range sources[issue] {
+			if src == want {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("issue %s does not list M2 source %s (have %v)", issue, want, sources[issue])
 		}
 	}
 	if len(s.Categories) < 10 {

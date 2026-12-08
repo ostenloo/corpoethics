@@ -127,17 +127,22 @@ type PoliticalRecord struct {
 // RecordID implements Record.
 func (r PoliticalRecord) RecordID() string { return r.ID }
 
-// RatingRecord is a positive signal or benchmark score, never netted against harms.
+// RatingRecord is a positive signal, benchmark rating, or size-normalized metric
+// (spec 6.6, spec v2 §B.2). Certifications never offset harms.
 type RatingRecord struct {
-	ID             string
-	Entity         EntityRef
-	Metric         string
-	Value          *float64
-	ScaleMin       *float64
-	ScaleMax       *float64
-	HigherIsBetter bool
-	Year           *int
-	URL            *string
+	ID              string
+	Entity          EntityRef
+	Metric          string
+	Value           *float64
+	ScaleMin        *float64
+	ScaleMax        *float64
+	HigherIsBetter  bool
+	Year            *int
+	URL             *string
+	Basis           string  // "metric" | "rating" | "certification"
+	IssueCode       *string // target issue for scoring (nil for certifications)
+	NormalizedValue *float64
+	Unit            *string
 }
 
 // RecordID implements Record.

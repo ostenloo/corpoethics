@@ -77,7 +77,7 @@ func (r *Runner) Rescore(ctx context.Context, ids []uuid.UUID) (int, error) {
 		}
 		total += n
 	}
-	if err := r.DB.RecomputeDisplayScores(ctx); err != nil {
+	if err := r.DB.RecomputeDisplayScores(ctx, r.Cfg.Blend.IncidentWeight, r.Cfg.Blend.RatingWeight); err != nil {
 		return total, fmt.Errorf("recompute display scores: %w", err)
 	}
 	return total, nil
@@ -137,6 +137,10 @@ func (r *Runner) rescoreBatch(ctx context.Context, ids []uuid.UUID, active map[s
 	if err != nil {
 		return 0, fmt.Errorf("load coverage universe: %w", err)
 	}
+	ratingsByEntity, err := r.DB.RatingsForEntities(ctx, ids)
+	if err != nil {
+		return 0, fmt.Errorf("load ratings: %w", err)
+	}
 
 	// Index the incident rows by the entity they are attached to.
 	byEntity := map[uuid.UUID][]db.ScoringInput{}
@@ -144,14 +148,19 @@ func (r *Runner) rescoreBatch(ctx context.Context, ids []uuid.UUID, active map[s
 		byEntity[in.EntityID] = append(byEntity[in.EntityID], in)
 	}
 
+	metricNormUpdates := map[int64]float64{}
 	toStore := make([]db.IssueScore, 0, len(ids)*len(r.IssueCodes))
 	for _, id := range ids {
 		entity, ok := facts[id]
 		if !ok {
 			continue // deleted between listing and scoring
 		}
-		rows := r.scoreEntity(entity, descByAncestor[id], byEntity, evidence, universe[id], active, asOf)
+		rows := r.scoreEntity(entity, descByAncestor[id], byEntity, evidence,
+			ratingsByEntity[id], universe[id], active, asOf, metricNormUpdates)
 		toStore = append(toStore, rows...)
+	}
+	if err := r.DB.UpdateRatingNormalizedValues(ctx, metricNormUpdates); err != nil {
+		return 0, fmt.Errorf("store metric normalizations: %w", err)
 	}
 	if err := r.DB.UpsertIssueScores(ctx, toStore); err != nil {
 		return 0, fmt.Errorf("store score batch: %w", err)
@@ -174,9 +183,11 @@ func (r *Runner) scoreEntity(
 	descendants []db.Descendant,
 	byEntity map[uuid.UUID][]db.ScoringInput,
 	evidence map[db.EntityIssueKey]int,
+	ratings []db.Rating,
 	universe db.Universe,
 	active map[string]bool,
 	asOf time.Time,
+	metricNormUpdates map[int64]float64,
 ) []db.IssueScore {
 	tallies := map[string]*issueTally{}
 	tally := func(issue string) *issueTally {
@@ -228,6 +239,20 @@ func (r *Runner) scoreEntity(
 
 	divisor, sizeKnown := r.Cfg.SizeDivisor(e.RevenueUSD, e.Employees)
 
+	// Collect non-incident signals per issue (spec v2 §B.2). Certifications
+	// (basis = 'certification', e.g. B Corp) are excluded and never offset harms.
+	hasMetric := map[string]bool{}
+	ratingScoreByIssue := computeRatingScores(ratings)
+	for _, rt := range ratings {
+		if rt.Basis != db.RatingBasisMetric || rt.IssueCode == nil || rt.Value == nil {
+			continue
+		}
+		hasMetric[*rt.IssueCode] = true
+		if metricNormUpdates != nil && rt.ID > 0 {
+			metricNormUpdates[rt.ID] = NormalizeMetric(*rt.Value, e.RevenueUSD, e.Employees, r.Cfg.SizeNorm)
+		}
+	}
+
 	// Every issue in the taxonomy gets a row, so an uncovered issue is reported as
 	// coverage "none" rather than being absent from the response (6.4).
 	out := make([]db.IssueScore, 0, len(r.IssueCodes))
@@ -245,6 +270,7 @@ func (r *Runner) scoreEntity(
 			EvidenceCount:  t.evidence,
 			Coverage:       coverage,
 			SizeUnknown:    !sizeKnown,
+			Basis:          db.BasisIncidents,
 			ScoringVersion: r.Cfg.Version,
 		}
 		if coverage != db.CoverageNone {
@@ -252,8 +278,129 @@ func (r *Runner) scoreEntity(
 			normalized := rolled / divisor
 			row.OwnScore, row.RolledScore, row.Normalized = &own, &rolled, &normalized
 		}
-		// display_score is filled by the percentile pass; a `none` row keeps null.
+
+		// Attach rating or metric signal if present (spec v2 §B.2).
+		rScore, hasRating := ratingScoreByIssue[issue]
+		metricPresent := hasMetric[issue]
+		if hasRating {
+			v := rScore
+			row.RatingComponent = &v
+		}
+		if hasRating || metricPresent {
+			if coverage == db.CoverageNone {
+				// With only a metric or rating, coverage is thin and the signal stands alone.
+				row.Coverage = db.CoverageThin
+				if metricPresent {
+					row.Basis = db.BasisMetric
+				} else {
+					row.Basis = db.BasisRating
+				}
+			} else {
+				row.Basis = db.BasisBlend
+			}
+		}
+
+		// display_score is filled by the SQL percentile & blend pass; `none` keeps null.
 		out = append(out, row)
+	}
+	return out
+}
+
+// MapRatingTo100 linearly maps a benchmark score onto 0–100 using its stated scale
+// and direction (spec v2 §B.2). Returns false if the rating has no valid scale.
+func MapRatingTo100(value, scaleMin, scaleMax float64, higherIsBetter bool) (float64, bool) {
+	if scaleMax <= scaleMin {
+		return 0, false
+	}
+	frac := (value - scaleMin) / (scaleMax - scaleMin)
+	if frac < 0 {
+		frac = 0
+	} else if frac > 1 {
+		frac = 1
+	}
+	if !higherIsBetter {
+		frac = 1 - frac
+	}
+	return math.Round(frac * 100), true
+}
+
+// NormalizeMetric normalizes a raw metric (e.g. GHGRP tonnes CO2e) per $B revenue
+// (or fallback employees / 10,000) before industry percentile ranking (spec v2 §B.2).
+func NormalizeMetric(value float64, revenueUSD *float64, employees *int, sn SizeNorm) float64 {
+	if revenueUSD != nil && *revenueUSD > 0 {
+		revB := *revenueUSD / 1e9
+		if revB < 0.01 {
+			revB = 0.01
+		}
+		return value / revB
+	}
+	if employees != nil && *employees > 0 && sn.EmployeesPerBillion > 0 {
+		revB := float64(*employees) / sn.EmployeesPerBillion
+		if revB < 0.01 {
+			revB = 0.01
+		}
+		return value / revB
+	}
+	return value
+}
+
+// BlendScore combines an incident component and a metric/rating component using the
+// configured weights (spec v2 §B.2).
+func (c *Config) BlendScore(incidentScore, ratingScore *float64) *float64 {
+	switch {
+	case incidentScore != nil && ratingScore != nil:
+		v := math.Round(*incidentScore*c.Blend.IncidentWeight + *ratingScore*c.Blend.RatingWeight)
+		return &v
+	case incidentScore != nil:
+		v := math.Round(*incidentScore)
+		return &v
+	case ratingScore != nil:
+		v := math.Round(*ratingScore)
+		return &v
+	default:
+		return nil
+	}
+}
+
+// computeRatingScores averages the latest mapped 0–100 score per metric for each
+// issue across basis='rating' rows. Certifications are never included.
+func computeRatingScores(ratings []db.Rating) map[string]float64 {
+	type key struct {
+		issue  string
+		metric string
+	}
+	type latest struct {
+		year  int
+		score float64
+	}
+	best := map[key]latest{}
+	for _, r := range ratings {
+		if r.Basis != db.RatingBasisRating || r.IssueCode == nil ||
+			r.Value == nil || r.ScaleMin == nil || r.ScaleMax == nil {
+			continue
+		}
+		sc, ok := MapRatingTo100(*r.Value, *r.ScaleMin, *r.ScaleMax, r.HigherIsBetter)
+		if !ok {
+			continue
+		}
+		yr := 0
+		if r.Year != nil {
+			yr = *r.Year
+		}
+		k := key{issue: *r.IssueCode, metric: r.Metric}
+		if prev, exists := best[k]; !exists || yr >= prev.year {
+			best[k] = latest{year: yr, score: sc}
+		}
+	}
+	sums := map[string]float64{}
+	counts := map[string]int{}
+	for k, v := range best {
+		sums[k.issue] += v.score
+		counts[k.issue]++
+	}
+	out := make(map[string]float64, len(sums))
+	for iss, sum := range sums {
+		out[iss] = math.Round(sum / float64(counts[iss]))
 	}
 	return out
 }

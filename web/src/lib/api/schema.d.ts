@@ -728,6 +728,15 @@ export interface components {
             coverage: components["schemas"]["Coverage"];
             /** @description Neither revenue nor employees were known, so no size normalisation was applied. */
             size_unknown?: boolean;
+            /**
+             * @description What inputs produced this score (spec v2 B.2).
+             * @enum {string}
+             */
+            basis?: "incidents" | "metric" | "rating" | "blend";
+            /** @description 0-100 industry percentile from enforcement incidents alone. */
+            incident_component?: number | null;
+            /** @description 0-100 score from metrics or external ratings alone. */
+            rating_component?: number | null;
         };
         Personal: {
             personal_score: number | null;
@@ -749,6 +758,11 @@ export interface components {
             higher_is_better?: boolean;
             year?: number | null;
             url?: string | null;
+            /** @enum {string} */
+            basis?: "metric" | "rating" | "certification";
+            issue_code?: string | null;
+            normalized_value?: number | null;
+            unit?: string | null;
         };
         PoliticalFlow: {
             cycle: number;

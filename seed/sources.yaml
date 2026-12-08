@@ -75,8 +75,8 @@ sources:
     homepage_url: https://www.saferproducts.gov
     schedule_cron: "0 7 * * 3"
     max_staleness: 10 days
-    phase: 1
-    enabled: false # adapter cut in v1 (spec 8.4; openFDA covers product safety)
+    phase: 2
+    enabled: true
   - name: nhtsa
     license_id: public-domain
     attribution: "U.S. National Highway Traffic Safety Administration recalls (public domain)"
@@ -118,7 +118,15 @@ sources:
     phase: 1
     enabled: false # adapter cut in v1 (spec 8.4; requires data.world account)
 
-  # --- phase 2 (registered, disabled in v1) ----------------------------------
+  # --- phase 2 ---------------------------------------------------------------
+  - name: ghgrp
+    license_id: public-domain
+    attribution: "U.S. EPA Greenhouse Gas Reporting Program (GHGRP), Envirofacts (public domain)"
+    homepage_url: https://ghgdata.epa.gov/ghgp/main.do
+    schedule_cron: "0 5 10 * *"
+    max_staleness: 45 days
+    phase: 2
+    enabled: true
   - name: nlrb
     license_id: public-domain
     attribution: "U.S. National Labor Relations Board case data (public domain)"
@@ -126,7 +134,7 @@ sources:
     schedule_cron: "0 6 * * 5"
     max_staleness: 10 days
     phase: 2
-    enabled: false
+    enabled: false # requires NLRB_CSV_URL or NLRB_CSV_PATH (portal export; see docs/source-notes.md)
   - name: opensanctions
     license_id: CC-BY-NC-4.0
     attribution: "OpenSanctions, CC BY-NC 4.0 (non-commercial use)"
@@ -134,7 +142,7 @@ sources:
     schedule_cron: "0 4 * * 6"
     max_staleness: 10 days
     phase: 2
-    enabled: false
+    enabled: true
   - name: wikirate
     license_id: CC-BY-4.0
     attribution: "Wikirate contributors, CC BY 4.0"

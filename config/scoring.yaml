@@ -1,7 +1,7 @@
 # All scoring constants live here and are versioned with the scores (spec 6).
 # Changing any value means bumping `version`: entity_issue_scores records the version
 # that produced each row, and the API returns it as `scoring_version`.
-version: "2026.12.1"
+version: "2026.12.2"
 
 # 6.2 Severity rubric. Severity is the HIGHEST rule that matches; `points` is the
 # base contribution of an incident at that severity.
@@ -68,6 +68,11 @@ size_normalization:
 # entity; `thin` = one weak signal only; `none` = nothing looked, score is null.
 coverage:
   thin_max_evidence: 1   # <= this many evidence rows on a covered issue is "thin"
+
+# v2 B.2 Blend weights when an entity has both incidents and a metric or rating.
+blend:
+  incident_weight: 0.6
+  rating_weight: 0.4
 
 # 6.7 Personalization.
 personalization:

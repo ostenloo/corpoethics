@@ -429,8 +429,13 @@ func (l *Loader) loadRating(ctx context.Context, tx pgx.Tx, r RatingRecord) erro
 	if err != nil {
 		return fmt.Errorf("rating %s: %w", r.ID, err)
 	}
+	basis := r.Basis
+	if basis == "" {
+		basis = db.RatingBasisRating
+	}
 	_, err = tx.Exec(ctx, l.DB.SQL("UpsertRating"), entity, l.SourceID, r.Metric, r.Value,
-		r.ScaleMin, r.ScaleMax, r.HigherIsBetter, r.Year, r.URL, r.ID)
+		r.ScaleMin, r.ScaleMax, r.HigherIsBetter, r.Year, r.URL, r.ID,
+		basis, r.IssueCode, r.NormalizedValue, r.Unit)
 	return err
 }
 

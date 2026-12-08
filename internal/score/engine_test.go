@@ -447,3 +447,198 @@ func TestNeverRunSourceReturnsCoverageNone(t *testing.T) {
 		t.Errorf("labor.worker_safety coverage = %q, want good", safety.Coverage)
 	}
 }
+
+func f64(v float64) *float64 { return &v }
+func iptr(v int) *int        { return &v }
+
+func TestRatingOnlyScoresThinWithRatingBasis(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	id := f.entity("Rated Co", db.KindCompany, "US", usd(5e9))
+	f.build()
+
+	wikirateID, err := f.d.SourceIDByName(ctx, "wikirate")
+	if err != nil {
+		t.Fatalf("wikirate source: %v", err)
+	}
+	if err := f.d.UpsertRating(ctx, db.Rating{
+		EntityID:       id,
+		Metric:         "supply_chain_benchmark",
+		Value:          f64(70),
+		ScaleMin:       f64(0),
+		ScaleMax:       f64(100),
+		HigherIsBetter: true,
+		Year:           iptr(2025),
+		Basis:          db.RatingBasisRating,
+		IssueCode:      strptr("hr.supply_chain_abuse"),
+	}, wikirateID, "wr:1"); err != nil {
+		t.Fatalf("upsert rating: %v", err)
+	}
+
+	if _, err := f.runner.Rescore(ctx, []uuid.UUID{id}); err != nil {
+		t.Fatalf("rescore: %v", err)
+	}
+	s := f.scores("Rated Co")["hr.supply_chain_abuse"]
+	if s.Coverage != db.CoverageThin {
+		t.Errorf("coverage = %q, want thin", s.Coverage)
+	}
+	if s.Basis != db.BasisRating {
+		t.Errorf("basis = %q, want rating", s.Basis)
+	}
+	if s.DisplayScore == nil || *s.DisplayScore != 70 {
+		t.Errorf("display_score = %v, want 70", s.DisplayScore)
+	}
+	if s.RatingComponent == nil || *s.RatingComponent != 70 {
+		t.Errorf("rating_component = %v, want 70", s.RatingComponent)
+	}
+}
+
+func TestMetricOnlyRanksBySizeNormalizedIndustryPercentile(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	heavy := f.entity("Heavy Emitter", db.KindCompany, "US", usd(1e9))
+	light := f.entity("Light Emitter", db.KindCompany, "US", usd(10e9))
+	none := f.entity("Software Co", db.KindCompany, "US", usd(5e9))
+	f.build()
+
+	ghgrpID, err := f.d.SourceIDByName(ctx, "ghgrp")
+	if err != nil {
+		t.Fatalf("ghgrp source: %v", err)
+	}
+	// Heavy: 500k tCO2e / $1B = 500k per $B. Light: 100k tCO2e / $10B = 10k per $B.
+	for _, tc := range []struct {
+		id     uuid.UUID
+		tonnes float64
+		rec    string
+	}{
+		{heavy, 500_000, "ghgrp:2023:heavy"},
+		{light, 100_000, "ghgrp:2023:light"},
+	} {
+		if err := f.d.UpsertRating(ctx, db.Rating{
+			EntityID:       tc.id,
+			Metric:         "ghgrp_co2e_tonnes",
+			Value:          f64(tc.tonnes),
+			HigherIsBetter: false,
+			Year:           iptr(2023),
+			Basis:          db.RatingBasisMetric,
+			IssueCode:      strptr("env.climate"),
+			Unit:           strptr("tCO2e"),
+		}, ghgrpID, tc.rec); err != nil {
+			t.Fatalf("upsert metric: %v", err)
+		}
+	}
+
+	if _, err := f.runner.Rescore(ctx, []uuid.UUID{heavy, light, none}); err != nil {
+		t.Fatalf("rescore: %v", err)
+	}
+
+	h := f.scores("Heavy Emitter")["env.climate"]
+	l := f.scores("Light Emitter")["env.climate"]
+	n := f.scores("Software Co")["env.climate"]
+
+	if h.Coverage != db.CoverageThin || h.Basis != db.BasisMetric {
+		t.Errorf("heavy coverage/basis = %q/%q, want thin/metric", h.Coverage, h.Basis)
+	}
+	if l.Coverage != db.CoverageThin || l.Basis != db.BasisMetric {
+		t.Errorf("light coverage/basis = %q/%q, want thin/metric", l.Coverage, l.Basis)
+	}
+	if h.DisplayScore == nil || l.DisplayScore == nil || *l.DisplayScore <= *h.DisplayScore {
+		t.Errorf("expected light emitter (%v) to score higher than heavy emitter (%v)", l.DisplayScore, h.DisplayScore)
+	}
+	if *l.DisplayScore != 100 || *h.DisplayScore != 0 {
+		t.Errorf("display scores = light %v, heavy %v; want 100 and 0", *l.DisplayScore, *h.DisplayScore)
+	}
+	// Non-reporter must stay coverage: none and null score (never fake clean 100).
+	if n.Coverage != db.CoverageNone || n.DisplayScore != nil {
+		t.Errorf("non-reporter climate = coverage %q score %v, want none/nil", n.Coverage, n.DisplayScore)
+	}
+}
+
+func TestIncidentAndRatingBlend6040(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	dirty := f.entity("Dirty Blend Co", db.KindCompany, "US", usd(1e9))
+	clean := f.entity("Clean Peer Co", db.KindCompany, "US", usd(1e9))
+	f.build()
+
+	// Dirty has an env.pollution incident (worst in peer group -> incident_component = 0)
+	// AND a rating of 80/100 on env.pollution -> blend = round(0.6*0 + 0.4*80) = 32.
+	f.incident("Dirty Blend Co", "env.pollution", db.StatusAdjudicated, 5, asOf, db.RoleRespondent)
+
+	wikirateID, err := f.d.SourceIDByName(ctx, "wikirate")
+	if err != nil {
+		t.Fatalf("wikirate source: %v", err)
+	}
+	if err := f.d.UpsertRating(ctx, db.Rating{
+		EntityID:       dirty,
+		Metric:         "env_disclosure_score",
+		Value:          f64(80),
+		ScaleMin:       f64(0),
+		ScaleMax:       f64(100),
+		HigherIsBetter: true,
+		Year:           iptr(2025),
+		Basis:          db.RatingBasisRating,
+		IssueCode:      strptr("env.pollution"),
+	}, wikirateID, "wr:blend"); err != nil {
+		t.Fatalf("upsert rating: %v", err)
+	}
+
+	if _, err := f.runner.Rescore(ctx, []uuid.UUID{dirty, clean}); err != nil {
+		t.Fatalf("rescore: %v", err)
+	}
+	s := f.scores("Dirty Blend Co")["env.pollution"]
+	if s.Basis != db.BasisBlend {
+		t.Errorf("basis = %q, want blend", s.Basis)
+	}
+	if s.IncidentComponent == nil || *s.IncidentComponent != 0 {
+		t.Errorf("incident_component = %v, want 0", s.IncidentComponent)
+	}
+	if s.RatingComponent == nil || *s.RatingComponent != 80 {
+		t.Errorf("rating_component = %v, want 80", s.RatingComponent)
+	}
+	if s.DisplayScore == nil || *s.DisplayScore != 32 {
+		t.Errorf("display_score = %v, want 32 (0.6*0 + 0.4*80)", s.DisplayScore)
+	}
+}
+
+func TestCertificationNeverOffsetsHarms(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	bad := f.entity("BCorp Violator", db.KindCompany, "US", usd(1e9))
+	peer := f.entity("Clean Peer", db.KindCompany, "US", usd(1e9))
+	f.build()
+
+	f.incident("BCorp Violator", "labor.worker_safety", db.StatusAdjudicated, 5, asOf, db.RoleRespondent)
+
+	bcorpID, err := f.d.SourceIDByName(ctx, "bcorp")
+	if err != nil {
+		t.Fatalf("bcorp source: %v", err)
+	}
+	if err := f.d.UpsertRating(ctx, db.Rating{
+		EntityID:       bad,
+		Metric:         "b_corp_certified",
+		Value:          f64(1),
+		ScaleMin:       f64(0),
+		ScaleMax:       f64(1),
+		HigherIsBetter: true,
+		Year:           iptr(2026),
+		Basis:          db.RatingBasisCertification,
+		IssueCode:      strptr("labor.worker_safety"),
+	}, bcorpID, "bcorp:1"); err != nil {
+		t.Fatalf("upsert certification: %v", err)
+	}
+
+	if _, err := f.runner.Rescore(ctx, []uuid.UUID{bad, peer}); err != nil {
+		t.Fatalf("rescore: %v", err)
+	}
+	s := f.scores("BCorp Violator")["labor.worker_safety"]
+	if s.Basis != db.BasisIncidents {
+		t.Errorf("basis = %q, want incidents (certifications never blend)", s.Basis)
+	}
+	if s.RatingComponent != nil {
+		t.Errorf("rating_component = %v, want nil for certification", s.RatingComponent)
+	}
+	if s.DisplayScore == nil || *s.DisplayScore != 0 {
+		t.Errorf("display_score = %v, want 0 (certification must never offset harms)", s.DisplayScore)
+	}
+}

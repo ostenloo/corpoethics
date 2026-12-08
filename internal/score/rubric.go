@@ -18,6 +18,7 @@ type Facts struct {
 	ForcedOrChildLabor  bool
 	OSHAWillfulOrRepeat bool
 	OSHASerious         bool
+	SanctionsListing    bool
 }
 
 // Severity returns the severity level and the rubric rule that set it. Severity is
@@ -47,6 +48,8 @@ func (c *Config) Severity(f Facts) (level int, basis string) {
 
 	case r.Level4.OSHAWillfulOrRepeat && f.OSHAWillfulOrRepeat:
 		return 4, "4:osha_willful_or_repeat"
+	case f.SanctionsListing:
+		return 4, "4:sanctions_listing"
 	case r.Level4.SeriousInjuries && f.SeriousInjuries > 0:
 		return 4, fmt.Sprintf("4:serious_injuries=%d", f.SeriousInjuries)
 	case penalty >= r.Level4.PenaltyUSDMin && penalty < r.Level4.PenaltyUSDMax:

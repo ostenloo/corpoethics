@@ -103,6 +103,7 @@ export function humanizeIssue(code: string): string {
 export function humanizeSource(name: string): string {
 	const map: Record<string, string> = {
 		echo: 'EPA ECHO',
+		ghgrp: 'EPA GHGRP',
 		osha: 'OSHA',
 		whd: 'DOL Wage and Hour',
 		openfda: 'openFDA',
@@ -129,6 +130,7 @@ export function humanizeSource(name: string): string {
 export function sourceCoverageText(name: string): string {
 	const map: Record<string, string> = {
 		echo: 'Environmental enforcement cases',
+		ghgrp: 'Facility greenhouse gas emissions by parent company',
 		osha: 'Workplace safety inspections and violations',
 		whd: 'Wage theft and child labor cases',
 		openfda: 'Food, drug and device recalls',

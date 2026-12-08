@@ -20,11 +20,15 @@ a live request yet, because it needs a credential we do not hold.
 | openfda | confirmed | none (key raises limits) | `skip` ceiling at 25,000 |
 | cpr | confirmed | none | One CSV, 5,312 rows |
 | fec | confirmed, **loaded** | none (bulk) | key metered at 60/hour, so bulk files are used instead |
-| gleif | confirmed reachable | none | Adapter not built in v1 |
-| cpsc | confirmed reachable | none | Adapter not built in v1 |
+| gleif | confirmed reachable | none | Adapter not built yet |
+| cpsc | confirmed | none | SaferProducts JSON REST API, 200 OK keyless (M2) |
+| ghgrp | confirmed | none | EPA Envirofacts JSON tables; 2023 latest year (M2) |
+| opensanctions | confirmed | none | `sanctions/targets.simple.csv`, CC BY-NC 4.0 (M2) |
+| nlrb | portal-only | none | No static bulk URL; export CSV via Advanced Data Search |
+| wikirate | blocked (403) | API key | Unauthenticated `.json` hits Cloudflare; use `data.wikirate.org/api` |
 | nhtsa | partly broken | none | Flat file is gone; API works |
-| lda | **unreachable** | unknown | Returns 503 |
-| bcorp | not probed | data.world account | Adapter not built in v1 |
+| lda | **unreachable** | unknown | Re-probed 2026-12-08: still returns 503 |
+| bcorp | not probed | data.world account | Use Wikirate B Lab metric once key is configured |
 
 ---
 
@@ -344,18 +348,101 @@ that number falls as the SEC walk and a clean Wikidata harvest land.
 
 ---
 
-## Probed but not built in v1
+## Phase 2 structured sources (M2)
 
-These were reachable but their adapters are the ones spec 8.4 says to cut first.
+Probed on **2026-12-08**.
+
+### ghgrp (EPA Greenhouse Gas Reporting Program) — public domain, monthly
+
+Confirmed keyless via EPA Envirofacts JSON REST endpoints:
+
+- `https://data.epa.gov/efservice/pub_dim_facility/year/{year}/rows/{start}:{end}/JSON`
+  — facility metadata including `facility_id`, `facility_name`, `parent_company` (e.g.
+  `"PUGET HOLDINGS LLC (100%)"`), `state`, `city`, and `naics_code`.
+- `https://data.epa.gov/efservice/pub_facts_sector_ghg_emission/year/{year}/rows/{start}:{end}/JSON`
+  — annual CO2e emissions (`co2e_emission`, metric tonnes) per `facility_id` and sector.
+
+Probing on 2026-12-08 showed years `2024` and `2025` returning 0 rows; **`2023` is the
+latest populated reporting year** (overridable via `GHGRP_YEAR`).
+
+- `parent_company` strings can list multiple co-owners separated by `;` with ownership
+  percentages in parentheses (`"ALPHA CORP (60%); BETA LLC (40%)"`). The adapter parses
+  each owner share, multiplies facility emissions by that share, and aggregates total
+  CO2e tonnes per `(parent_company, year)`.
+- Stored in `ratings` with `basis = 'metric'`, `issue_code = 'env.climate'`,
+  `metric = 'ghgrp_co2e_tonnes'`, `unit = 'tCO2e'`, `higher_is_better = false`.
+- During scoring (spec v2 §B.2), raw tonnes are normalized per $B revenue (or
+  employees/10,000 fallback) and ranked by industry percentile. Companies without GHGRP
+  facilities remain `coverage = 'none'` for `env.climate` rather than receiving a clean
+  score.
+- **First real run (2026-12-08):** 6 JSON pages fetched in 11.7s, **440 parent-year
+  records loaded across 428 matched entities** (2,515 unmatched municipal/university/LLC
+  parent strings rejected cleanly).
+
+### cpsc (Consumer Product Safety Commission) — public domain, weekly
+
+Confirmed keyless via the SaferProducts REST API:
+
+- `https://www.saferproducts.gov/RestWebServices/Recall?format=json&RecallDateStart=YYYY-MM-DD`
+  (returns JSON array of recalls with `RecallID`, `RecallNumber`, `RecallDate`, `Title`,
+  `Description`, `URL`, `Manufacturers`, `Importers`, `Retailers`, `Injuries`, `Hazards`).
+- Windowed by `RecallDateStart` (defaulting to a 5-year backfill on first run and
+  incremental from `last_success_at` thereafter).
+- Maps to `consumer.product_safety`. Status is `settled` (voluntary corrective action,
+  consistent with `openfda`); injury/death counts parsed from `Injuries[].Name` feed the
+  severity rubric honestly without fabricating harm from hazard descriptions alone.
+- **Live quirk (2026-12-08):** SaferProducts intermittently answers a single year window
+  with a 442-byte JSON stub (`"RecallID": 0`, `"Title": "Error retrieving Recalls: The
+  underlying provider failed on Open."`). The adapter skips `RecallID == 0` rows without
+  failing the run; **first real run loaded 2,090 recalls**.
+
+### opensanctions — CC-BY-NC-4.0, weekly
+
+Confirmed keyless bulk download:
+
+- `https://data.opensanctions.org/datasets/latest/sanctions/targets.simple.csv` (updated
+  daily; CC BY-NC 4.0 non-commercial license).
+- The adapter filters to corporate schemas (`Company`, `Organization`, `LegalEntity`,
+  `PublicBody`) and drops individuals, vessels, and aircraft.
+- Matches entities by LEI / registration identifiers when present, falling back to name
+  + country.
+- Maps to `hr.conflict_sanctions` with `status = 'adjudicated'` and rubric fact
+  `SanctionsListing = true` (severity 4, `4:sanctions_listing`).
+- **First real run (2026-12-08):** 83.6 MB CSV downloaded and **25,478 corporate
+  sanctions listings loaded in 8.3s** (0 rejected).
+
+### nlrb (National Labor Relations Board) — public domain, manual/configured CSV
+
+Probed on 2026-12-08: NLRB does not publish a static unauthenticated bulk CSV URL.
+Bulk C-Case (unfair labor practice) exports are generated from the NLRB Advanced Data
+Search portal (`https://www.nlrb.gov/reports/nlrb-case-activity-reports/advanced-data-search`)
+or community mirrors.
+
+- The adapter (`internal/sources/nlrb`) reads `NLRB_CSV_PATH` (local file) or
+  `NLRB_CSV_URL` (HTTP download), filters to `C` (unfair labor practice) cases, maps
+  dispositions to `adjudicated` / `settled` / `charged` / `dismissed`, and attaches to
+  `labor.union_busting`.
+- Kept `enabled: false` in `seed/sources.yaml` until `NLRB_CSV_URL` or `NLRB_CSV_PATH`
+  is configured on `fedora`. Because `nlrb` has `last_success_at = NULL`,
+  `labor.union_busting` remains `coverage = 'none'` until a real run succeeds.
+
+### wikirate — CC-BY-4.0, requires API key
+
+Probed on 2026-12-08: unauthenticated requests to `https://wikirate.org/*.json` return
+HTTP `403` behind a Cloudflare anti-bot challenge. Programmatic access requires a free
+API key against `https://data.wikirate.org/api`. Kept `enabled: false` until an API key
+is provisioned; do not attempt to bypass Cloudflare.
+
+## Probed but not built yet
+
+These were reachable but deferred:
 
 - **gleif** — `https://goldencopy.gleif.org/api/v2/golden-copies/publishes` answers
   `200`. CC0. The Level 2 "direct parent" and "ultimate parent" relationship files
   are the authority ranked second, below SEC EX-21.
-- **cpsc** — `https://www.saferproducts.gov/RestWebServices/Recall?format=json`
-  answers `200`. Product safety; openFDA already covers the issue.
-- **bcorp** — the data.world export needs an account, so it was not probed. Positive
-  signals and the alternatives tie-break work without it; only the B Corp rating is
-  missing.
+- **bcorp** — the data.world export needs an account (and ServiceNow acquired data.world
+  in 2025). Plan per spec v2 §B.1 is to pull B Corp certification status (yes/no + date)
+  from Wikirate once its API key is configured.
 
 ## Broken or unreachable
 
@@ -366,17 +453,17 @@ These were reachable but their adapters are the ones spec 8.4 says to cut first.
   answers `200` — but it is per-vehicle, so a bulk harvest needs a make/model/year
   walk. Worth it only after the sources above are in.
 - **lda (Senate lobbying)** — `https://lda.senate.gov/api/v1/filings/` answers **503**
-  with and without an `Accept: application/json` header. Either the service is down or
-  it now blocks unregistered clients. Spec 8.4 lists LDA as the first thing to cut, so
-  it was. The consequence: `politics.lobbying` has no v1 source in practice and
-  returns `coverage: "none"`, even though `seed/issues.yaml` lists `lda` against it.
-  **Re-probe before trusting the lobbying numbers.**
+  with and without an `Accept: application/json` header (re-probed 2026-12-08: still
+  `503`; `lda.clerk.house.gov` did not resolve DNS). Spec 8.4 lists LDA as the first
+  thing to cut, so it stays disabled. The consequence: `politics.lobbying` has no active
+  source in practice and returns `coverage: "none"`, even though `seed/issues.yaml` lists
+  `lda` against it. **Re-probe before trusting the lobbying numbers.**
 
-## Phase 2
+## Phase 2 deferred / licensed
 
 Registered in `seed/sources.yaml` with `enabled: false`, so they appear on
-`/v1/meta/sources` without being scheduled: `nlrb`, `opensanctions`, `wikirate`,
-`wikipedia`, `agency_pr`, `violation_tracker`.
+`/v1/meta/sources` without being scheduled: `nlrb`, `wikirate`, `wikipedia`,
+`agency_pr`, `violation_tracker`.
 
 **Violation Tracker (Good Jobs First) is licensed only. Do not scrape it.** A licence
 request went to Philip Mattera on 2026-12-07. If it is granted, its parent matches

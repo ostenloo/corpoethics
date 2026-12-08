@@ -1178,6 +1178,16 @@ components:
         size_unknown:
           type: boolean
           description: Neither revenue nor employees were known, so no size normalisation was applied.
+        basis:
+          type: string
+          enum: [incidents, metric, rating, blend]
+          description: What inputs produced this score (spec v2 B.2).
+        incident_component:
+          type: [number, "null"]
+          description: 0-100 industry percentile from enforcement incidents alone.
+        rating_component:
+          type: [number, "null"]
+          description: 0-100 score from metrics or external ratings alone.
 
     Personal:
       type: object
@@ -1209,6 +1219,12 @@ components:
         higher_is_better: { type: boolean }
         year: { type: [integer, "null"] }
         url: { type: [string, "null"] }
+        basis:
+          type: string
+          enum: [metric, rating, certification]
+        issue_code: { type: [string, "null"] }
+        normalized_value: { type: [number, "null"] }
+        unit: { type: [string, "null"] }
 
     PoliticalFlow:
       type: object

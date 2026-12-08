@@ -26,7 +26,7 @@ groups:
       - code: labor.union_busting
         name: Union busting
         description: Retaliation against organizing, and unfair labor practices.
-        v1_sources: []
+        v1_sources: [nlrb]
   - code: env
     name: Environment
     description: A company's effect on air, water, climate and ecosystems.
@@ -98,7 +98,7 @@ groups:
       - code: hr.conflict_sanctions
         name: Conflict and sanctions
         description: Sanctions violations, trade with sanctioned regimes, conflict minerals.
-        v1_sources: [cpr]
+        v1_sources: [cpr, opensanctions]
   - code: animals
     name: Animals
     description: Treatment of animals in operations and supply chains.
