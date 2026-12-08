@@ -207,7 +207,7 @@ func (r *Runner) scoreEntity(
 		if w == 0 {
 			continue
 		}
-		p := w * r.Cfg.Points(in.Severity, in.Status, in.AnnouncedOn, asOf)
+		p := w * r.Cfg.Points(in.Severity, in.Status, in.AnnouncedOn, asOf) * sourceVerificationFactor(in.Via, in.SourceVerified)
 		t := tally(in.IssueCode)
 		t.own += p
 		t.rolled += p
@@ -229,7 +229,7 @@ func (r *Runner) scoreEntity(
 			if w == 0 {
 				continue
 			}
-			p := r.Cfg.Points(in.Severity, in.Status, in.AnnouncedOn, asOf)
+			p := r.Cfg.Points(in.Severity, in.Status, in.AnnouncedOn, asOf) * sourceVerificationFactor(in.Via, in.SourceVerified)
 			t := tally(in.IssueCode)
 			t.rolled += w * p
 			t.incidents[in.IncidentID] = true
@@ -436,6 +436,15 @@ func (r *Runner) coverage(issue string, u db.Universe, active map[string]bool, i
 		return db.CoverageGood
 	}
 	return db.CoverageThin
+}
+
+// sourceVerificationFactor applies spec v2 §A.4: Wikipedia-extracted incidents whose
+// cited primary source could not be verified score at 0.5x.
+func sourceVerificationFactor(via *string, verified bool) float64 {
+	if via != nil && *via == "wikipedia" && !verified {
+		return 0.5
+	}
+	return 1.0
 }
 
 // DisplayFromNormalized is the display formula applied in SQL, repeated here so unit

@@ -3,9 +3,11 @@ package main
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/ostenloo/corpoethics/internal/config"
+	"github.com/ostenloo/corpoethics/internal/llm"
 )
 
 // llmPausedKey is the flag `ce llm pause` and `ce llm resume` set. The worker reads
@@ -13,15 +15,12 @@ import (
 // stops (spec 5.8).
 const llmPausedKey = "llm_paused"
 
-// cmdLLM controls the phase-2 batch LLM queue.
-//
-// In v1 there is no LLM client to drive, so these subcommands manage the switch and
-// report the window and budget the worker will honour once phase 2 lands. Nothing
-// here links internal/llm.
+// cmdLLM controls the hybrid batch LLM pipeline (spec v2 §A.1, §A.2).
+// Note: cmd/ce may link internal/llm; cmd/api NEVER does (cmd/api/no_llm_test.go).
 func cmdLLM(ctx context.Context, a *app, args []string) error {
 	sub := positional(args)
 	if len(sub) == 0 {
-		return fmt.Errorf("usage: ce llm pause|resume|status|estimate")
+		return fmt.Errorf("usage: ce llm pause|resume|status|estimate <task> [--limit N]")
 	}
 
 	switch sub[0] {
@@ -52,39 +51,79 @@ func cmdLLM(ctx context.Context, a *app, args []string) error {
 		if !found {
 			state = "running (no flag set)"
 		}
-		fmt.Printf("queue:        %s\n", state)
-		fmt.Printf("enabled:      %t\n", a.cfg.LLM.Enabled)
-		fmt.Printf("model:        %s\n", orDash(a.cfg.LLM.Model))
-		fmt.Printf("endpoint:     %s\n", orDash(a.cfg.LLM.BaseURL))
-		fmt.Printf("concurrency:  %d\n", a.cfg.LLM.MaxConcurrency)
-		fmt.Printf("window:       %s %s\n", a.cfg.LLM.Window, a.cfg.LLM.WindowTZ)
+		hostedSpend, _ := a.db.HostedSpendMonth(ctx)
+		localTokens, _ := a.db.LocalTokensToday(ctx)
+		pendingDocs, _ := a.db.PendingTextDocumentCount(ctx)
+
+		fmt.Printf("queue:          %s\n", state)
+		fmt.Printf("enabled:        %t\n", a.cfg.LLM.Enabled)
+		fmt.Printf("pending docs:   %d\n", pendingDocs)
+		fmt.Printf("hosted model:   %s (endpoint: %s)\n", orDash(a.cfg.LLM.HostedModel), orDash(a.cfg.LLM.HostedBaseURL))
+		fmt.Printf("hosted spend:   $%.4f / $%.2f this month (batch-only)\n", hostedSpend, a.cfg.LLM.HostedMaxUSDPerMonth)
+		fmt.Printf("local model:    %s (endpoint: %s)\n", orDash(a.cfg.LLM.LocalModel), orDash(a.cfg.LLM.LocalBaseURL))
+		fmt.Printf("local window:   %s %s (concurrency %d)\n", a.cfg.LLM.Window, a.cfg.LLM.WindowTZ, a.cfg.LLM.MaxConcurrency)
 		if a.cfg.LLM.MaxTokensPerDay > 0 {
-			fmt.Printf("daily budget: %d tokens\n", a.cfg.LLM.MaxTokensPerDay)
+			fmt.Printf("local today:    %d / %d tokens\n", localTokens, a.cfg.LLM.MaxTokensPerDay)
 		} else {
-			fmt.Println("daily budget: unlimited")
-		}
-		if !a.cfg.LLM.Enabled {
-			fmt.Println("\nLLM extraction is phase 2 (spec 5.4, 5.8). v1 takes every incident " +
-				"from a structured dataset, and the API never calls an LLM in any phase.")
+			fmt.Printf("local today:    %d tokens (daily budget: unlimited)\n", localTokens)
 		}
 		if open, err := a.nextWindow(); err == nil {
-			fmt.Printf("next window:  %s\n", open.Format(time.RFC1123))
+			fmt.Printf("next window:    %s\n", open.Format(time.RFC1123))
 		}
 		return nil
 
 	case "estimate":
-		// `ce llm estimate <job>` prints expected tokens and hours before a large
-		// run (5.8). Without a measured tokens-per-second there is nothing honest to
-		// report, so it says so rather than inventing a number.
-		job := "all"
+		task := "incident_extract"
 		if len(sub) > 1 {
-			job = sub[1]
+			task = sub[1]
 		}
-		fmt.Printf("job:          %s\n", job)
-		fmt.Println("estimate:     unavailable in v1")
-		fmt.Println("              No extraction has run, so there is no measured " +
-			"tokens-per-second to extrapolate from. Phase 2 records throughput on " +
-			"every llm_calls row and this command reads it back.")
+		limit := 500
+		if raw, ok := flagValue(args, "limit"); ok {
+			if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+				limit = n
+			}
+		}
+		tasks, err := llm.LoadTasks(a.cfg.LLM.TasksPath)
+		if err != nil {
+			return err
+		}
+		prices, err := llm.LoadPrices(a.cfg.LLM.PricesPath)
+		if err != nil {
+			return err
+		}
+		router := llm.NewRouter(a.cfg.LLM, tasks, prices, a.db)
+
+		docs, err := a.db.ListPendingTextDocuments(ctx, "", limit)
+		if err != nil {
+			return err
+		}
+		inputs := make([]string, 0, len(docs))
+		for _, d := range docs {
+			inputs = append(inputs, d.Title+"\n"+d.Body)
+		}
+		est, err := router.Estimate(ctx, task, inputs, 0)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("task:            %s (%s)\n", est.Task, est.Profile)
+		fmt.Printf("model:           %s (prompt %s)\n", orDash(est.Model), est.PromptVersion)
+		fmt.Printf("pending items:   %d (limit %d)\n", est.ItemCount, limit)
+		fmt.Printf("input tokens:    %d\n", est.InputTokens)
+		fmt.Printf("expected output: %d\n", est.ExpectedOutputTokens)
+		if est.Profile == "hosted" {
+			fmt.Printf("estimated cost:  $%.4f (batch API)\n", est.EstimatedUSD)
+			fmt.Printf("month spend/cap: $%.4f / $%.2f (within cap: %t)\n",
+				est.CurrentMonthSpendUSD, est.MonthlyCapUSD, est.WithinCap)
+			if !est.WithinCap {
+				fmt.Println("note:            blocked by LLM_HOSTED_MAX_USD_PER_MONTH; raise the cap before running with --yes")
+			}
+		} else {
+			if est.EstimatedHours != nil {
+				fmt.Printf("estimated time:  %.2f hours\n", *est.EstimatedHours)
+			} else {
+				fmt.Println("estimated time:  unknown (no local tokens/sec benchmark recorded yet)")
+			}
+		}
 		return nil
 
 	default:

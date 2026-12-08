@@ -315,15 +315,23 @@ func (s *Server) applyIncidentCorrections(dto map[string]any, in db.Incident, we
 // handleAdminLLM reports LLM budget, token usage, and pause state (GET /v1/admin/llm).
 func (s *Server) handleAdminLLM(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	tokensToday, err := s.db.LLMTokensToday(ctx)
+	tokensToday, err := s.db.LocalTokensToday(ctx)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	hostedSpend, err := s.db.HostedSpendMonth(ctx)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	queueDepth, err := s.db.PendingTextDocumentCount(ctx)
 	if err != nil {
 		s.serverError(w, r, err)
 		return
 	}
 	var paused bool
 	_, _ = s.db.GetSetting(ctx, "llm_paused", &paused)
-	var hostedSpend float64
-	_, _ = s.db.GetSetting(ctx, "llm_hosted_spend_usd_month", &hostedSpend)
 
 	s.respond(w, r, http.StatusOK, nil, nil, map[string]any{
 		"enabled":                  s.cfg.LLM.Enabled,
@@ -332,7 +340,7 @@ func (s *Server) handleAdminLLM(w http.ResponseWriter, r *http.Request) {
 		"hosted_max_usd_per_month": s.cfg.LLM.HostedMaxUSDPerMonth,
 		"local_tokens_today":       tokensToday,
 		"local_max_tokens_per_day": s.cfg.LLM.MaxTokensPerDay,
-		"queue_depth":              0,
+		"queue_depth":              queueDepth,
 	})
 }
 

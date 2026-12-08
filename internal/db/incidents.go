@@ -102,6 +102,8 @@ type Incident struct {
 	Extraction     string
 	LLMCallID      *int64
 	Confidence     float64
+	SourceVerified *bool
+	Via            *string
 	DedupeKey      string
 	SourceID       int16
 	SourceRecordID string
@@ -138,12 +140,16 @@ type Party struct {
 
 // UpsertIncident stores an incident idempotently on (source, source_record_id).
 func (d *DB) UpsertIncident(ctx context.Context, in Incident) (uuid.UUID, error) {
+	sourceVerified := true
+	if in.SourceVerified != nil {
+		sourceVerified = *in.SourceVerified
+	}
 	var id uuid.UUID
 	err := d.Pool.QueryRow(ctx, d.q.get("UpsertIncident"),
 		in.Title, in.Summary, in.Status, in.Severity, in.SeverityBasis, in.OccurredFrom,
 		in.OccurredTo, in.AnnouncedOn, in.PenaltyUSD, in.AffectedCount, in.Agency,
 		in.Jurisdiction, in.Country, in.Extraction, in.LLMCallID, in.Confidence,
-		in.DedupeKey, in.SourceID, in.SourceRecordID).Scan(&id)
+		in.DedupeKey, in.SourceID, in.SourceRecordID, sourceVerified, in.Via).Scan(&id)
 	return id, err
 }
 
@@ -321,12 +327,14 @@ func (d *DB) IncidentsForEntities(ctx context.Context, entityIDs []uuid.UUID, f 
 		var in Incident
 		var entityID *uuid.UUID
 		var role string
+		var sv bool
 		if err := rows.Scan(&in.ID, &in.Title, &in.Summary, &in.Status, &in.Severity,
 			&in.SeverityBasis, &in.OccurredFrom, &in.OccurredTo, &in.AnnouncedOn,
 			&in.PenaltyUSD, &in.AffectedCount, &in.Agency, &in.Jurisdiction, &in.Country,
-			&in.Extraction, &in.Confidence, &in.SourceName, &entityID, &role); err != nil {
+			&in.Extraction, &in.Confidence, &sv, &in.Via, &in.SourceName, &entityID, &role); err != nil {
 			return nil, err
 		}
+		in.SourceVerified = &sv
 		if seen[in.ID] {
 			continue // the same incident can name several of the entities asked about
 		}
@@ -409,14 +417,16 @@ func (d *DB) hydrateIncidents(ctx context.Context, list []Incident, ids []uuid.U
 
 // ScoringInput is one (entity, incident, issue) row feeding the scoring engine.
 type ScoringInput struct {
-	EntityID    uuid.UUID
-	IncidentID  uuid.UUID
-	IssueCode   string
-	Severity    int
-	Status      string
-	AnnouncedOn time.Time
-	Role        string
-	PenaltyUSD  *float64
+	EntityID       uuid.UUID
+	IncidentID     uuid.UUID
+	IssueCode      string
+	Severity       int
+	Status         string
+	AnnouncedOn    time.Time
+	Role           string
+	PenaltyUSD     *float64
+	SourceVerified bool
+	Via            *string
 }
 
 // ScoringInputs loads every scored incident for the given entities (6.3).
@@ -433,7 +443,7 @@ func (d *DB) ScoringInputs(ctx context.Context, entityIDs []uuid.UUID) ([]Scorin
 	for rows.Next() {
 		var s ScoringInput
 		if err := rows.Scan(&s.EntityID, &s.IncidentID, &s.IssueCode, &s.Severity,
-			&s.Status, &s.AnnouncedOn, &s.Role, &s.PenaltyUSD); err != nil {
+			&s.Status, &s.AnnouncedOn, &s.Role, &s.PenaltyUSD, &s.SourceVerified, &s.Via); err != nil {
 			return nil, err
 		}
 		out = append(out, s)

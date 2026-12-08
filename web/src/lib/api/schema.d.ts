@@ -701,6 +701,8 @@ export interface components {
             /** @enum {string} */
             extraction?: "structured" | "llm";
             confidence?: number;
+            source_verified?: boolean;
+            via?: string | null;
             source?: string;
             /** Format: date */
             corrected_on?: string | null;

@@ -56,49 +56,123 @@ func (s *Source) License() sources.License {
 // Schedule implements sources.Source: weekly.
 func (s *Source) Schedule() string { return "0 7 * * 2" }
 
-// Fetch pages each enforcement endpoint, restricted to reports since the last
-// successful run so a weekly refresh is small.
+// dateWindow is an inclusive YYYYMMDD range queried against openFDA's report_date.
+type dateWindow struct {
+	From time.Time
+	To   time.Time
+}
+
+// buildWindows partitions [start, end] into <= 1-year windows so historical backfills
+// for food, drug, and device stay well under openFDA's 25,000 skip ceiling (spec v2 §B.1).
+func buildWindows(start, end time.Time) []dateWindow {
+	if end.Before(start) {
+		return nil
+	}
+	// openFDA enforcement reports start in 2012; group anything earlier into one bucket.
+	var out []dateWindow
+	cur := start
+	cutoff := time.Date(2012, 1, 1, 0, 0, 0, 0, time.UTC)
+	if cur.Before(cutoff) {
+		preEnd := cutoff.AddDate(0, 0, -1)
+		if preEnd.After(end) {
+			preEnd = end
+		}
+		out = append(out, dateWindow{From: cur, To: preEnd})
+		cur = cutoff
+	}
+	for !cur.After(end) {
+		winEnd := time.Date(cur.Year(), 12, 31, 0, 0, 0, 0, time.UTC)
+		if winEnd.After(end) {
+			winEnd = end
+		}
+		out = append(out, dateWindow{From: cur, To: winEnd})
+		cur = winEnd.AddDate(0, 0, 1)
+	}
+	return out
+}
+
+// splitWindow bisects a window when a single slice still exceeds maxSkip.
+func splitWindow(w dateWindow) (dateWindow, dateWindow, bool) {
+	days := int(w.To.Sub(w.From).Hours() / 24)
+	if days < 1 {
+		return w, w, false
+	}
+	mid := w.From.AddDate(0, 0, days/2)
+	return dateWindow{From: w.From, To: mid}, dateWindow{From: mid.AddDate(0, 0, 1), To: w.To}, true
+}
+
+// Fetch pages each enforcement endpoint using date windows small enough to stay under
+// the 25,000 skip ceiling (spec v2 §B.1). Incremental runs overlap by 7 days.
 func (s *Source) Fetch(ctx context.Context, since time.Time) (sources.RawBatch, error) {
 	batch := sources.RawBatch{RunID: s.RunID}
 
-	from := "19600101"
+	start := time.Date(1960, 1, 1, 0, 0, 0, 0, time.UTC)
 	if !since.IsZero() && since.Year() > 1960 {
 		// Overlap by a week: reports are revised after publication.
-		from = since.AddDate(0, 0, -7).Format("20060102")
+		start = since.UTC().AddDate(0, 0, -7)
 	}
-	to := time.Now().AddDate(0, 0, 1).Format("20060102")
+	end := time.Now().UTC().AddDate(0, 0, 1)
+	apiKey := strings.TrimSpace(os.Getenv("OPENFDA_API_KEY"))
 
 	for kind, base := range endpoints {
-		for skip := 0; skip < maxSkip; skip += pageSize {
-			url := fmt.Sprintf("%s?search=report_date:[%s+TO+%s]&limit=%d&skip=%d",
-				base, from, to, pageSize, skip)
-			body, err := s.Store.GetJSON(ctx, url)
-			if err != nil {
-				// openFDA answers 404 for a search with no results, which is the
-				// normal end of a page walk rather than a failure.
-				if strings.Contains(err.Error(), "404") {
+		queue := buildWindows(start, end)
+		for len(queue) > 0 {
+			w := queue[0]
+			queue = queue[1:]
+			fromStr := w.From.Format("20060102")
+			toStr := w.To.Format("20060102")
+
+			var winFiles []sources.RawFile
+			hitCap := false
+			for skip := 0; skip < maxSkip; skip += pageSize {
+				url := fmt.Sprintf("%s?search=report_date:[%s+TO+%s]&limit=%d&skip=%d",
+					base, fromStr, toStr, pageSize, skip)
+				if apiKey != "" {
+					url += "&api_key=" + apiKey
+				}
+				body, err := s.Store.GetJSON(ctx, url)
+				if err != nil {
+					// openFDA answers 404 for a search with no results, which is the
+					// normal end of a page walk rather than a failure.
+					if strings.Contains(err.Error(), "404") {
+						break
+					}
+					return batch, fmt.Errorf("%s recalls [%s..%s]: %w", kind, fromStr, toStr, err)
+				}
+				var page response
+				if err := json.Unmarshal(body, &page); err != nil {
+					return batch, fmt.Errorf("decode %s page: %w", kind, err)
+				}
+				// If the window's total exceeds maxSkip and can be split, bisect it
+				// before storing partial pages so nothing past skip=25,000 is lost.
+				if skip == 0 && page.Meta.Results.Total > maxSkip {
+					if left, right, ok := splitWindow(w); ok {
+						s.Log.Info("splitting dense openFDA window",
+							"source", s.Name(), "kind", kind,
+							"from", fromStr, "to", toStr, "total", page.Meta.Results.Total)
+						queue = append([]dateWindow{left, right}, queue...)
+						hitCap = true
+						break
+					}
+				}
+				if len(page.Results) == 0 {
 					break
 				}
-				return batch, fmt.Errorf("%s recalls: %w", kind, err)
+				f, err := s.Store.Save(ctx, s.Name(), s.RunID,
+					fmt.Sprintf("%s?from=%s&to=%s&skip=%d", base, fromStr, toStr, skip), body,
+					sources.FetchOptions{Tag: "recalls:" + kind, Ext: ".json"})
+				if err != nil {
+					return batch, err
+				}
+				winFiles = append(winFiles, f)
+				s.Log.Info("fetched recalls", "source", s.Name(), "kind", kind,
+					"from", fromStr, "to", toStr, "skip", skip, "rows", len(page.Results))
+				if len(page.Results) < pageSize {
+					break
+				}
 			}
-			var page response
-			if err := json.Unmarshal(body, &page); err != nil {
-				return batch, fmt.Errorf("decode %s page: %w", kind, err)
-			}
-			if len(page.Results) == 0 {
-				break
-			}
-			f, err := s.Store.Save(ctx, s.Name(), s.RunID,
-				fmt.Sprintf("%s?skip=%d", base, skip), body,
-				sources.FetchOptions{Tag: "recalls:" + kind, Ext: ".json"})
-			if err != nil {
-				return batch, err
-			}
-			batch.Files = append(batch.Files, f)
-			s.Log.Info("fetched recalls", "source", s.Name(), "kind", kind,
-				"skip", skip, "rows", len(page.Results))
-			if len(page.Results) < pageSize {
-				break
+			if !hitCap {
+				batch.Files = append(batch.Files, winFiles...)
 			}
 		}
 	}
@@ -106,6 +180,11 @@ func (s *Source) Fetch(ctx context.Context, since time.Time) (sources.RawBatch, 
 }
 
 type response struct {
+	Meta struct {
+		Results struct {
+			Total int `json:"total"`
+		} `json:"results"`
+	} `json:"meta"`
 	Results []recall `json:"results"`
 }
 

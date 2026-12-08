@@ -82,23 +82,27 @@ func (r EdgeRecord) RecordID() string { return r.ID }
 // IncidentRecord is one sourced thing a company did, with the facts the severity
 // rubric reads and at least one piece of evidence.
 type IncidentRecord struct {
-	ID           string
-	Title        string
-	Summary      string
-	Status       string
-	Facts        score.Facts
-	Issues       []string
-	OccurredFrom *time.Time
-	OccurredTo   *time.Time
-	AnnouncedOn  time.Time
-	Agency       string
-	Jurisdiction string
-	Country      string
-	Confidence   float64
-	DedupeKey    string
-	Parties      []PartyRecord
-	Evidence     []db.Evidence
-	RawFileID    *int64
+	ID             string
+	Title          string
+	Summary        string
+	Status         string
+	Facts          score.Facts
+	Issues         []string
+	OccurredFrom   *time.Time
+	OccurredTo     *time.Time
+	AnnouncedOn    time.Time
+	Agency         string
+	Jurisdiction   string
+	Country        string
+	Confidence     float64
+	Extraction     string // defaults to "structured"
+	LLMCallID      *int64
+	SourceVerified *bool // defaults to true
+	Via            string
+	DedupeKey      string
+	Parties        []PartyRecord
+	Evidence       []db.Evidence
+	RawFileID      *int64
 }
 
 // RecordID implements Record.

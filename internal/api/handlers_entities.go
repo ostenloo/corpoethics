@@ -331,7 +331,15 @@ func (s *Server) incidentDTO(in db.Incident, weights map[uuid.UUID]float64, asOf
 	statusMult := s.scoring.StatusMultiplier(in.Status)
 	recency := s.scoring.Recency(in.AnnouncedOn, asOf)
 	base := s.scoring.SeverityPoints[in.Severity]
-	points := base * statusMult * recency
+	sourceFactor := 1.0
+	sourceVerified := true
+	if in.SourceVerified != nil {
+		sourceVerified = *in.SourceVerified
+	}
+	if in.Via != nil && *in.Via == "wikipedia" && !sourceVerified {
+		sourceFactor = 0.5
+	}
+	points := base * statusMult * recency * sourceFactor
 
 	// The roll-up weight depends on which entity in the chain was named.
 	weight := 1.0
@@ -349,7 +357,7 @@ func (s *Server) incidentDTO(in db.Incident, weights map[uuid.UUID]float64, asOf
 		}
 	}
 
-	return map[string]any{
+	dto := map[string]any{
 		"id": in.ID, "title": in.Title, "summary": in.Summary,
 		"status": in.Status, "severity": in.Severity,
 		"severity_basis": in.SeverityBasis,
@@ -358,10 +366,11 @@ func (s *Server) incidentDTO(in db.Incident, weights map[uuid.UUID]float64, asOf
 		"penalty_usd":  in.PenaltyUSD, "affected_count": in.AffectedCount,
 		"agency": in.Agency, "jurisdiction": in.Jurisdiction, "country": in.Country,
 		"extraction": in.Extraction, "confidence": in.Confidence,
-		"source":   in.SourceName,
-		"issues":   orEmpty(in.Issues),
-		"parties":  in.Parties,
-		"evidence": in.Evidence,
+		"source_verified": sourceVerified,
+		"source":          in.SourceName,
+		"issues":          orEmpty(in.Issues),
+		"parties":         in.Parties,
+		"evidence":        in.Evidence,
 		"points": map[string]any{
 			"total":             round(points * weight),
 			"severity_points":   base,
@@ -370,6 +379,10 @@ func (s *Server) incidentDTO(in db.Incident, weights map[uuid.UUID]float64, asOf
 			"rollup_weight":     weight,
 		},
 	}
+	if in.Via != nil && *in.Via != "" {
+		dto["via"] = *in.Via
+	}
+	return dto
 }
 
 // scopeEntities turns a scope into the entity set to search, plus the roll-up weight

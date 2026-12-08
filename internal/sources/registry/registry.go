@@ -18,6 +18,7 @@ import (
 	"github.com/ostenloo/corpoethics/internal/sources/echo"
 	"github.com/ostenloo/corpoethics/internal/sources/fec"
 	"github.com/ostenloo/corpoethics/internal/sources/ghgrp"
+	"github.com/ostenloo/corpoethics/internal/sources/gleif"
 	"github.com/ostenloo/corpoethics/internal/sources/nlrb"
 	"github.com/ostenloo/corpoethics/internal/sources/off"
 	"github.com/ostenloo/corpoethics/internal/sources/openfda"
@@ -47,6 +48,7 @@ var builders = []struct {
 }{
 	{"wikidata", func(b *sources.Base, l *slog.Logger) sources.Source { return wikidata.New(b, l) }, true},
 	{"sec", func(b *sources.Base, l *slog.Logger) sources.Source { return sec.New(b, l) }, true},
+	{"gleif", func(b *sources.Base, l *slog.Logger) sources.Source { return gleif.New(b, l) }, true},
 	{"off", func(b *sources.Base, l *slog.Logger) sources.Source { return off.New(b, l) }, true},
 	{"osha", func(b *sources.Base, l *slog.Logger) sources.Source { return dol.NewOSHA(b, l) }, false},
 	{"whd", func(b *sources.Base, l *slog.Logger) sources.Source { return dol.NewWHD(b, l) }, false},

@@ -27,8 +27,8 @@ sources:
     schedule_cron: "0 3 * * 1"
     max_staleness: 10 days
     ownership_authority: 30
-    phase: 1
-    enabled: false # adapter cut in v1 (spec 8.4; see docs/source-notes.md)
+    phase: 2
+    enabled: true
   - name: off
     license_id: ODbL-1.0
     attribution: >-

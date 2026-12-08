@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ostenloo/corpoethics/internal/db"
 	"github.com/ostenloo/corpoethics/internal/score"
@@ -113,5 +114,34 @@ func TestCountryCodes(t *testing.T) {
 		if got := countryCode(in); got != want {
 			t.Errorf("countryCode(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestDateWindowsStayBounded(t *testing.T) {
+	full := buildWindows(
+		time.Date(1960, 1, 1, 0, 0, 0, 0, time.UTC),
+		time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC),
+	)
+	if len(full) != 16 {
+		t.Fatalf("got %d windows, want 16", len(full))
+	}
+	if full[0].From.Format("20060102") != "19600101" || full[0].To.Format("20060102") != "20111231" {
+		t.Errorf("first window = %v..%v", full[0].From, full[0].To)
+	}
+	if full[len(full)-1].From.Format("20060102") != "20260101" || full[len(full)-1].To.Format("20060102") != "20261208" {
+		t.Errorf("last window = %v..%v", full[len(full)-1].From, full[len(full)-1].To)
+	}
+
+	left, right, ok := splitWindow(full[1])
+	if !ok {
+		t.Fatal("expected 1-year window to be splittable")
+	}
+	if !right.From.Equal(left.To.AddDate(0, 0, 1)) {
+		t.Errorf("split gap/overlap: left.To=%v right.From=%v", left.To, right.From)
+	}
+
+	day := dateWindow{From: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), To: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
+	if _, _, ok := splitWindow(day); ok {
+		t.Error("single-day window should not split")
 	}
 }

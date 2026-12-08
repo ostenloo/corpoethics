@@ -1,0 +1,156 @@
+{
+  "version": "2026.12.draft",
+  "reviewed": false,
+  "cases": [
+    {
+      "id": "pr-eeoc-01",
+      "kind": "agency_pr",
+      "url": "https://www.eeoc.gov/newsroom/sample-discrimination-settlement",
+      "title": "EEOC v. Sample Logistics Inc. — Pregnancy Discrimination Settlement",
+      "text": "On May 14, 2024, Sample Logistics Inc. agreed to pay $1.8 million and furnish injunctive relief to settle a pregnancy discrimination lawsuit brought by the U.S. Equal Employment Opportunity Commission (EEOC) alleging the company denied reasonable accommodations to warehouse workers.",
+      "expected": [
+        {
+          "parties": ["Sample Logistics Inc."],
+          "issues": ["labor.discrimination"],
+          "status": "settled"
+        }
+      ]
+    },
+    {
+      "id": "pr-ftc-01",
+      "kind": "agency_pr",
+      "url": "https://www.ftc.gov/news-events/news/press-releases/sample-privacy-order",
+      "title": "FTC Finalizes Order Against DataBroker Corp Over Location Data Sales",
+      "text": "On January 9, 2025, the Federal Trade Commission finalized an administrative consent order prohibiting DataBroker Corp from selling sensitive consumer geolocation data without affirmative express consent and imposing a $16.5 million civil penalty.",
+      "expected": [
+        {
+          "parties": ["DataBroker Corp"],
+          "issues": ["consumer.privacy_data"],
+          "status": "settled"
+        }
+      ]
+    },
+    {
+      "id": "pr-cfpb-01",
+      "kind": "agency_pr",
+      "url": "https://www.consumerfinance.gov/about-us/newsroom/sample-junk-fees",
+      "title": "CFPB Orders Regional Bank NA to Refund $35 Million in Illegal Overdraft Fees",
+      "text": "On October 2, 2024, the Consumer Financial Protection Bureau ordered Regional Bank NA to pay $35 million in consumer redress and a $15 million penalty after finding the bank charged surprise overdraft fees on authorized-positive transactions.",
+      "expected": [
+        {
+          "parties": ["Regional Bank NA"],
+          "issues": ["consumer.predatory_finance"],
+          "status": "adjudicated"
+        }
+      ]
+    },
+    {
+      "id": "pr-sec-01",
+      "kind": "agency_pr",
+      "url": "https://www.sec.gov/newsroom/press-releases/sample-accounting-fraud",
+      "title": "SEC Charges CloudMetrics Inc. With Revenue Recognition Fraud",
+      "text": "On August 22, 2024, the Securities and Exchange Commission filed civil fraud charges in federal district court against CloudMetrics Inc. alleging the company prematurely recognized $42 million in software subscription revenue across six quarters.",
+      "expected": [
+        {
+          "parties": ["CloudMetrics Inc."],
+          "issues": ["gov.securities_fraud"],
+          "status": "charged"
+        }
+      ]
+    },
+    {
+      "id": "pr-doj-01",
+      "kind": "agency_pr",
+      "url": "https://www.justice.gov/opa/pr/sample-antitrust-plea",
+      "title": "Generic Pharma Holdings Pleads Guilty to Price-Fixing Conspiracy",
+      "text": "On March 18, 2024, Generic Pharma Holdings pleaded guilty in U.S. District Court to conspiring with competitors to fix prices on three prescription medications and agreed to pay a $225 million criminal fine.",
+      "expected": [
+        {
+          "parties": ["Generic Pharma Holdings"],
+          "issues": ["gov.antitrust"],
+          "status": "admitted"
+        }
+      ]
+    },
+    {
+      "id": "wiki-supply-01",
+      "kind": "wikipedia",
+      "url": "https://en.wikipedia.org/wiki/FastApparel_Group",
+      "title": "FastApparel Group — Labor and supply chain controversies",
+      "text": "In 2023, an investigative report documented excessive unpaid overtime and unsafe fire exits at three contract garment factories supplying FastApparel Group in Bangladesh. [1] FastApparel Group stated it audited the suppliers and suspended one contractor.",
+      "expected": [
+        {
+          "parties": ["FastApparel Group"],
+          "issues": ["hr.supply_chain_abuse"],
+          "status": "allegation"
+        }
+      ]
+    },
+    {
+      "id": "wiki-animal-01",
+      "kind": "wikipedia",
+      "url": "https://en.wikipedia.org/wiki/AgriFoods_Corp",
+      "title": "AgriFoods Corp — Animal welfare",
+      "text": "In 2022, a state court found AgriFoods Corp liable for violating California's farm animal confinement standards at two egg-production facilities and assessed $4.2 million in civil penalties. [2]",
+      "expected": [
+        {
+          "parties": ["AgriFoods Corp"],
+          "issues": ["animals.welfare"],
+          "status": "adjudicated"
+        }
+      ]
+    },
+    {
+      "id": "wiki-tax-01",
+      "kind": "wikipedia",
+      "url": "https://en.wikipedia.org/wiki/GlobalTech_Holdings",
+      "title": "GlobalTech Holdings — Tax avoidance",
+      "text": "In 2024, European tax authorities ordered GlobalTech Holdings to repay 1.1 billion euros in back taxes after ruling that its Irish intellectual-property licensing structure constituted unlawful state aid. [3]",
+      "expected": [
+        {
+          "parties": ["GlobalTech Holdings"],
+          "issues": ["gov.tax_avoidance"],
+          "status": "adjudicated"
+        }
+      ]
+    },
+    {
+      "id": "wiki-deforest-01",
+      "kind": "wikipedia",
+      "url": "https://en.wikipedia.org/wiki/TimberPalm_Ltd",
+      "title": "TimberPalm Ltd — Environmental record",
+      "text": "Satellite analysis published in 2023 linked concessions operated by TimberPalm Ltd to the clearing of 14,000 hectares of protected peatland rainforest in Kalimantan. [4]",
+      "expected": [
+        {
+          "parties": ["TimberPalm Ltd"],
+          "issues": ["env.deforestation_biodiversity"],
+          "status": "allegation"
+        }
+      ]
+    },
+    {
+      "id": "neg-earnings-01",
+      "kind": "negative",
+      "url": "https://en.wikipedia.org/wiki/Example_Retailer",
+      "title": "Example Retailer — History",
+      "text": "Example Retailer opened its 500th store in Ohio in 2024 and reported annual revenue of $6.4 billion, expanding its private-label grocery line to 1,200 products.",
+      "expected": []
+    },
+    {
+      "id": "neg-pr-02",
+      "kind": "negative",
+      "url": "https://www.ftc.gov/news-events/news/press-releases/consumer-tip-sheet",
+      "title": "FTC Publishes Annual Consumer Scam Awareness Guide",
+      "text": "The Federal Trade Commission today released its annual guide helping older adults recognize imposter scams and protect bank credentials online. No companies were charged in connection with the publication.",
+      "expected": []
+    },
+    {
+      "id": "neg-dismissed-no-company-03",
+      "kind": "negative",
+      "url": "https://en.wikipedia.org/wiki/Coffee_roasting",
+      "title": "Coffee roasting — Commercial methods",
+      "text": "Modern commercial drum roasters heat green coffee beans to temperatures between 180 and 240 degrees Celsius, producing Maillard reactions that shape flavor and aroma.",
+      "expected": []
+    }
+  ]
+}

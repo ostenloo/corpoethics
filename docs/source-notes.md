@@ -20,7 +20,7 @@ a live request yet, because it needs a credential we do not hold.
 | openfda | confirmed | none (key raises limits) | `skip` ceiling at 25,000 |
 | cpr | confirmed | none | One CSV, 5,312 rows |
 | fec | confirmed, **loaded** | none (bulk) | key metered at 60/hour, so bulk files are used instead |
-| gleif | confirmed reachable | none | Adapter not built yet |
+| gleif | confirmed | none | Golden Copy RR 2.1 CSV zip (~23.5 MB, CC0); authority #2 (M2) |
 | cpsc | confirmed | none | SaferProducts JSON REST API, 200 OK keyless (M2) |
 | ghgrp | confirmed | none | EPA Envirofacts JSON tables; 2023 latest year (M2) |
 | opensanctions | confirmed | none | `sanctions/targets.simple.csv`, CC BY-NC 4.0 (M2) |
@@ -252,8 +252,11 @@ A case that names no respondent is dropped rather than stored unattributable.
 raises the rate limit. The adapter limits itself to 3 req/s.
 
 - Pages with `limit` (max 1,000) and `skip`, but **`skip` cannot exceed 25,000** —
-  past that the API wants a search key instead. The adapter windows by `report_date`
-  from the last successful run, so a weekly refresh never reaches the ceiling.
+  past that the API wants a search key instead. As of M2, `Fetch` partitions full
+  backfills into 1-year `report_date` windows (with automatic bisection if any single
+  window exceeds 25,000 rows), so `food`, `drug`, and `device` backfills never hit the
+  ceiling; weekly refreshes query only the trailing 7-day overlap window. Optional
+  `OPENFDA_API_KEY` raises rate limits.
 - A search with no results answers **`404`**, which is the normal end of a page walk
   rather than a failure.
 - `recall_number` is the stable record id. Dates are `YYYYMMDD` strings.
@@ -433,13 +436,28 @@ HTTP `403` behind a Cloudflare anti-bot challenge. Programmatic access requires 
 API key against `https://data.wikirate.org/api`. Kept `enabled: false` until an API key
 is provisioned; do not attempt to bypass Cloudflare.
 
+### gleif (GLEIF Level 2 Golden Copy RR 2.1) — CC0-1.0, weekly
+
+Confirmed 2026-12-08 via `https://goldencopy.gleif.org/api/v2/golden-copies/publishes/latest`:
+
+- `data.rr.full_file.csv.url` resolves to the latest daily RR 2.1 relationship CSV zip
+  (~23.5 MB compressed, ~495k rows).
+- Emits direct `ACTIVE` legal-entity relationships (`IS_DIRECTLY_CONSOLIDATED_BY` and
+  `IS_INTERNATIONAL_BRANCH_OF` → `subsidiary`) between entities already identified by
+  LEI in the graph (`CreateIfMissing: false`).
+- Skips `IS_ULTIMATELY_CONSOLIDATED_BY` (so `RebuildClosure` computes transitive ultimate
+  parents without shortcut conflicts) and skips fund relationships (`IS_FUND-MANAGED_BY`,
+  `IS_SUBFUND_OF`, `IS_FEEDER_TO`) per spec 5.2.
+- Slots in at `ownership_authority: 30` (authority #2: SEC EX-21 > GLEIF > Wikidata > OFF).
+- **First real run (2026-12-08):** 23.5 MB zip downloaded and streamed in 8.1s; **1,392
+  LEI-to-LEI direct ownership edges loaded** across entities in the graph (128,518 rows
+  whose child or parent LEI is not yet in the graph skipped without inventing shells);
+  ownership closure grew to 153,176 pairs.
+
 ## Probed but not built yet
 
 These were reachable but deferred:
 
-- **gleif** — `https://goldencopy.gleif.org/api/v2/golden-copies/publishes` answers
-  `200`. CC0. The Level 2 "direct parent" and "ultimate parent" relationship files
-  are the authority ranked second, below SEC EX-21.
 - **bcorp** — the data.world export needs an account (and ServiceNow acquired data.world
   in 2025). Plan per spec v2 §B.1 is to pull B Corp certification status (yes/no + date)
   from Wikirate once its API key is configured.

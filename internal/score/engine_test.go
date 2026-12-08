@@ -642,3 +642,63 @@ func TestCertificationNeverOffsetsHarms(t *testing.T) {
 		t.Errorf("display_score = %v, want 0 (certification must never offset harms)", s.DisplayScore)
 	}
 }
+
+func TestUnverifiedWikipediaIncidentScoresHalf(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	verifiedID := f.entity("Verified Wiki Co", db.KindCompany, "US", usd(1e9))
+	unverifiedID := f.entity("Unverified Wiki Co", db.KindCompany, "US", usd(1e9))
+	f.build()
+
+	wikiSrc, err := f.d.SourceIDByName(ctx, "wikipedia")
+	if err != nil {
+		t.Fatalf("wikipedia source: %v", err)
+	}
+	addWiki := func(entName string, entID uuid.UUID, recID string, verified bool) {
+		v := verified
+		via := "wikipedia"
+		incID, err := f.d.UpsertIncident(ctx, db.Incident{
+			Title: "Wiki case " + recID, Summary: "Extracted from Wikipedia.",
+			Status: db.StatusAdjudicated, Severity: 3, SeverityBasis: "test",
+			AnnouncedOn: asOf, Extraction: "llm", Confidence: 0.9,
+			SourceVerified: &v, Via: &via,
+			DedupeKey: recID, SourceID: wikiSrc, SourceRecordID: recID,
+		})
+		if err != nil {
+			t.Fatalf("upsert wiki incident: %v", err)
+		}
+		if err := f.d.SetIncidentIssues(ctx, incID, []string{"env.pollution"}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.d.UpsertEvidence(ctx, db.Evidence{
+			IncidentID: incID, URL: "https://en.wikipedia.org/wiki/" + recID,
+			Quote: "Verbatim quote from Wikipedia article about " + entName, Verified: true,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.d.UpsertParty(ctx, db.Party{
+			IncidentID: incID, RawName: entName, Role: db.RoleRespondent, Status: db.MatchUnmatched,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.d.SetPartyMatch(ctx, incID, entName, &entID, db.MethodIdentifier, nil, db.MatchAuto); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	addWiki("Verified Wiki Co", verifiedID, "wiki:verified", true)
+	addWiki("Unverified Wiki Co", unverifiedID, "wiki:unverified", false)
+
+	if _, err := f.runner.Rescore(ctx, []uuid.UUID{verifiedID, unverifiedID}); err != nil {
+		t.Fatalf("rescore: %v", err)
+	}
+	vScore := f.scores("Verified Wiki Co")["env.pollution"]
+	uScore := f.scores("Unverified Wiki Co")["env.pollution"]
+	if vScore.OwnScore == nil || uScore.OwnScore == nil {
+		t.Fatalf("missing own scores: v=%v u=%v", vScore.OwnScore, uScore.OwnScore)
+	}
+	// Severity 3 adjudicated today = 9 points; unverified Wikipedia = 0.5x = 4.5 points.
+	if abs(*vScore.OwnScore-9.0) > 0.01 || abs(*uScore.OwnScore-4.5) > 0.01 {
+		t.Errorf("own scores: verified=%v (want 9.0), unverified=%v (want 4.5)", *vScore.OwnScore, *uScore.OwnScore)
+	}
+}

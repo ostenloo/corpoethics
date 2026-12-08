@@ -12,6 +12,8 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ostenloo/corpoethics/internal/db"
+	"github.com/ostenloo/corpoethics/internal/extract"
+	"github.com/ostenloo/corpoethics/internal/llm"
 	"github.com/ostenloo/corpoethics/internal/resolve"
 )
 
@@ -60,6 +62,9 @@ type setResult struct {
 // cmdEval runs the evaluation sets and exits non-zero below the bar (spec 8.1).
 func cmdEval(ctx context.Context, a *app, args []string) error {
 	only, _ := flagValue(args, "set")
+	if pos := positional(args); len(pos) > 0 && only == "" {
+		only = pos[0]
+	}
 
 	var results []setResult
 	if only == "" || only == "ownership" {
@@ -73,6 +78,15 @@ func cmdEval(ctx context.Context, a *app, args []string) error {
 	}
 	if only == "" || only == "party" {
 		res, err := a.evalParties(ctx)
+		if err != nil {
+			return err
+		}
+		if res != nil {
+			results = append(results, *res)
+		}
+	}
+	if only == "extraction" {
+		res, err := a.evalExtraction(ctx)
 		if err != nil {
 			return err
 		}
@@ -412,4 +426,79 @@ func note(s string) string {
 		return ""
 	}
 	return " (" + s + ")"
+}
+
+// evalExtraction scores cached LLM predictions for testdata/golden/extraction.json
+// against spec v2 §A.5 bars (parties >= 90%, status >= 90%, issues >= 85%,
+// negative FP <= 5%, unverified quotes == 0).
+func (a *app) evalExtraction(ctx context.Context) (*setResult, error) {
+	ds, err := extract.LoadEvalDataset(filepath.Join(goldenDir, "extraction.json"))
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	tasks, err := llm.LoadTasks(a.cfg.LLM.TasksPath)
+	if err != nil {
+		return nil, err
+	}
+	tc := tasks.Tasks["incident_extract"]
+	model := tc.Model
+	if model == "" {
+		model = a.cfg.LLM.HostedModel
+	}
+
+	preds := map[string]extract.ExtractionOutput{}
+	hits := 0
+	if model != "" {
+		for _, c := range ds.Cases {
+			sha := llm.InputHash(extract.SystemPromptExtract, c.Text)
+			call, ok, err := a.db.GetLLMCall(ctx, "incident_extract", model, tc.PromptVersion, sha)
+			if err != nil {
+				return nil, err
+			}
+			if ok && call.OK {
+				var out extract.ExtractionOutput
+				if err := json.Unmarshal(call.Output, &out); err == nil {
+					preds[c.ID] = out
+					hits++
+				}
+			}
+		}
+	}
+
+	res := &setResult{
+		Name: "extraction",
+		Size: len(ds.Cases),
+		Bars: map[string]float64{
+			"parties_precision":   0.90,
+			"status_precision":    0.90,
+			"issues_precision":    0.85,
+			"false_positive_rate": 0.05,
+			"unverified_quotes":   0,
+		},
+	}
+	if !ds.Reviewed {
+		res.Failures = append(res.Failures, "golden set is drafted (reviewed: false) — review testdata/golden/extraction.json before trusting bars")
+	}
+	if hits == 0 {
+		res.Metrics = map[string]float64{"cached_predictions": 0}
+		res.Failures = append(res.Failures, "no cached hosted batch predictions found in llm_calls yet")
+		res.Passed = false
+		return res, nil
+	}
+
+	rep := extract.EvaluatePredictions(ds, preds)
+	res.Metrics = map[string]float64{
+		"cached_predictions":  float64(hits),
+		"parties_precision":   rep.PartiesPrecision,
+		"status_precision":    rep.StatusPrecision,
+		"issues_precision":    rep.IssuesPrecision,
+		"false_positive_rate": rep.FalsePositiveRate,
+		"unverified_quotes":   float64(rep.UnverifiedQuotes),
+	}
+	res.Failures = append(res.Failures, rep.FailureReasons...)
+	res.Passed = ds.Reviewed && rep.Passed
+	return res, nil
 }

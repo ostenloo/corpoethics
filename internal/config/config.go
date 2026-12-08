@@ -37,12 +37,20 @@ type Config struct {
 	LLM LLMConfig
 }
 
-// LLMConfig holds the phase-2 batch LLM settings. LLMEnabled is false in v1.
+// LLMConfig holds the phase-2 batch LLM settings. LLMEnabled is false by default.
 type LLMConfig struct {
 	Enabled              bool
-	BaseURL              string
-	Model                string
+	BaseURL              string // legacy alias for LocalBaseURL
+	Model                string // legacy alias for LocalModel
 	APIKey               string
+	LocalBaseURL         string
+	LocalModel           string
+	HostedBaseURL        string
+	HostedModel          string
+	HostedCheckModel     string // optional second model for severity >= 4 check (spec v2 §A.1)
+	HostedAPIKey         string
+	TasksPath            string
+	PricesPath           string
 	MaxConcurrency       int
 	Window               string // "01:00-07:00"
 	WindowTZ             string
@@ -70,9 +78,17 @@ func Load() (*Config, error) {
 		DiskAlertPath:   env("DISK_ALERT_PATH", "/"),
 		LLM: LLMConfig{
 			Enabled:              envBool("LLM_ENABLED", false),
-			BaseURL:              env("LLM_BASE_URL", ""),
-			Model:                env("LLM_MODEL", ""),
+			BaseURL:              env("LLM_LOCAL_BASE_URL", env("LLM_BASE_URL", "")),
+			Model:                env("LLM_LOCAL_MODEL", env("LLM_MODEL", "")),
 			APIKey:               env("LLM_API_KEY", ""),
+			LocalBaseURL:         env("LLM_LOCAL_BASE_URL", env("LLM_BASE_URL", "http://127.0.0.1:8000/v1")),
+			LocalModel:           env("LLM_LOCAL_MODEL", env("LLM_MODEL", "")),
+			HostedBaseURL:        env("LLM_HOSTED_BASE_URL", ""),
+			HostedModel:          env("LLM_HOSTED_MODEL", ""),
+			HostedCheckModel:     env("LLM_HOSTED_CHECK_MODEL", ""),
+			HostedAPIKey:         env("LLM_HOSTED_API_KEY", ""),
+			TasksPath:            env("LLM_TASKS_CONFIG", "config/llm_tasks.yaml"),
+			PricesPath:           env("LLM_PRICES_CONFIG", "config/llm_prices.yaml"),
 			MaxConcurrency:       envInt("LLM_MAX_CONCURRENCY", 1),
 			Window:               env("LLM_WINDOW", "01:00-07:00"),
 			WindowTZ:             env("LLM_WINDOW_TZ", "America/Chicago"),

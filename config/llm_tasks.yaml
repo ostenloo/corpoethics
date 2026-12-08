@@ -1,0 +1,40 @@
+# LLM task routing (spec v2 §A.1).
+# Any local task can be switched to `profile: hosted` here without code changes.
+# Hosted tasks ALWAYS run through the provider's Batch API (never synchronously).
+tasks:
+  incident_extract:
+    profile: hosted
+    prompt_version: "extract.v2.0"
+    max_output_tokens: 2048
+    expected_output_tokens: 450
+    description: "Extract structured incidents with verbatim quotes from Wikipedia sections and agency press releases."
+  incident_extract_check:
+    profile: hosted
+    prompt_version: "extract_check.v2.0"
+    max_output_tokens: 1024
+    expected_output_tokens: 250
+    description: "Second-pass model agreement check on parties, issues, and legal status for severity >= 4 incidents."
+  party_tiebreak:
+    profile: local
+    prompt_version: "party_tiebreak.v2.0"
+    max_output_tokens: 256
+    expected_output_tokens: 80
+    description: "Disambiguate top candidate entities between resolve tiers 3 and 4."
+  ex21_fallback:
+    profile: local
+    prompt_version: "ex21_fallback.v2.0"
+    max_output_tokens: 2048
+    expected_output_tokens: 500
+    description: "Extract subsidiary names from unparsed SEC EX-21 exhibits (every name verified in exhibit text)."
+  dedupe_same_event:
+    profile: local
+    prompt_version: "dedupe.v2.0"
+    max_output_tokens: 128
+    expected_output_tokens: 40
+    description: "Binary yes/no check on whether two short incident summaries describe the same underlying event."
+  alias_map:
+    profile: local
+    prompt_version: "alias_map.v2.0"
+    max_output_tokens: 128
+    expected_output_tokens: 40
+    description: "Map an unresolved everyday brand string to an existing entity ID."

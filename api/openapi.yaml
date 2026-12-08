@@ -1138,6 +1138,8 @@ components:
         country: { type: [string, "null"] }
         extraction: { type: string, enum: [structured, llm] }
         confidence: { type: number }
+        source_verified: { type: boolean }
+        via: { type: [string, "null"] }
         source: { type: string }
         corrected_on: { type: [string, "null"], format: date }
         issues:

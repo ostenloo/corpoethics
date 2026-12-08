@@ -14,9 +14,9 @@ FROM issues ORDER BY sort_order, code;
 INSERT INTO incidents (title, summary, status, severity, severity_basis, occurred_from,
                        occurred_to, announced_on, penalty_usd, affected_count, agency,
                        jurisdiction, country, extraction, llm_call_id, confidence,
-                       dedupe_key, source_id, source_record_id)
+                       dedupe_key, source_id, source_record_id, source_verified, via)
 VALUES ($1, $2, $3::incident_status, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
-        $15, $16, $17, $18, $19)
+        $15, $16, $17, $18, $19, $20, $21)
 ON CONFLICT (source_id, source_record_id) DO UPDATE SET
   title = EXCLUDED.title, summary = EXCLUDED.summary, status = EXCLUDED.status,
   severity = EXCLUDED.severity, severity_basis = EXCLUDED.severity_basis,
@@ -24,7 +24,9 @@ ON CONFLICT (source_id, source_record_id) DO UPDATE SET
   announced_on = EXCLUDED.announced_on, penalty_usd = EXCLUDED.penalty_usd,
   affected_count = EXCLUDED.affected_count, agency = EXCLUDED.agency,
   jurisdiction = EXCLUDED.jurisdiction, country = EXCLUDED.country,
-  confidence = EXCLUDED.confidence, dedupe_key = EXCLUDED.dedupe_key
+  extraction = EXCLUDED.extraction, llm_call_id = EXCLUDED.llm_call_id,
+  confidence = EXCLUDED.confidence, dedupe_key = EXCLUDED.dedupe_key,
+  source_verified = EXCLUDED.source_verified, via = EXCLUDED.via
 RETURNING id;
 
 -- name: UpsertIncidentIssue
@@ -110,7 +112,7 @@ SELECT entity_id, rejected FROM party_decisions WHERE norm = $1;
 SELECT DISTINCT i.id, i.title, i.summary, i.status::text, i.severity, i.severity_basis,
        i.occurred_from, i.occurred_to, i.announced_on, i.penalty_usd, i.affected_count,
        i.agency, i.jurisdiction, i.country, i.extraction, i.confidence,
-       s.name AS source_name, p.entity_id, p.role
+       i.source_verified, i.via, s.name AS source_name, p.entity_id, p.role
 FROM incident_parties p
 JOIN incidents i ON i.id = p.incident_id
 JOIN sources s   ON s.id = i.source_id
@@ -135,7 +137,7 @@ WHERE incident_id = ANY($1::uuid[]) ORDER BY incident_id, issue_code;
 -- Everything the scoring engine needs for one entity and its descendants (6.3):
 -- one row per (entity, incident, issue).
 SELECT p.entity_id, i.id, ii.issue_code, i.severity, i.status::text, i.announced_on,
-       p.role, i.penalty_usd
+       p.role, i.penalty_usd, i.source_verified, i.via
 FROM incident_parties p
 JOIN incidents i       ON i.id = p.incident_id AND i.merged_into IS NULL
 JOIN incident_issues ii ON ii.incident_id = i.id

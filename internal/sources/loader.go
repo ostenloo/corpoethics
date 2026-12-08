@@ -367,12 +367,22 @@ func (l *Loader) loadIncident(ctx context.Context, tx pgx.Tx, r IncidentRecord) 
 		confidence = 1 // a structured record is as certain as its source
 	}
 
+	extraction := r.Extraction
+	if extraction == "" {
+		extraction = "structured"
+	}
+	sourceVerified := true
+	if r.SourceVerified != nil {
+		sourceVerified = *r.SourceVerified
+	}
+
 	var id uuid.UUID
 	err := tx.QueryRow(ctx, l.DB.SQL("UpsertIncident"),
 		CleanUTF8(r.Title), CleanUTF8(r.Summary), r.Status, severity, basis, r.OccurredFrom, r.OccurredTo,
 		r.AnnouncedOn, r.Facts.PenaltyUSD, r.Facts.AffectedCount,
 		nullIfEmpty(CleanUTF8(r.Agency)), nullIfEmpty(CleanUTF8(r.Jurisdiction)), nullIfEmpty(CleanUTF8(r.Country)),
-		"structured", nil, confidence, CleanUTF8(dedupeKey), l.SourceID, CleanUTF8(r.ID)).Scan(&id)
+		extraction, r.LLMCallID, confidence, CleanUTF8(dedupeKey), l.SourceID, CleanUTF8(r.ID),
+		sourceVerified, nullIfEmpty(CleanUTF8(r.Via))).Scan(&id)
 	if err != nil {
 		return fmt.Errorf("upsert incident %s: %w", r.ID, err)
 	}

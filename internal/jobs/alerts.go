@@ -181,9 +181,9 @@ func (a *AlertRunner) collect(ctx context.Context) (HealthSnapshot, error) {
 		snap.OpenReviewCount += n
 	}
 
-	var hostedSpend float64
-	_, _ = a.DB.GetSetting(ctx, "llm_hosted_spend_usd_month", &hostedSpend)
-	snap.HostedSpendUSD = hostedSpend
+	if hostedSpend, err := a.DB.HostedSpendMonth(ctx); err == nil {
+		snap.HostedSpendUSD = hostedSpend
+	}
 
 	var evalRes struct {
 		Passed  *bool  `json:"passed"`
