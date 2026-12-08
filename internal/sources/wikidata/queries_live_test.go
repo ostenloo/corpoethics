@@ -32,23 +32,19 @@ func TestQueriesRunLive(t *testing.T) {
 
 	for name, q := range queries {
 		q += "\nLIMIT 2"
-		req, err := http.NewRequest(http.MethodPost, endpoint, strings.NewReader(q))
-		if err != nil {
-			t.Fatal(err)
-		}
-		req.GetBody = func() (io.ReadCloser, error) {
-			return io.NopCloser(strings.NewReader(q)), nil
-		}
-		req.Header.Set("Content-Type", "application/sparql-query")
-		req.Header.Set("Accept", "application/sparql-results+json")
-		req.Header.Set("User-Agent", "corpoethics-test (+https://github.com/ostenloo/corpoethics)")
-
 		// The endpoint meters query time per client, so a 429 is a wait, not a
 		// failure: the adapter does the same thing in production.
 		var resp *http.Response
 		var body []byte
 		for attempt := 0; attempt < 4; attempt++ {
-			r, err := client.Do(req.Clone(req.Context()))
+			req, err := http.NewRequest(http.MethodPost, endpoint, strings.NewReader(q))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("Content-Type", "application/sparql-query")
+			req.Header.Set("Accept", "application/sparql-results+json")
+			req.Header.Set("User-Agent", "corpoethics-test (+https://github.com/ostenloo/corpoethics)")
+			r, err := client.Do(req)
 			if err != nil {
 				t.Errorf("%s: %v", name, err)
 				resp = nil
