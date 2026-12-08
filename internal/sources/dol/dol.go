@@ -7,8 +7,35 @@
 //
 // Access: DOL retired the open enforcement CSV catalog at enfxfr.dol.gov (every path
 // now redirects to data.dol.gov) and moved the data behind the Open Data Portal API
-// at apiprod.dol.gov, which requires a free API key. Without DOL_API_KEY these
-// adapters cannot run. See docs/source-notes.md.
+// at apiprod.dol.gov, which requires a free API key in DOL_API_KEY.
+//
+// Four things about that API were confirmed by probing it on 2026-12-08 and are not
+// what its shape suggests:
+//
+//  1. /v4/get/... takes the key as a QUERY PARAMETER named exactly "X-API-KEY".
+//     The same key sent as a header answers 401, even though /v4/datasets accepts
+//     the header form.
+//  2. The dataset identifiers are the agency's own short names, not the retired CSV
+//     file names: osha/inspection, osha/violation, whd/enforcement.
+//  3. `sort`/`sort_by` and `filter_object` answer 500 — they are recognised
+//     parameters whose handling is broken server-side, since unknown parameters
+//     answer 400 — so there is no server-side ordering or filtering at all.
+//     Offsets are not in date order either (offset 1,000,000 lands in 2004 and
+//     offset 2,000,000 in 1976), so there is no way to fetch only recent rows and
+//     no useful watermark: a complete pass is the only correct option. `fields`
+//     does work, which cuts the payload to the columns the mapping reads.
+//  4. limit caps out at 1,000 rows (10,000 answers 413) and the portal rate limits
+//     hard: roughly ten requests in quick succession trips a 429 that persists for
+//     tens of minutes. At that rate a complete pass over OSHA's inspection table
+//     (millions of rows, 1,000 per request) takes days, not hours.
+//
+// Point 4 is why the walk is resumable. The offset reached is persisted per dataset,
+// so each scheduled run continues where the last one stopped instead of starting
+// over, and the table fills in across nights. Raising the key's quota with DOL is
+// the real fix; until then a partial load is an arbitrary slice of history rather
+// than the recent part, and `/v1/meta/sources` reports the source as incomplete.
+//
+// See docs/source-notes.md.
 package dol
 
 import (
@@ -22,18 +49,35 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ostenloo/corpoethics/internal/db"
 	"github.com/ostenloo/corpoethics/internal/sources"
 )
 
-// apiBase is the Open Data Portal data endpoint, confirmed 2026-12-07: the route
-// answers 401 without a key rather than 404.
+// apiBase is the Open Data Portal data endpoint.
 const apiBase = "https://apiprod.dol.gov/v4/get"
 
-// pageSize is the portal's maximum rows per request.
-const pageSize = 10000
+// apiBaseOverride lets the walk tests run against a local server. It is empty in
+// every normal build.
+var apiBaseOverride string
+
+func base() string {
+	if apiBaseOverride != "" {
+		return apiBaseOverride
+	}
+	return apiBase
+}
+
+// catalogURL lists every dataset with its agency and api_url, which is how the
+// dataset identifiers above were confirmed. `ce sources dol` prints it.
+const catalogURL = "https://apiprod.dol.gov/v4/datasets"
+
+// pageSize is the portal's usable rows per request. 1,000 answers 200 and 10,000
+// answers 413, so this is the ceiling rather than a tuning choice.
+const pageSize = 1000
 
 // client fetches pages of one DOL dataset.
 type client struct {
+	db     *db.DB
 	store  *sources.RawStore
 	log    *slog.Logger
 	apiKey string
@@ -44,83 +88,223 @@ type client struct {
 	maxRows int
 }
 
-func newClient(store *sources.RawStore, log *slog.Logger, source string, runID int64) *client {
-	store.Limit("apiprod.dol.gov", 4, 4)
+func newClient(store *sources.RawStore, d *db.DB, log *slog.Logger, source string, runID int64) *client {
+	// The portal rate limits hard and stays angry for a while once tripped, so the
+	// default is deliberately slow. DOL_RATE_PER_SEC raises it if the published
+	// limit turns out to be higher.
+	rate := envFloat("DOL_RATE_PER_SEC", 1)
+	store.Limit("apiprod.dol.gov", rate, 1)
 	return &client{
-		store: store, log: log, source: source, runID: runID,
-		apiKey:  os.Getenv("DOL_API_KEY"),
-		maxRows: envInt("DOL_MAX_ROWS", 200000),
+		db: d, store: store, log: log, source: source, runID: runID,
+		apiKey: os.Getenv("DOL_API_KEY"),
+		// 0 means walk the whole table, which is the only way to get recent rows out
+		// of an API that will not sort or filter. DOL_MAX_ROWS caps it for a smoke
+		// test; a capped run is explicitly incomplete.
+		maxRows: envInt("DOL_MAX_ROWS", 0),
 	}
 }
 
-// fetchDataset pages one agency/endpoint pair into the raw store, newest first.
+// fetchDataset pages one agency/dataset pair into the raw store.
 //
-// The portal filters with an OData-style $filter, which is how an incremental refresh
-// stays small. When `since` is zero the whole table is walked, bounded by maxRows.
-func (c *client) fetchDataset(ctx context.Context, agency, endpoint, tag, dateField string, since time.Time) ([]sources.RawFile, error) {
+// There is no server-side ordering or filtering (see the package comment), so `since`
+// cannot be pushed down and a bounded run would hold an arbitrary slice of history
+// rather than the recent part. maxRows is therefore a safety valve, not a watermark:
+// it defaults to unlimited, and a run that hits it says so loudly.
+//
+// `fields` narrows the response to the columns the mapping reads, which is the one
+// lever the portal does offer: it cuts the OSHA inspection payload by about a third.
+func (c *client) fetchDataset(ctx context.Context, agency, dataset, tag string, fields []string, since time.Time) ([]sources.RawFile, error) {
 	if c.apiKey == "" {
 		return nil, fmt.Errorf("DOL_API_KEY is required: DOL moved its enforcement data " +
 			"behind the Open Data Portal API (see docs/source-notes.md)")
 	}
 
+	// Where the last run stopped. The portal offers no watermark of its own, so this
+	// is the only way a scheduled run makes forward progress instead of re-reading
+	// the first pages forever.
+	cursorKey := offsetKey(agency, dataset)
+	startOffset := 0
+	if c.db != nil {
+		if _, err := c.db.GetSetting(ctx, cursorKey, &startOffset); err != nil {
+			c.log.Warn("could not read the stored offset; starting over",
+				"source", c.source, "dataset", dataset, "err", err)
+			startOffset = 0
+		}
+	}
+	if startOffset > 0 {
+		c.log.Info("resuming walk", "source", c.source, "dataset", dataset,
+			"from_offset", startOffset)
+	}
+
 	var files []sources.RawFile
-	for offset := 0; offset < c.maxRows; offset += pageSize {
+	var rowsSeen int
+	started := time.Now()
+	for offset := startOffset; c.maxRows == 0 || offset-startOffset < c.maxRows; offset += pageSize {
 		q := url.Values{}
 		q.Set("limit", strconv.Itoa(pageSize))
 		q.Set("offset", strconv.Itoa(offset))
-		if dateField != "" {
-			q.Set("sort", dateField)
-			q.Set("sort_by", "desc")
-			if !since.IsZero() && since.Year() > 1970 {
-				// Overlap by a week: enforcement records are revised after filing.
-				from := since.AddDate(0, 0, -7).Format("2006-01-02")
-				q.Set("filter_object", fmt.Sprintf(`{"%s":{"gte":"%s"}}`, dateField, from))
-			}
+		if len(fields) > 0 {
+			q.Set("fields", strings.Join(fields, ","))
 		}
-		full := fmt.Sprintf("%s/%s/%s/json?%s", apiBase, agency, endpoint, q.Encode())
+		// The key goes in the query string: the header form answers 401 here.
+		q.Set("X-API-KEY", c.apiKey)
+		full := fmt.Sprintf("%s/%s/%s/json?%s", base(), agency, dataset, q.Encode())
 
-		body, err := c.getWithKey(ctx, full)
+		body, err := c.get(ctx, full)
 		if err != nil {
-			return files, fmt.Errorf("%s/%s offset %d: %w", agency, endpoint, offset, err)
+			return files, fmt.Errorf("%s/%s offset %d: %w", agency, dataset, offset, err)
 		}
 		n, err := countRows(body)
 		if err != nil {
-			return files, fmt.Errorf("%s/%s offset %d: %w", agency, endpoint, offset, err)
+			return files, fmt.Errorf("%s/%s offset %d: %w", agency, dataset, offset, err)
 		}
 		if n == 0 {
+			// The end of the table: the next run starts a fresh pass.
+			c.saveOffset(ctx, cursorKey, 0)
+			c.log.Info("walk complete", "source", c.source, "dataset", dataset,
+				"rows_this_run", rowsSeen, "final_offset", offset)
 			return files, nil
 		}
+		// The stored label keeps the key out of the raw-file record.
 		f, err := c.store.Save(ctx, c.source, c.runID,
-			fmt.Sprintf("%s/%s?offset=%d", agency, endpoint, offset), body,
-			sources.FetchOptions{Tag: tag, Ext: ".json"})
+			fmt.Sprintf("%s/%s/%s?limit=%d&offset=%d", base(), agency, dataset, pageSize, offset),
+			body, sources.FetchOptions{Tag: tag, Ext: ".json"})
 		if err != nil {
 			return files, err
 		}
 		files = append(files, f)
-		c.log.Info("fetched", "source", c.source, "dataset", endpoint,
-			"offset", offset, "rows", n)
+		rowsSeen += n
+		// Persisted after the page is safely stored, so a crash re-reads one page
+		// rather than skipping it.
+		c.saveOffset(ctx, cursorKey, offset+n)
+		if offset%(pageSize*50) == 0 {
+			rate := float64(rowsSeen) / time.Since(started).Seconds()
+			c.log.Info("walking", "source", c.source, "dataset", dataset,
+				"offset", offset, "rows_so_far", rowsSeen,
+				"rows_per_sec", fmt.Sprintf("%.0f", rate))
+		}
 		if n < pageSize {
+			c.saveOffset(ctx, cursorKey, 0)
+			c.log.Info("walk complete", "source", c.source, "dataset", dataset,
+				"rows_this_run", rowsSeen, "final_offset", offset+n)
 			return files, nil
 		}
 		if err := ctx.Err(); err != nil {
 			return files, err
 		}
 	}
-	c.log.Warn("row cap reached; the rest of the table waits for the next run",
-		"source", c.source, "dataset", endpoint, "max_rows", c.maxRows, "env", "DOL_MAX_ROWS")
+	// Hitting the cap means the stored slice is an arbitrary part of history, not
+	// the recent part, because the portal will not order or filter. That is a
+	// correctness problem, not a performance note.
+	c.log.Warn("DOL_MAX_ROWS reached: this dataset is only partly loaded, and the "+
+		"portion held is an arbitrary slice of history rather than the newest rows. "+
+		"The next run resumes from the stored offset.",
+		"source", c.source, "dataset", dataset, "max_rows", c.maxRows,
+		"rows_loaded", rowsSeen)
 	return files, nil
 }
 
-// getWithKey sends the API key in the header the portal expects.
-func (c *client) getWithKey(ctx context.Context, rawURL string) ([]byte, error) {
-	sep := "&"
-	if !strings.Contains(rawURL, "?") {
-		sep = "?"
+// offsetKey names the stored walk position for one dataset.
+func offsetKey(agency, dataset string) string {
+	return fmt.Sprintf("dol_offset:%s/%s", agency, dataset)
+}
+
+// saveOffset persists the walk position. A failure here costs re-reading pages on the
+// next run, which the idempotent upserts absorb, so it is logged rather than fatal.
+func (c *client) saveOffset(ctx context.Context, key string, offset int) {
+	if c.db == nil {
+		return
 	}
-	// The portal accepts the key as a header or a query parameter; the header keeps
-	// it out of the stored raw-file label.
-	return c.store.GetWithHeaders(ctx, rawURL+sep+"format=json",
-		map[string]string{"X-API-KEY": c.apiKey})
+	if err := c.db.SetSetting(ctx, key, offset); err != nil {
+		c.log.Warn("could not persist the walk offset",
+			"source", c.source, "key", key, "offset", offset, "err", err)
+	}
+}
+
+// ResetWalk clears the stored position for one dataset, so the next run starts over.
+// `ce dol reset` uses it after a schema change makes the stored rows untrustworthy.
+func ResetWalk(ctx context.Context, d *db.DB, agency, dataset string) error {
+	return d.SetSetting(ctx, offsetKey(agency, dataset), 0)
+}
+
+// get fetches one page, waiting out the portal's rate limit rather than failing.
+//
+// The portal answers 429 for a sustained window once tripped, so the backoff starts
+// long. A 429 is the normal cost of a large walk, not an error.
+func (c *client) get(ctx context.Context, rawURL string) ([]byte, error) {
+	const maxAttempts = 7
+	var lastErr error
+	for attempt := 0; attempt < maxAttempts; attempt++ {
+		body, status, err := c.store.GetStatus(ctx, rawURL, nil)
+		switch {
+		case err == nil && status == 200:
+			return body, nil
+		case status == 429 || status >= 500:
+			wait := time.Duration(30*(1<<attempt)) * time.Second
+			if wait > 10*time.Minute {
+				wait = 10 * time.Minute
+			}
+			lastErr = fmt.Errorf("portal returned %d", status)
+			c.log.Info("DOL portal is throttling; waiting",
+				"source", c.source, "status", status,
+				"wait", wait.Round(time.Second), "attempt", attempt+1)
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(wait):
+			}
+		case err != nil:
+			return nil, err
+		default:
+			return nil, fmt.Errorf("portal returned %d: %s", status,
+				sources.Truncate(string(body), 200))
+		}
+	}
+	return nil, fmt.Errorf("gave up after %d attempts: %w", maxAttempts, lastErr)
+}
+
+// Catalog lists every dataset the portal publishes, with its agency and the api_url
+// that addresses it. This is what confirms a dataset identifier without guessing.
+func Catalog(ctx context.Context, store *sources.RawStore, apiKey string) ([]CatalogEntry, error) {
+	if apiKey == "" {
+		return nil, fmt.Errorf("DOL_API_KEY is required")
+	}
+	var out []CatalogEntry
+	for page := 1; page <= 20; page++ {
+		// The catalog, unlike the data endpoint, accepts the key as a header.
+		body, err := store.GetWithHeaders(ctx,
+			fmt.Sprintf("%s?page=%d", catalogURL, page),
+			map[string]string{"X-API-KEY": apiKey})
+		if err != nil {
+			return out, err
+		}
+		var resp struct {
+			Datasets []CatalogEntry `json:"datasets"`
+			Meta     struct {
+				NextPage *int `json:"next_page"`
+			} `json:"meta"`
+		}
+		if err := json.Unmarshal(body, &resp); err != nil {
+			return out, fmt.Errorf("decode catalog page %d: %w", page, err)
+		}
+		out = append(out, resp.Datasets...)
+		if resp.Meta.NextPage == nil {
+			break
+		}
+	}
+	return out, nil
+}
+
+// CatalogEntry is one published dataset.
+type CatalogEntry struct {
+	Name      string `json:"name"`
+	APIURL    string `json:"api_url"`
+	TableName string `json:"tablename"`
+	Frequency string `json:"frequency"`
+	Agency    struct {
+		Name string `json:"name"`
+		Abbr string `json:"abbr"`
+	} `json:"agency"`
 }
 
 // rows pulls the record array out of a portal response. The portal has wrapped its
@@ -200,9 +384,18 @@ func fieldDate(row map[string]any, names ...string) *time.Time {
 	return nil
 }
 
+func envFloat(key string, def float64) float64 {
+	if v := os.Getenv(key); v != "" {
+		if f, err := strconv.ParseFloat(v, 64); err == nil && f > 0 {
+			return f
+		}
+	}
+	return def
+}
+
 func envInt(key string, def int) int {
 	if v := os.Getenv(key); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+		if n, err := strconv.Atoi(v); err == nil && n >= 0 {
 			return n
 		}
 	}

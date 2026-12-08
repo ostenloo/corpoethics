@@ -112,8 +112,24 @@ func (l *Loader) resolveUncached(ctx context.Context, tx pgx.Tx, ref EntityRef) 
 		kind = db.KindCompany
 	}
 
-	// A Wikidata QID is a stable identity of its own.
+	// A Wikidata QID is a stable identity of its own. CreateIfMissing is honoured
+	// here as it is for every other reference kind: an edge whose endpoint is not
+	// already a known entity must not conjure one. Wikidata's ownership properties
+	// point at plenty of things that are not businesses — post offices, weather
+	// stations, museum pieces — and creating a company row for each of them inflates
+	// the graph and slows every later stage.
 	if ref.QID != "" {
+		if !ref.CreateIfMissing {
+			var id uuid.UUID
+			err := tx.QueryRow(ctx, l.DB.SQL("EntityByQID"), ref.QID).Scan(&id)
+			if err == nil {
+				return id, nil
+			}
+			if !errors.Is(err, pgx.ErrNoRows) {
+				return uuid.Nil, err
+			}
+			return uuid.Nil, fmt.Errorf("%w: wikidata=%s", ErrUnknownEntity, ref.QID)
+		}
 		var id uuid.UUID
 		err := tx.QueryRow(ctx, l.DB.SQL("UpsertEntityByQID"), string(kind), nameOr(ref.Name, ref.QID),
 			ref.QID, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil).Scan(&id)
@@ -132,6 +148,28 @@ func (l *Loader) resolveUncached(ctx context.Context, tx pgx.Tx, ref EntityRef) 
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return uuid.Nil, err
+		}
+
+		// The identifier is not registered yet. An identifier becomes deterministic
+		// only after something attaches it once, so a reference that also carries a
+		// name falls through to the name path and claims the identifier on the way
+		// out. Without this an FEC committee id — which nothing else ever
+		// registers — could never match on a first run, and every PAC was rejected.
+		if ref.Name != "" {
+			byName := ref
+			byName.Scheme, byName.Value = "", ""
+			if id, nameErr := l.resolveUncached(ctx, tx, byName); nameErr == nil {
+				if _, err := tx.Exec(ctx, l.DB.SQL("UpsertIdentifier"),
+					id, ref.Scheme, ref.Value, l.SourceID); err != nil {
+					return uuid.Nil, err
+				}
+				return id, nil
+			} else if !ref.CreateIfMissing {
+				// Report why the name failed: "ambiguous" and "no such entity" lead
+				// to different fixes.
+				return uuid.Nil, fmt.Errorf("%s=%s not registered and %w",
+					ref.Scheme, ref.Value, nameErr)
+			}
 		}
 		if !ref.CreateIfMissing {
 			return uuid.Nil, fmt.Errorf("%w: %s=%s", ErrUnknownEntity, ref.Scheme, ref.Value)

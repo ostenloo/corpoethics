@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -121,7 +122,7 @@ func (s *RawStore) Fetch(ctx context.Context, source string, runID int64, url st
 	for attempt := 0; attempt <= opt.Retries; attempt++ {
 		if attempt > 0 {
 			delay := time.Duration(1<<attempt) * time.Second
-			s.Log.Warn("retrying fetch", "source", source, "url", url,
+			s.Log.Warn("retrying fetch", "source", source, "url", RedactURL(url),
 				"attempt", attempt, "delay", delay, "err", lastErr)
 			select {
 			case <-ctx.Done():
@@ -138,7 +139,7 @@ func (s *RawStore) Fetch(ctx context.Context, source string, runID int64, url st
 			return RawFile{}, err
 		}
 	}
-	return RawFile{}, fmt.Errorf("fetch %s: %w", url, lastErr)
+	return RawFile{}, fmt.Errorf("fetch %s: %w", RedactURL(url), lastErr)
 }
 
 func (s *RawStore) fetchOnce(ctx context.Context, source string, runID int64, url string, opt FetchOptions) (RawFile, error) {
@@ -166,11 +167,11 @@ func (s *RawStore) fetchOnce(ctx context.Context, source string, runID int64, ur
 	defer resp.Body.Close()
 	if resp.StatusCode >= 500 || resp.StatusCode == http.StatusTooManyRequests {
 		return RawFile{}, &httpError{retry: true,
-			err: fmt.Errorf("%s returned %s", url, resp.Status)}
+			err: fmt.Errorf("%s returned %s", RedactURL(url), resp.Status)}
 	}
 	if resp.StatusCode != http.StatusOK {
 		return RawFile{}, &httpError{
-			err: fmt.Errorf("%s returned %s", url, resp.Status)}
+			err: fmt.Errorf("%s returned %s", RedactURL(url), resp.Status)}
 	}
 
 	dir := filepath.Join(s.Dir, source, fmt.Sprint(runID))
@@ -190,7 +191,7 @@ func (s *RawStore) fetchOnce(ctx context.Context, source string, runID int64, ur
 		err = closeErr
 	}
 	if err != nil {
-		return RawFile{}, &httpError{retry: true, err: fmt.Errorf("read %s: %w", url, err)}
+		return RawFile{}, &httpError{retry: true, err: fmt.Errorf("read %s: %w", RedactURL(url), err)}
 	}
 
 	sum := hash.Sum(nil)
@@ -199,12 +200,12 @@ func (s *RawStore) fetchOnce(ctx context.Context, source string, runID int64, ur
 		return RawFile{}, err
 	}
 
-	id, err := s.DB.InsertRawFile(ctx, runID, url, sum, final, written)
+	id, err := s.DB.InsertRawFile(ctx, runID, RedactURL(url), sum, final, written)
 	if err != nil {
 		return RawFile{}, fmt.Errorf("record raw file: %w", err)
 	}
-	s.Log.Info("fetched", "source", source, "url", url, "bytes", written, "path", final)
-	return RawFile{ID: id, URL: url, Path: final, SHA256: sum, Bytes: written, Tag: opt.Tag}, nil
+	s.Log.Info("fetched", "source", source, "url", RedactURL(url), "bytes", written, "path", final)
+	return RawFile{ID: id, URL: RedactURL(url), Path: final, SHA256: sum, Bytes: written, Tag: opt.Tag}, nil
 }
 
 // Save writes bytes the adapter produced itself (a SPARQL response body, a paged API
@@ -226,7 +227,7 @@ func (s *RawStore) Save(ctx context.Context, source string, runID int64, label s
 	if err != nil {
 		return RawFile{}, err
 	}
-	return RawFile{ID: id, URL: label, Path: path, SHA256: sum[:],
+	return RawFile{ID: id, URL: RedactURL(label), Path: path, SHA256: sum[:],
 		Bytes: int64(len(body)), Tag: opt.Tag}, nil
 }
 
@@ -247,7 +248,7 @@ func (s *RawStore) GetJSON(ctx context.Context, url string) ([]byte, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%s returned %s", url, resp.Status)
+		return nil, fmt.Errorf("%s returned %s", RedactURL(url), resp.Status)
 	}
 	return io.ReadAll(io.LimitReader(resp.Body, 64<<20))
 }
@@ -275,6 +276,36 @@ func retryable(err error) bool {
 		err = u.Unwrap()
 	}
 	return he != nil && he.retry
+}
+
+// secretParams are query parameters whose values must never reach a log line, an
+// error message or a stored raw-file label. Several of these APIs take their
+// credential in the query string, so the URL itself is a secret.
+var secretParams = map[string]bool{
+	"x-api-key": true, "api_key": true, "apikey": true, "key": true,
+	"token": true, "access_token": true, "secret": true,
+}
+
+// RedactURL replaces the value of every credential-bearing query parameter with
+// "REDACTED". Every error and log path that mentions a URL goes through this.
+func RedactURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return raw
+	}
+	q := u.Query()
+	changed := false
+	for k := range q {
+		if secretParams[strings.ToLower(k)] {
+			q.Set(k, "REDACTED")
+			changed = true
+		}
+	}
+	if !changed {
+		return raw
+	}
+	u.RawQuery = q.Encode()
+	return u.String()
 }
 
 func extFromURL(url string) string {
@@ -310,7 +341,32 @@ func (s *RawStore) GetWithHeaders(ctx context.Context, url string, headers map[s
 	defer resp.Body.Close()
 	body, readErr := io.ReadAll(io.LimitReader(resp.Body, 256<<20))
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%s returned %s: %s", url, resp.Status, Truncate(string(body), 200))
+		return nil, fmt.Errorf("%s returned %s: %s", RedactURL(url), resp.Status, Truncate(string(body), 200))
 	}
 	return body, readErr
+}
+
+// GetStatus fetches a URL and returns the body with its HTTP status, without storing
+// it and without treating a non-200 as an error. Callers that need to react to a
+// specific status (a rate limit they should wait out rather than fail on) use this
+// instead of GetWithHeaders.
+func (s *RawStore) GetStatus(ctx context.Context, url string, headers map[string]string) ([]byte, int, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, 0, err
+	}
+	req.Header.Set("User-Agent", s.UserAgent)
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	if err := s.wait(ctx, req.URL.Host); err != nil {
+		return nil, 0, err
+	}
+	resp, err := s.Client.Do(req)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer resp.Body.Close()
+	body, readErr := io.ReadAll(io.LimitReader(resp.Body, 256<<20))
+	return body, resp.StatusCode, readErr
 }

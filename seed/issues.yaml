@@ -14,7 +14,7 @@ groups:
       - code: labor.worker_safety
         name: Worker safety
         description: Unsafe workplaces, injuries and deaths on the job.
-        v1_sources: [osha]
+        v1_sources: [osha, cpr]
       - code: labor.forced_child_labor
         name: Forced and child labor
         description: Child labor findings and forced labor in direct operations.
@@ -43,7 +43,7 @@ groups:
       - code: env.deforestation_biodiversity
         name: Deforestation and biodiversity
         description: Habitat destruction, protected-species harm, land clearing.
-        v1_sources: []
+        v1_sources: [cpr]
   - code: consumer
     name: Consumers
     description: How a company treats the people who buy from it.
@@ -52,7 +52,7 @@ groups:
       - code: consumer.product_safety
         name: Product safety
         description: Recalls and enforcement over unsafe food, drugs, vehicles and goods.
-        v1_sources: [openfda, cpsc, nhtsa]
+        v1_sources: [openfda, cpsc, nhtsa, cpr]
       - code: consumer.fraud_deception
         name: Fraud and deception
         description: Deceptive marketing, billing fraud, criminal consumer fraud.
@@ -85,7 +85,7 @@ groups:
       - code: gov.tax_avoidance
         name: Tax avoidance
         description: Tax-evasion findings and abusive avoidance schemes.
-        v1_sources: []
+        v1_sources: [cpr]
   - code: hr
     name: Human rights
     description: Harm to people beyond the company's own payroll.

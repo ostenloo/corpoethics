@@ -14,11 +14,21 @@ import (
 	"github.com/ostenloo/corpoethics/internal/sources"
 )
 
-// WHD dataset name, configurable for the same reason as the OSHA ones.
+// WHD dataset identifier, confirmed against /v4/datasets on 2026-12-08.
 var (
 	whdAgency  = envOr("DOL_WHD_AGENCY", "whd")
-	whdDataset = envOr("DOL_WHD_DATASET", "whd_whisard")
+	whdDataset = envOr("DOL_WHD_DATASET", "enforcement")
 )
+
+// whdFields are the columns the mapping reads out of the 100-plus the enforcement
+// table carries.
+var whdFields = []string{
+	"case_id", "trade_nm", "legal_name", "cty_nm", "st_cd", "naic_cd",
+	"case_violtn_cnt", "cmp_assd", "ee_violtd_cnt", "bw_atp_amt", "ee_atp_cnt",
+	"findings_start_date", "findings_end_date",
+	"flsa_violtn_cnt", "flsa_bw_atp_amt", "flsa_cmp_assd_amt",
+	"flsa_cl_violtn_cnt", "flsa_cl_minor_cnt", "flsa_cl_cmp_assd_amt",
+}
 
 // WHD is the Wage and Hour Division ingester: wage theft and child labor.
 //
@@ -52,8 +62,8 @@ func (s *WHD) Schedule() string { return "0 6 * * 3" }
 // Fetch pulls compliance actions.
 func (s *WHD) Fetch(ctx context.Context, since time.Time) (sources.RawBatch, error) {
 	batch := sources.RawBatch{RunID: s.RunID}
-	c := newClient(s.Store, s.Log, s.Name(), s.RunID)
-	files, err := c.fetchDataset(ctx, whdAgency, whdDataset, "actions", "findings_end_date", since)
+	c := newClient(s.Store, s.Loader.DB, s.Log, s.Name(), s.RunID)
+	files, err := c.fetchDataset(ctx, whdAgency, whdDataset, "actions", whdFields, since)
 	if err != nil {
 		return batch, err
 	}
@@ -128,7 +138,9 @@ func (s *WHD) incidents(row map[string]any, rawFileID int64) ([]sources.Incident
 	}
 
 	backWages := fieldFloat(row, "bw_atp_amt", "back_wages", "bw_amt")
-	penalties := fieldFloat(row, "cmp_assd_amt", "civil_money_penalties", "cmp_amt")
+	// The live column is `cmp_assd`; the longer names are kept as fallbacks in case
+	// the portal renames it back.
+	penalties := fieldFloat(row, "cmp_assd", "cmp_assd_amt", "civil_money_penalties", "cmp_amt")
 	employees := fieldInt(row, "ee_violtd_cnt", "employees_violated", "ee_atp_cnt")
 	violations := fieldInt(row, "case_violtn_cnt", "violation_count")
 
@@ -236,7 +248,7 @@ func (s *WHD) incidents(row map[string]any, rawFileID int64) ([]sources.Incident
 func whdQuote(row map[string]any, caseID, which string) string {
 	parts := []string{"case_id=" + caseID, "findings=" + which}
 	for _, f := range []string{"legal_name", "trade_nm", "case_violtn_cnt", "bw_atp_amt",
-		"cmp_assd_amt", "ee_violtd_cnt", "flsa_cl_minor_cnt", "flsa_cl_cmp_assd_amt",
+		"cmp_assd", "ee_violtd_cnt", "flsa_cl_minor_cnt", "flsa_cl_cmp_assd_amt",
 		"findings_start_date", "findings_end_date", "st_cd", "naic_cd"} {
 		if v := field(row, f); v != "" {
 			parts = append(parts, f+"="+v)

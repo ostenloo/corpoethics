@@ -14,13 +14,24 @@ import (
 	"github.com/ostenloo/corpoethics/internal/sources"
 )
 
-// OSHA dataset names. They are configurable because DOL's move to the Open Data
-// Portal changed how datasets are addressed and the names cannot be confirmed
-// without a key (docs/source-notes.md).
 var (
 	oshaAgency        = envOr("DOL_OSHA_AGENCY", "osha")
 	oshaInspectionSet = envOr("DOL_OSHA_INSPECTION_DATASET", "osha_inspection")
 	oshaViolationSet  = envOr("DOL_OSHA_VIOLATION_DATASET", "osha_violation")
+)
+
+// The columns each mapping reads. `fields` is the only payload lever the portal
+// offers, and the inspection table carries 36 columns of which 8 are used.
+var (
+	inspectionFields = []string{
+		"activity_nr", "estab_name", "site_state", "naics_code", "sic_code",
+		"insp_type", "open_date", "case_mod_date", "close_conf_date", "close_case_date",
+	}
+	violationFields = []string{
+		"activity_nr", "citation_id", "delete_flag", "viol_type", "issuance_date",
+		"current_penalty", "initial_penalty", "nr_instances", "nr_exposed", "gravity",
+		"final_order_date",
+	}
 )
 
 // OSHA is the worker-safety ingester. An inspection becomes an incident only when it
@@ -52,17 +63,17 @@ func (s *OSHA) Schedule() string { return "0 6 * * 2" }
 // Fetch pulls inspections and their violations.
 func (s *OSHA) Fetch(ctx context.Context, since time.Time) (sources.RawBatch, error) {
 	batch := sources.RawBatch{RunID: s.RunID}
-	c := newClient(s.Store, s.Log, s.Name(), s.RunID)
+	c := newClient(s.Store, s.Loader.DB, s.Log, s.Name(), s.RunID)
 
 	inspections, err := c.fetchDataset(ctx, oshaAgency, oshaInspectionSet,
-		"inspections", "open_date", since)
+		"inspections", inspectionFields, since)
 	if err != nil {
 		return batch, err
 	}
 	batch.Files = append(batch.Files, inspections...)
 
 	violations, err := c.fetchDataset(ctx, oshaAgency, oshaViolationSet,
-		"violations", "issuance_date", since)
+		"violations", violationFields, since)
 	if err != nil {
 		// Without violations the inspections alone carry no finding, so a run that
 		// cannot read them is a failure rather than a thin success.

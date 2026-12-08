@@ -497,9 +497,13 @@ func edgeRecord(b map[string]binding, prop ownershipProp, rawFileID int64) (sour
 	}
 
 	rec := sources.EdgeRecord{
-		ID:        fmt.Sprintf("%s|%s|%s", prop.PID, child, parent),
-		Child:     sources.EntityRef{QID: child, Name: childName, Kind: childKind, CreateIfMissing: true},
-		Parent:    sources.EntityRef{QID: parent, Name: parentName, Kind: db.KindCompany, CreateIfMissing: true},
+		ID: fmt.Sprintf("%s|%s|%s", prop.PID, child, parent),
+		// Both endpoints must already exist from the entity harvest, which only
+		// creates instances of the business, brand, retail-chain and fund classes.
+		// An edge pointing at anything else is rejected and counted rather than
+		// inventing a company for it.
+		Child:     sources.EntityRef{QID: child, Name: childName, Kind: childKind, CreateIfMissing: false},
+		Parent:    sources.EntityRef{QID: parent, Name: parentName, Kind: db.KindCompany, CreateIfMissing: false},
 		Relation:  prop.Relation,
 		RawFileID: &rawFileID,
 	}

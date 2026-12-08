@@ -41,10 +41,32 @@ func TestSeedsLoad(t *testing.T) {
 			t.Errorf("issue %s does not list source %s (have %v)", issue, want, sources[issue])
 		}
 	}
-	// Issues with no v1 source must stay uncovered, not quietly claim a source.
+	// The Corporate Prosecution Registry's crime codes reach further than spec 6.1's
+	// prose suggests: it carries Fraud - Tax, Wildlife, OSHA / Workplace Safety and
+	// FDCA / Food cases as well as the fraud and pollution ones the spec names. Those
+	// issues are listed against cpr because we hold real convictions on them, and
+	// reporting coverage "none" for an issue we have data on would be the worse error.
+	// TestEveryEmittedIssueIsClaimedInTheSeed in internal/sources/cpr keeps the two
+	// in step.
+	for _, covered := range []string{
+		"gov.tax_avoidance", "env.deforestation_biodiversity",
+		"labor.worker_safety", "consumer.product_safety",
+	} {
+		found := false
+		for _, src := range sources[covered] {
+			if src == "cpr" {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("issue %s does not list cpr, though the registry adapter emits it", covered)
+		}
+	}
+
+	// Issues no v1 source covers must stay uncovered, not quietly claim a source.
 	for _, uncovered := range []string{
-		"consumer.privacy_data", "hr.supply_chain_abuse", "animals.welfare",
-		"gov.tax_avoidance", "labor.union_busting", "env.climate",
+		"consumer.privacy_data", "consumer.predatory_finance", "hr.supply_chain_abuse",
+		"animals.welfare", "labor.discrimination", "labor.union_busting", "env.climate",
 	} {
 		if len(sources[uncovered]) != 0 {
 			t.Errorf("issue %s claims v1 sources %v, but the spec has no v1 source for it", uncovered, sources[uncovered])

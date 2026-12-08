@@ -144,3 +144,6 @@ SELECT kind::text, count(*) FROM entities GROUP BY kind ORDER BY kind;
 -- Entities that can carry a score: companies, brands and products. Funds, people and
 -- governments are identified for the graph but never scored.
 SELECT id FROM entities WHERE kind IN ('company', 'brand', 'product');
+
+-- name: EntityByQID
+SELECT id FROM entities WHERE wikidata_qid = $1;

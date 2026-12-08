@@ -2,6 +2,7 @@ package sources
 
 import (
 	"archive/zip"
+	"bufio"
 	"compress/gzip"
 	"encoding/csv"
 	"errors"
@@ -304,4 +305,51 @@ func OpenCSVInZip(path, entryName string, comma rune) (*csv.Reader, map[string]i
 		cols[strings.ToLower(strings.TrimSpace(strings.Trim(h, "\ufeff")))] = i
 	}
 	return r, cols, multiCloser{f, rc}, nil
+}
+
+// OpenLinesInZip opens one named entry inside a zip and returns a buffered line
+// reader. Pipe-delimited bulk files (FEC) are read line by line rather than through
+// encoding/csv, because a few rows carry stray quotes and delimiters inside free-text
+// fields that a strict CSV reader rejects outright.
+func OpenLinesInZip(zipPath, entry string) (*bufio.Reader, io.Closer, error) {
+	f, err := os.Open(zipPath)
+	if err != nil {
+		return nil, nil, err
+	}
+	info, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return nil, nil, err
+	}
+	zr, err := zip.NewReader(f, info.Size())
+	if err != nil {
+		f.Close()
+		return nil, nil, fmt.Errorf("unzip %s: %w", zipPath, err)
+	}
+	var found *zip.File
+	for _, e := range zr.File {
+		if strings.EqualFold(e.Name, entry) {
+			found = e
+			break
+		}
+	}
+	// Bulk files have renamed their inner entry before now, so fall back to the only
+	// .txt in the archive rather than failing the run.
+	if found == nil {
+		for _, e := range zr.File {
+			if strings.HasSuffix(strings.ToLower(e.Name), ".txt") {
+				found = e
+				break
+			}
+		}
+	}
+	if found == nil {
+		return nil, nil, fmt.Errorf("%s has no entry %s", zipPath, entry)
+	}
+	rc, err := found.Open()
+	if err != nil {
+		f.Close()
+		return nil, nil, err
+	}
+	return bufio.NewReaderSize(rc, 1<<20), multiCloser{f, rc}, nil
 }

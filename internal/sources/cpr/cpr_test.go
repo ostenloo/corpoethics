@@ -10,6 +10,7 @@ import (
 
 	"github.com/ostenloo/corpoethics/internal/db"
 	"github.com/ostenloo/corpoethics/internal/score"
+	"github.com/ostenloo/corpoethics/internal/seed"
 	"github.com/ostenloo/corpoethics/internal/sources"
 )
 
@@ -183,6 +184,47 @@ func TestIssueMappingsAreInTheSeededTaxonomy(t *testing.T) {
 		for _, issue := range issues {
 			if !seeded[issue] {
 				t.Errorf("crime code %q maps to %q, which is not in the issue taxonomy", crime, issue)
+			}
+		}
+	}
+}
+
+// TestEveryEmittedIssueIsClaimedInTheSeed keeps the taxonomy honest about what this
+// adapter actually produces. If seed/issues.yaml does not list `cpr` against an issue
+// the adapter emits, the API reports `coverage: "none"` for an issue it holds real
+// convictions on — the system claiming not to have data it has.
+func TestEveryEmittedIssueIsClaimedInTheSeed(t *testing.T) {
+	seeds, err := seed.Load("../../../seed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	claimed := seeds.IssueSources()
+
+	emitted := map[string]bool{}
+	for _, issues := range crimeIssues {
+		for _, issue := range issues {
+			emitted[issue] = true
+		}
+	}
+	for issue := range emitted {
+		listed := false
+		for _, src := range claimed[issue] {
+			if src == "cpr" {
+				listed = true
+			}
+		}
+		if !listed {
+			t.Errorf("the adapter emits %s but seed/issues.yaml does not list cpr against it, "+
+				"so the API would report coverage \"none\" for it", issue)
+		}
+	}
+
+	// And the reverse: the seed must not promise cpr coverage the adapter never
+	// delivers, which would report "good" on an issue nothing looked at.
+	for issue, srcs := range claimed {
+		for _, src := range srcs {
+			if src == "cpr" && !emitted[issue] {
+				t.Errorf("seed/issues.yaml lists cpr against %s, but the adapter never emits it", issue)
 			}
 		}
 	}
