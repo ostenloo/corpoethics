@@ -60,15 +60,18 @@ type setResult struct {
 }
 
 // cmdEval runs the evaluation sets and exits non-zero below the bar (spec 8.1).
+// Pass --drafts to preview metrics against unreviewed draft labels without
+// recording a passing result.
 func cmdEval(ctx context.Context, a *app, args []string) error {
 	only, _ := flagValue(args, "set")
 	if pos := positional(args); len(pos) > 0 && only == "" {
 		only = pos[0]
 	}
+	includeDrafts := hasFlag(args, "drafts")
 
 	var results []setResult
 	if only == "" || only == "ownership" {
-		res, err := a.evalOwnership(ctx)
+		res, err := a.evalOwnership(ctx, includeDrafts)
 		if err != nil {
 			return err
 		}
@@ -77,7 +80,7 @@ func cmdEval(ctx context.Context, a *app, args []string) error {
 		}
 	}
 	if only == "" || only == "party" {
-		res, err := a.evalParties(ctx)
+		res, err := a.evalParties(ctx, includeDrafts)
 		if err != nil {
 			return err
 		}
@@ -128,11 +131,13 @@ func cmdEval(ctx context.Context, a *app, args []string) error {
 	}
 
 	// The result is stored so /v1/meta/coverage can report the golden-set pass rate
-	// without re-running the sets (spec 7).
-	if err := a.db.SetSetting(ctx, "eval_results", map[string]any{
-		"ran_at": time.Now().UTC(), "passed": allPassed, "sets": results,
-	}); err != nil {
-		a.log.Warn("could not store the eval result", "err", err)
+	// without re-running the sets (spec 7). Draft previews never overwrite it.
+	if !includeDrafts {
+		if err := a.db.SetSetting(ctx, "eval_results", map[string]any{
+			"ran_at": time.Now().UTC(), "passed": allPassed, "sets": results,
+		}); err != nil {
+			a.log.Warn("could not store the eval result", "err", err)
+		}
 	}
 
 	if !allPassed {
@@ -144,7 +149,7 @@ func cmdEval(ctx context.Context, a *app, args []string) error {
 
 // evalOwnership checks that each labelled product or brand resolves to the right
 // chain, and that every labelled ownership change is reflected or flagged (8.1).
-func (a *app) evalOwnership(ctx context.Context) (*setResult, error) {
+func (a *app) evalOwnership(ctx context.Context, includeDrafts bool) (*setResult, error) {
 	var labels []OwnershipLabel
 	if err := readGolden("ownership_chains.json", &labels); err != nil {
 		if os.IsNotExist(err) {
@@ -164,7 +169,7 @@ func (a *app) evalOwnership(ctx context.Context) (*setResult, error) {
 	if len(labels) == 0 {
 		return nil, nil
 	}
-	if len(reviewed) == 0 {
+	if len(reviewed) == 0 && !includeDrafts {
 		return &setResult{
 			Name: "ownership chains", Size: len(labels), Passed: false,
 			Metrics: map[string]float64{"reviewed_labels": 0, "draft_labels": float64(drafts)},
@@ -173,7 +178,9 @@ func (a *app) evalOwnership(ctx context.Context) (*setResult, error) {
 				drafts, goldenDir)},
 		}, nil
 	}
-	labels = reviewed
+	if !includeDrafts {
+		labels = reviewed
+	}
 
 	res := setResult{
 		Name: "ownership chains", Size: len(labels),
@@ -236,7 +243,8 @@ func (a *app) evalOwnership(ctx context.Context) (*setResult, error) {
 	} else {
 		res.Metrics["conflicts_flagged"] = 1
 	}
-	res.Passed = res.Metrics["exact_chain"]+1e-9 >= res.Bars["exact_chain"] &&
+	res.Passed = len(reviewed) > 0 &&
+		res.Metrics["exact_chain"]+1e-9 >= res.Bars["exact_chain"] &&
 		res.Metrics["conflicts_flagged"]+1e-9 >= res.Bars["conflicts_flagged"]
 	return &res, nil
 }
@@ -244,7 +252,7 @@ func (a *app) evalOwnership(ctx context.Context) (*setResult, error) {
 // evalParties measures the precision of `auto` matches against the labelled sample,
 // and reports recall (8.1). Precision is the number that gates the deploy: a wrong
 // automatic match attributes someone else's violation to a company.
-func (a *app) evalParties(ctx context.Context) (*setResult, error) {
+func (a *app) evalParties(ctx context.Context, includeDrafts bool) (*setResult, error) {
 	var labels []PartyLabel
 	if err := readGolden("party_matches.json", &labels); err != nil {
 		if os.IsNotExist(err) {
@@ -264,7 +272,7 @@ func (a *app) evalParties(ctx context.Context) (*setResult, error) {
 	if len(labels) == 0 {
 		return nil, nil
 	}
-	if len(reviewed) == 0 {
+	if len(reviewed) == 0 && !includeDrafts {
 		return &setResult{
 			Name: "party matches", Size: len(labels), Passed: false,
 			Metrics: map[string]float64{"reviewed_labels": 0, "draft_labels": float64(drafts)},
@@ -273,7 +281,9 @@ func (a *app) evalParties(ctx context.Context) (*setResult, error) {
 				drafts, goldenDir)},
 		}, nil
 	}
-	labels = reviewed
+	if !includeDrafts {
+		labels = reviewed
+	}
 
 	res := setResult{
 		Name: "party matches", Size: len(labels),
@@ -309,11 +319,11 @@ func (a *app) evalParties(ctx context.Context) (*setResult, error) {
 				label.RawName, label.Source, note(label.Note)))
 			continue
 		}
-		name, err := a.entityName(ctx, result.EntityID)
+		matchedExpected, name, err := a.entityMatchesExpected(ctx, result.EntityID, label.ExpectedEntity)
 		if err != nil {
 			return nil, err
 		}
-		if namesAgree(name, label.ExpectedEntity) {
+		if matchedExpected {
 			autoCorrect++
 		} else {
 			res.Failures = append(res.Failures, fmt.Sprintf(
@@ -333,32 +343,99 @@ func (a *app) evalParties(ctx context.Context) (*setResult, error) {
 	if shouldMatch > 0 {
 		res.Metrics["recall"] = ratio(matched, shouldMatch)
 	}
-	res.Passed = autoTotal > 0 && res.Metrics["auto_precision"]+1e-9 >= res.Bars["auto_precision"]
+	res.Passed = len(reviewed) > 0 && autoTotal > 0 &&
+		res.Metrics["auto_precision"]+1e-9 >= res.Bars["auto_precision"]
 	return &res, nil
 }
 
-// lookupEntity resolves a golden-set input the way a user's input is resolved.
-func (a *app) lookupEntity(ctx context.Context, input, kind string) (uuid.UUID, bool, error) {
-	var kindPtr *string
-	if kind != "" {
-		kindPtr = &kind
+// entityMatchesExpected reports whether the resolved entity agrees with a golden
+// party label — either directly by name, through one of its recorded aliases (e.g.
+// "Toyota" carrying "Toyota Motor Corporation"), or through its controlling lineage
+// (matching a subsidiary rolls up to the expected parent during scoring).
+func (a *app) entityMatchesExpected(ctx context.Context, id *uuid.UUID, expected string) (bool, string, error) {
+	name, err := a.entityName(ctx, id)
+	if err != nil || id == nil {
+		return false, name, err
 	}
-	candidates, err := a.db.SearchEntities(ctx, resolve.Normalize(input), kindPtr, 1)
+	if namesAgree(name, expected) {
+		return true, name, nil
+	}
+	aliases, err := a.db.AliasesForEntity(ctx, *id)
+	if err != nil {
+		return false, name, err
+	}
+	for _, al := range aliases {
+		if namesAgree(al, expected) {
+			return true, name, nil
+		}
+	}
+	chain, err := a.db.Lineage(ctx, *id, a.scoring.Rollup.MaxDepth)
+	if err != nil {
+		return false, name, err
+	}
+	for _, step := range chain {
+		if namesAgree(step.Name, expected) {
+			return true, name, nil
+		}
+	}
+	return false, name, nil
+}
+
+// lookupEntity resolves a golden-set input the way a user's input is resolved.
+// Exact alias matches across any kind take priority over fuzzy matches, and
+// SearchEntities already ranks graph-connected Wikidata entities ahead of orphan
+// stubs.
+func (a *app) lookupEntity(ctx context.Context, input, kind string) (uuid.UUID, bool, error) {
+	norm := resolve.Normalize(input)
+	all, err := a.db.SearchEntities(ctx, norm, nil, 5)
 	if err != nil {
 		return uuid.Nil, false, err
 	}
-	if len(candidates) == 0 {
-		// Fall back to any kind: a label may say "brand" for something stored as a
-		// product.
-		candidates, err = a.db.SearchEntities(ctx, resolve.Normalize(input), nil, 1)
+	// If any exact match exists, prefer the first exact match (SearchEntities
+	// already puts connected/Wikidata entities first; among tied exact matches
+	// with equal connectivity, prefer the requested kind).
+	var exact []db.Candidate
+	for _, c := range all {
+		if c.Score >= 0.999 {
+			exact = append(exact, c)
+		}
+	}
+	if len(exact) > 0 {
+		// Check whether the top-ranked exact match has lineage; if a requested-kind
+		// exact match also exists, prefer it only when it has lineage too or when
+		// the top-ranked match doesn't.
+		topHasLineage := false
+		if ch, err := a.db.Lineage(ctx, exact[0].ID, 1); err == nil && len(ch) > 0 {
+			topHasLineage = true
+		}
+		if kind != "" {
+			for _, c := range exact {
+				if string(c.Kind) != kind {
+					continue
+				}
+				if !topHasLineage {
+					return c.ID, true, nil
+				}
+				if ch, err := a.db.Lineage(ctx, c.ID, 1); err == nil && len(ch) > 0 {
+					return c.ID, true, nil
+				}
+			}
+		}
+		return exact[0].ID, true, nil
+	}
+	if kind != "" {
+		candidates, err := a.db.SearchEntities(ctx, norm, &kind, 1)
 		if err != nil {
 			return uuid.Nil, false, err
 		}
+		if len(candidates) > 0 {
+			return candidates[0].ID, true, nil
+		}
 	}
-	if len(candidates) == 0 {
+	if len(all) == 0 {
 		return uuid.Nil, false, nil
 	}
-	return candidates[0].ID, true, nil
+	return all[0].ID, true, nil
 }
 
 func (a *app) entityName(ctx context.Context, id *uuid.UUID) (string, error) {

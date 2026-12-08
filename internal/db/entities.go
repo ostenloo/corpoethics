@@ -209,6 +209,24 @@ func (d *DB) UpsertAlias(ctx context.Context, entityID uuid.UUID, alias, norm, a
 	return err
 }
 
+// AliasesForEntity returns every recorded alias string for an entity.
+func (d *DB) AliasesForEntity(ctx context.Context, entityID uuid.UUID) ([]string, error) {
+	rows, err := d.Pool.Query(ctx, d.q.get("AliasesForEntity"), entityID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var a string
+		if err := rows.Scan(&a); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
 // Candidate is a possible entity for a raw name, with the score that produced it.
 type Candidate struct {
 	ID           uuid.UUID `json:"entity_id"`

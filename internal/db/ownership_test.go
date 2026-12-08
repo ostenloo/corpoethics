@@ -278,3 +278,32 @@ func TestEffectiveStakeMultipliesAlongPath(t *testing.T) {
 	}
 	t.Fatal("Kit Kat missing from closure")
 }
+
+func TestLineageDeduplicatesRelationsAndCompetingParents(t *testing.T) {
+	ctx := context.Background()
+	g := newGraph(t)
+	// Same parent linked under both subsidiary and product_of must appear once,
+	// and a competing single-edge parent at the same authority must not interleave
+	// into a bogus multi-hop chain while still setting conflict = true.
+	g.edge(t, "Kit Kat", "Nestle", db.RelSubsidiary, g.wikidata, nil, date("2000-01-01"))
+	g.edge(t, "Kit Kat", "Nestle", db.RelProductOf, g.wikidata, nil, date("2000-01-01"))
+	g.edge(t, "Kit Kat", "Claim B", db.RelSubsidiary, g.wikidata, nil, date("2000-01-01"))
+	// Explicit minority stake from the same source suppresses a stake-less edge.
+	g.edge(t, "Nestle", "Pension Co", db.RelStake, g.wikidata, f(16.6), date("2018-01-01"))
+	g.edge(t, "Nestle", "Pension Co", db.RelSubsidiary, g.wikidata, nil, date("2018-01-01"))
+	g.build(t)
+
+	chain, err := g.d.Lineage(ctx, g.ids["Kit Kat"], 12)
+	must(t, err)
+	if len(chain) != 1 || chain[0].Name != "Nestle" {
+		t.Fatalf("lineage = %+v, want single rung [Nestle]", chain)
+	}
+	if !chain[0].Conflict {
+		t.Error("expected conflict = true when competing parent exists at same authority")
+	}
+	desc, err := g.d.DescendantsOf(ctx, g.ids["Pension Co"])
+	must(t, err)
+	if len(desc) != 0 {
+		t.Errorf("minority holder Pension Co has %d descendants, want 0", len(desc))
+	}
+}

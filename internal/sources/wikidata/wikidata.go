@@ -508,9 +508,16 @@ func edgeRecord(b map[string]binding, prop ownershipProp, rawFileID int64) (sour
 		RawFileID: &rawFileID,
 	}
 	if stake := parseFloat(val(b, "stake")); stake != nil && *stake >= 0 && *stake <= 100 {
-		rec.StakePct = stake
+		// Wikidata P1107 (proportion) is normally stored as a decimal fraction in (0, 1]
+		// (e.g. 0.1663 for 16.63%, 0.85 for 85%). Scale fractions to 0..100 so
+		// edge_controls (stake_pct > 50) classifies majority vs minority accurately.
+		v := *stake
+		if v > 0 && v <= 1 {
+			v *= 100
+		}
+		rec.StakePct = &v
 		// A minority holding is a stake, not control (5.2).
-		if *stake <= 50 && rec.Relation == db.RelSubsidiary {
+		if v <= 50 && rec.Relation == db.RelSubsidiary {
 			rec.Relation = db.RelStake
 		}
 	}

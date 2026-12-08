@@ -341,6 +341,23 @@ func TestUserInputResolvesBarcode(t *testing.T) {
 	}
 }
 
+func TestGovernmentAndFundEntitiesNeverAutoMatchParties(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	e.entity("United States Postal Service", "government", "US", "")
+	e.entity("Vanguard Group", "fund", "US", "")
+
+	for _, name := range []string{"UNITED STATES POSTAL SERVICE", "VANGUARD GROUP"} {
+		res, err := e.r.ResolveParty(ctx, name, db.RoleRespondent, resolve.Hints{})
+		if err != nil {
+			t.Fatalf("resolve %s: %v", name, err)
+		}
+		if res.Status == db.MatchAuto || res.Status == db.MatchConfirmed {
+			t.Errorf("%s matched with status %s, want unmatched", name, res.Status)
+		}
+	}
+}
+
 func strp(s string) *string { return &s }
 
 func asOfDate() time.Time {

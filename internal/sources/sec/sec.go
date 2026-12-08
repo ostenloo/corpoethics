@@ -325,14 +325,28 @@ func (s *Source) Parse(ctx context.Context, batch sources.RawBatch) iter.Seq2[so
 	}
 }
 
+var edgarStateSuffix = regexp.MustCompile(`\s+/[A-Z]{2,3}/?\s*$`)
+
+func cleanEDGARName(name string) string {
+	cleaned := strings.TrimSpace(edgarStateSuffix.ReplaceAllString(strings.TrimSpace(name), ""))
+	if cleaned == "" {
+		return strings.TrimSpace(name)
+	}
+	return cleaned
+}
+
 func registrantRecord(reg registrant) sources.EntityRecord {
+	displayName := cleanEDGARName(reg.Name)
 	rec := sources.EntityRecord{
 		ID: fmt.Sprintf("registrant|%010d", reg.CIK),
 		Ref: sources.EntityRef{Scheme: db.SchemeCIK, Value: fmt.Sprintf("%010d", reg.CIK),
-			Name: reg.Name, Kind: db.KindCompany, CreateIfMissing: true},
+			Name: displayName, Kind: db.KindCompany, CreateIfMissing: true},
 		Kind: db.KindCompany,
-		Name: reg.Name,
+		Name: displayName,
 		Keys: map[string]string{db.SchemeCIK: fmt.Sprintf("%010d", reg.CIK)},
+	}
+	if displayName != strings.TrimSpace(reg.Name) && strings.TrimSpace(reg.Name) != "" {
+		rec.Aliases = append(rec.Aliases, sources.Alias{Name: strings.TrimSpace(reg.Name), Type: db.AliasOfficial})
 	}
 	if reg.LEI != "" {
 		rec.Keys[db.SchemeLEI] = strings.ToUpper(reg.LEI)

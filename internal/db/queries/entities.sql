@@ -69,12 +69,18 @@ INSERT INTO entity_aliases (entity_id, alias, norm, alias_type, source_id)
 VALUES ($1, $2, $3, $4, $5)
 ON CONFLICT (entity_id, norm, alias_type) DO NOTHING;
 
+-- name: AliasesForEntity
+SELECT alias FROM entity_aliases WHERE entity_id = $1 ORDER BY alias;
+
 -- name: ExactAliasCandidates
+-- Only scorable corporate kinds (company, brand, product) are matched as incident
+-- parties; funds, governments and people are identified in the graph but never scored.
 SELECT e.id, e.kind::text, e.name, e.country, e.industry_code,
        max(a.alias_type) AS alias_type
 FROM entity_aliases a
 JOIN entities e ON e.id = a.entity_id
 WHERE a.norm = $1
+  AND e.kind IN ('company','brand','product')
 GROUP BY e.id, e.kind, e.name, e.country, e.industry_code;
 
 -- name: FuzzyAliasCandidates
@@ -85,22 +91,26 @@ SELECT e.id, e.kind::text, e.name, e.country, e.industry_code,
 FROM entity_aliases a
 JOIN entities e ON e.id = a.entity_id
 WHERE a.norm % $1
+  AND e.kind IN ('company','brand','product')
 GROUP BY e.id, e.kind, e.name, e.country, e.industry_code
 HAVING max(similarity(a.norm, $1)) >= $2
 ORDER BY score DESC, e.name
 LIMIT $3;
 
 -- name: SearchEntities
--- Typeahead and user product input (5.6): exact alias first, brands and products
--- before companies, then trigram.
+-- Typeahead and user product input (5.6): exact alias first, entities connected in
+-- the ownership graph and backed by Wikidata before orphan stubs, then brands and
+-- products before companies, then trigram.
 SELECT e.id, e.kind::text, e.name, e.country,
        max(CASE WHEN a.norm = $1 THEN 1.0 ELSE similarity(a.norm, $1) END)::real AS score
 FROM entity_aliases a
 JOIN entities e ON e.id = a.entity_id
 WHERE (a.norm = $1 OR a.norm % $1)
   AND ($2::text IS NULL OR e.kind::text = $2)
-GROUP BY e.id, e.kind, e.name, e.country
+GROUP BY e.id, e.kind, e.name, e.country, e.wikidata_qid
 ORDER BY score DESC,
+         EXISTS (SELECT 1 FROM ownership_closure c WHERE c.descendant_id = e.id OR c.ancestor_id = e.id) DESC,
+         (e.wikidata_qid IS NOT NULL) DESC,
          CASE e.kind WHEN 'product' THEN 0 WHEN 'brand' THEN 1 WHEN 'company' THEN 2 ELSE 3 END,
          e.name
 LIMIT $3;

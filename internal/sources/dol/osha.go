@@ -16,8 +16,8 @@ import (
 
 var (
 	oshaAgency        = envOr("DOL_OSHA_AGENCY", "osha")
-	oshaInspectionSet = envOr("DOL_OSHA_INSPECTION_DATASET", "osha_inspection")
-	oshaViolationSet  = envOr("DOL_OSHA_VIOLATION_DATASET", "osha_violation")
+	oshaInspectionSet = envOr("DOL_OSHA_INSPECTION_DATASET", "inspection")
+	oshaViolationSet  = envOr("DOL_OSHA_VIOLATION_DATASET", "violation")
 )
 
 // The columns each mapping reads. `fields` is the only payload lever the portal

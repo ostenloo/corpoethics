@@ -21,17 +21,24 @@ DELETE FROM ownership_closure;
 -- Depth-1 seed for level-by-level BFS closure. Expanding one depth at a time with
 -- ON CONFLICT DO NOTHING avoids exponential path blowup on dense DAGs and cycles
 -- while preserving shortest-path-first, highest-effective-stake semantics (5.2).
+-- An explicit minority stake at the same or higher authority suppresses a stake-less
+-- duplicate edge (e.g. Wikidata P127 16% stake paired with stake-less P1830).
 INSERT INTO ownership_closure (ancestor_id, descendant_id, depth, path, effective_stake, acquired_on)
-SELECT DISTINCT ON (parent_id, child_id)
-       parent_id,
-       child_id,
+SELECT DISTINCT ON (c.parent_id, c.child_id)
+       c.parent_id,
+       c.child_id,
        1::smallint,
-       ARRAY[parent_id, child_id]::uuid[],
-       coalesce(stake_pct, 100) / 100.0,
-       valid_from
-FROM ownership_consensus
-WHERE chosen
-ORDER BY parent_id, child_id, (coalesce(stake_pct, 100) / 100.0) DESC;
+       ARRAY[c.parent_id, c.child_id]::uuid[],
+       coalesce(c.stake_pct, 100) / 100.0,
+       c.valid_from
+FROM ownership_consensus c
+WHERE c.chosen
+  AND NOT EXISTS (
+    SELECT 1 FROM ownership_consensus m
+    WHERE m.child_id = c.child_id AND m.parent_id = c.parent_id
+      AND NOT m.controlling AND m.authority >= c.authority
+  )
+ORDER BY c.parent_id, c.child_id, (coalesce(c.stake_pct, 100) / 100.0) DESC;
 
 -- name: BuildClosureStep
 INSERT INTO ownership_closure (ancestor_id, descendant_id, depth, path, effective_stake, acquired_on)
@@ -46,6 +53,11 @@ FROM ownership_closure w
 JOIN ownership_consensus p ON p.parent_id = w.descendant_id AND p.chosen
 WHERE w.depth = ($1::smallint - 1)
   AND NOT (p.child_id = ANY(w.path))
+  AND NOT EXISTS (
+    SELECT 1 FROM ownership_consensus m
+    WHERE m.child_id = p.child_id AND m.parent_id = p.parent_id
+      AND NOT m.controlling AND m.authority >= p.authority
+  )
 ORDER BY w.ancestor_id, p.child_id,
          (w.effective_stake * coalesce(p.stake_pct, 100) / 100.0) DESC
 ON CONFLICT (ancestor_id, descendant_id) DO NOTHING;
@@ -76,17 +88,89 @@ ORDER BY chosen DESC, authority DESC;
 
 -- name: Lineage
 -- Ordered chain from the entity up to its ultimate parent (GET /lineage).
+-- Uses an index lookup on ownership_consensus_child_idx at each hop, collapses
+-- multiple relations for the same (child, parent) pair (e.g. subsidiary +
+-- product_of), and selects one primary controlling parent per rung while
+-- preserving the conflict flag.
 WITH RECURSIVE up AS (
-  SELECT c.child_id, c.parent_id, c.relation, c.stake_pct, c.valid_from,
-         c.sources, c.conflict, 1 AS depth, ARRAY[c.child_id, c.parent_id]::uuid[] AS path
-  FROM ownership_consensus c
-  WHERE c.child_id = $1 AND c.chosen
+  SELECT $1::uuid AS child_id, p.parent_id, p.relation, p.stake_pct, p.valid_from,
+         p.sources, p.conflict, 1 AS depth, ARRAY[$1::uuid, p.parent_id]::uuid[] AS path
+  FROM (
+    SELECT c.parent_id,
+           (array_agg(c.relation ORDER BY CASE c.relation
+              WHEN 'subsidiary' THEN 1
+              WHEN 'brand_of'   THEN 2
+              WHEN 'product_of' THEN 3
+              ELSE 4 END))[1] AS relation,
+           max(c.stake_pct) AS stake_pct,
+           max(c.valid_from) AS valid_from,
+           max(c.authority) AS authority,
+           count(DISTINCT c.relation) AS edge_count,
+           bool_or(c.conflict) AS conflict,
+           array_agg(DISTINCT src) AS sources,
+           min(CASE c.relation
+              WHEN 'subsidiary' THEN 1
+              WHEN 'brand_of'   THEN 2
+              WHEN 'product_of' THEN 3
+              ELSE 4 END) AS rel_rank
+    FROM ownership_consensus c, LATERAL unnest(c.sources) AS src
+    WHERE c.child_id = $1 AND c.chosen
+      AND NOT EXISTS (
+        SELECT 1 FROM ownership_consensus m
+        WHERE m.child_id = c.child_id AND m.parent_id = c.parent_id
+          AND NOT m.controlling AND m.authority >= c.authority
+      )
+    GROUP BY c.parent_id
+    ORDER BY authority DESC,
+             coalesce(array_length(array_agg(DISTINCT src), 1), 0) DESC,
+             edge_count DESC,
+             valid_from DESC NULLS LAST,
+             rel_rank ASC,
+             stake_pct DESC NULLS LAST,
+             c.parent_id
+    LIMIT 1
+  ) p
   UNION ALL
-  SELECT c.child_id, c.parent_id, c.relation, c.stake_pct, c.valid_from,
-         c.sources, c.conflict, up.depth + 1, up.path || c.parent_id
+  SELECT up.parent_id, p.parent_id, p.relation, p.stake_pct, p.valid_from,
+         p.sources, p.conflict, up.depth + 1, up.path || p.parent_id
   FROM up
-  JOIN ownership_consensus c ON c.child_id = up.parent_id AND c.chosen
-  WHERE up.depth < $2 AND NOT (c.parent_id = ANY(up.path))
+  CROSS JOIN LATERAL (
+    SELECT c.parent_id,
+           (array_agg(c.relation ORDER BY CASE c.relation
+              WHEN 'subsidiary' THEN 1
+              WHEN 'brand_of'   THEN 2
+              WHEN 'product_of' THEN 3
+              ELSE 4 END))[1] AS relation,
+           max(c.stake_pct) AS stake_pct,
+           max(c.valid_from) AS valid_from,
+           max(c.authority) AS authority,
+           count(DISTINCT c.relation) AS edge_count,
+           bool_or(c.conflict) AS conflict,
+           array_agg(DISTINCT src) AS sources,
+           min(CASE c.relation
+              WHEN 'subsidiary' THEN 1
+              WHEN 'brand_of'   THEN 2
+              WHEN 'product_of' THEN 3
+              ELSE 4 END) AS rel_rank
+    FROM ownership_consensus c, LATERAL unnest(c.sources) AS src
+    WHERE c.child_id = up.parent_id AND c.chosen
+      AND NOT (c.parent_id = ANY(up.path))
+      AND NOT EXISTS (
+        SELECT 1 FROM ownership_consensus m
+        WHERE m.child_id = c.child_id AND m.parent_id = c.parent_id
+          AND NOT m.controlling AND m.authority >= c.authority
+      )
+    GROUP BY c.parent_id
+    ORDER BY authority DESC,
+             coalesce(array_length(array_agg(DISTINCT src), 1), 0) DESC,
+             edge_count DESC,
+             valid_from DESC NULLS LAST,
+             rel_rank ASC,
+             stake_pct DESC NULLS LAST,
+             c.parent_id
+    LIMIT 1
+  ) p
+  WHERE up.depth < $2
 )
 SELECT up.depth, up.parent_id, e.name, e.kind::text, up.relation, up.stake_pct,
        up.valid_from, up.sources, up.conflict
