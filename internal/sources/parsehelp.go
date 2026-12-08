@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // OpenCSV opens a .csv, .csv.gz or .zip raw file and returns a reader over its rows
@@ -98,13 +99,23 @@ func (r Row) Has(col string) bool {
 	return ok
 }
 
-// Str returns a trimmed column value, or "" when the column is absent or short.
+// CleanUTF8 strips NUL bytes and invalid UTF-8 sequences that Postgres text columns
+// reject (SQLSTATE 22021), which occasionally appear in bulk agency exports.
+func CleanUTF8(s string) string {
+	if !strings.ContainsRune(s, 0) && utf8.ValidString(s) {
+		return s
+	}
+	s = strings.ReplaceAll(s, "\x00", "")
+	return strings.ToValidUTF8(s, "")
+}
+
+// Str returns a trimmed, valid-UTF-8 column value, or "" when absent or short.
 func (r Row) Str(col string) string {
 	i, ok := r.cols[strings.ToLower(col)]
 	if !ok || i >= len(r.rec) {
 		return ""
 	}
-	return strings.TrimSpace(r.rec[i])
+	return strings.TrimSpace(CleanUTF8(r.rec[i]))
 }
 
 // First returns the first non-empty value among the given columns, which lets an

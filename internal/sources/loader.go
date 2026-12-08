@@ -193,6 +193,7 @@ func (l *Loader) resolveUncached(ctx context.Context, tx pgx.Tx, ref EntityRef) 
 }
 
 func (l *Loader) insertEntity(ctx context.Context, tx pgx.Tx, kind db.Kind, name string) (uuid.UUID, error) {
+	name = CleanUTF8(name)
 	var id uuid.UUID
 	err := tx.QueryRow(ctx, l.DB.SQL("InsertEntity"), string(kind), name,
 		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil).Scan(&id)
@@ -203,6 +204,7 @@ func (l *Loader) insertEntity(ctx context.Context, tx pgx.Tx, kind db.Kind, name
 }
 
 func (l *Loader) insertAlias(ctx context.Context, tx pgx.Tx, id uuid.UUID, alias, aliasType string) error {
+	alias = CleanUTF8(alias)
 	norm := resolve.Normalize(alias)
 	if norm == "" {
 		return nil
@@ -329,10 +331,10 @@ func (l *Loader) loadIncident(ctx context.Context, tx pgx.Tx, r IncidentRecord) 
 
 	var id uuid.UUID
 	err := tx.QueryRow(ctx, l.DB.SQL("UpsertIncident"),
-		r.Title, r.Summary, r.Status, severity, basis, r.OccurredFrom, r.OccurredTo,
+		CleanUTF8(r.Title), CleanUTF8(r.Summary), r.Status, severity, basis, r.OccurredFrom, r.OccurredTo,
 		r.AnnouncedOn, r.Facts.PenaltyUSD, r.Facts.AffectedCount,
-		nullIfEmpty(r.Agency), nullIfEmpty(r.Jurisdiction), nullIfEmpty(r.Country),
-		"structured", nil, confidence, dedupeKey, l.SourceID, r.ID).Scan(&id)
+		nullIfEmpty(CleanUTF8(r.Agency)), nullIfEmpty(CleanUTF8(r.Jurisdiction)), nullIfEmpty(CleanUTF8(r.Country)),
+		"structured", nil, confidence, CleanUTF8(dedupeKey), l.SourceID, CleanUTF8(r.ID)).Scan(&id)
 	if err != nil {
 		return fmt.Errorf("upsert incident %s: %w", r.ID, err)
 	}
@@ -350,24 +352,25 @@ func (l *Loader) loadIncident(ctx context.Context, tx pgx.Tx, r IncidentRecord) 
 			e.RawFileID = r.RawFileID
 		}
 		var evID int64
-		if err := tx.QueryRow(ctx, l.DB.SQL("UpsertEvidence"), id, e.URL, e.Publisher,
-			e.PublishedOn, e.ArchivedURL, e.Quote, e.Verified, e.RawFileID).Scan(&evID); err != nil {
+		if err := tx.QueryRow(ctx, l.DB.SQL("UpsertEvidence"), id, CleanUTF8(e.URL), cleanPtr(e.Publisher),
+			e.PublishedOn, cleanPtr(e.ArchivedURL), CleanUTF8(e.Quote), e.Verified, e.RawFileID).Scan(&evID); err != nil {
 			return fmt.Errorf("incident %s evidence: %w", r.ID, err)
 		}
 	}
 
 	// Parties land unmatched; the resolve stage attaches them to entities (5.3).
 	for _, p := range r.Parties {
-		if p.RawName == "" {
+		rawName := CleanUTF8(p.RawName)
+		if rawName == "" {
 			continue
 		}
 		role := p.Role
 		if role == "" {
 			role = db.RoleRespondent
 		}
-		if _, err := tx.Exec(ctx, l.DB.SQL("UpsertParty"), id, p.RawName, role,
+		if _, err := tx.Exec(ctx, l.DB.SQL("UpsertParty"), id, rawName, role,
 			nil, nil, nil, db.MatchUnmatched); err != nil {
-			return fmt.Errorf("incident %s party %q: %w", r.ID, p.RawName, err)
+			return fmt.Errorf("incident %s party %q: %w", r.ID, rawName, err)
 		}
 	}
 	return nil
@@ -428,4 +431,12 @@ func nullIfEmpty(s string) *string {
 		return nil
 	}
 	return &s
+}
+
+func cleanPtr(s *string) *string {
+	if s == nil {
+		return nil
+	}
+	v := CleanUTF8(*s)
+	return &v
 }

@@ -114,3 +114,15 @@ func trimSpace(s string) string {
 	}
 	return s
 }
+
+func TestCleanUTF8StripsNulAndInvalidBytes(t *testing.T) {
+	if got := sources.CleanUTF8("ACME\x00 CORP"); got != "ACME CORP" {
+		t.Errorf("CleanUTF8(nul) = %q, want %q", got, "ACME CORP")
+	}
+	if got := sources.CleanUTF8("Speedy\xffs Truck Stop"); got != "Speedys Truck Stop" {
+		t.Errorf("CleanUTF8(invalid) = %q, want %q", got, "Speedys Truck Stop")
+	}
+	if got := sources.CleanUTF8("Nestlé S.A."); got != "Nestlé S.A." {
+		t.Errorf("CleanUTF8(valid utf8) = %q, want unchanged", got)
+	}
+}
