@@ -81,7 +81,7 @@ func (r *Resolver) ResolveParty(ctx context.Context, rawName, role string, h Hin
 	// The incident is linked to the brand with the franchisee role, which scoring
 	// weights down, rather than being charged to the brand owner in full (5.3).
 	if brand, ok := FranchiseBrand(rawName); ok {
-		if res, err := r.matchName(ctx, brand, h); err != nil {
+		if res, err := r.matchName(ctx, brand, h, true); err != nil {
 			return Result{}, err
 		} else if res.Status == db.MatchAuto {
 			res.Role = db.RoleFranchisee
@@ -89,11 +89,14 @@ func (r *Resolver) ResolveParty(ctx context.Context, rawName, role string, h Hin
 		}
 	}
 
-	return r.matchName(ctx, rawName, h)
+	return r.matchName(ctx, rawName, h, false)
 }
 
-// matchName runs the alias tiers for one name.
-func (r *Resolver) matchName(ctx context.Context, name string, h Hints) (Result, error) {
+// matchName runs the alias tiers for one name. When allowBrands is false (normal
+// corporate respondent resolution), only `company` entities can auto-match: a hit
+// against a standalone grocery/consumer brand (e.g. OFF "Allen" or "Ks") is routed
+// to review rather than auto-attributed to a legal defendant.
+func (r *Resolver) matchName(ctx context.Context, name string, h Hints, allowBrands bool) (Result, error) {
 	norm := Normalize(name)
 	if norm == "" {
 		return Result{Status: db.MatchUnmatched}, nil
@@ -103,6 +106,14 @@ func (r *Resolver) matchName(ctx context.Context, name string, h Hints) (Result,
 	exact, err := r.DB.ExactAliasCandidates(ctx, norm)
 	if err != nil {
 		return Result{}, err
+	}
+	if !allowBrands && len(exact) > 0 {
+		companies := onlyCompanies(exact)
+		if len(companies) == 0 {
+			return Result{Status: db.MatchNeedsReview, Method: db.MethodExactAlias,
+				Candidates: trim(exact, r.Cfg.Resolution.ReviewCandidates)}, nil
+		}
+		exact = companies
 	}
 	switch len(exact) {
 	case 1:
@@ -132,6 +143,14 @@ func (r *Resolver) matchName(ctx context.Context, name string, h Hints) (Result,
 	if len(fuzzy) == 0 {
 		return Result{Status: db.MatchUnmatched}, nil
 	}
+	if !allowBrands {
+		companies := onlyCompanies(fuzzy)
+		if len(companies) == 0 {
+			return Result{Status: db.MatchNeedsReview, Method: db.MethodFuzzy,
+				Candidates: trim(fuzzy, r.Cfg.Resolution.ReviewCandidates)}, nil
+		}
+		fuzzy = companies
+	}
 	best := fuzzy[0]
 	if best.Score >= r.Cfg.Resolution.FuzzyAutoMin && len(r.compatible([]db.Candidate{best}, h)) == 1 {
 		// A clear winner is only automatic when nothing else is nearly as close.
@@ -143,6 +162,16 @@ func (r *Resolver) matchName(ctx context.Context, name string, h Hints) (Result,
 	}
 	return Result{Status: db.MatchNeedsReview, Method: db.MethodFuzzy,
 		Candidates: trim(fuzzy, r.Cfg.Resolution.ReviewCandidates)}, nil
+}
+
+func onlyCompanies(candidates []db.Candidate) []db.Candidate {
+	out := make([]db.Candidate, 0, len(candidates))
+	for _, c := range candidates {
+		if c.Kind == db.KindCompany {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // compatible filters candidates whose country or industry contradicts the record.

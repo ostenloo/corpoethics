@@ -358,6 +358,32 @@ func TestGovernmentAndFundEntitiesNeverAutoMatchParties(t *testing.T) {
 	}
 }
 
+func TestTickerAliasAndStandaloneBrandNeverAutoMatchCorporateParty(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	etf := e.entity("ProShares Trust II", "company", "US", "")
+	if err := e.d.UpsertAlias(ctx, etf, "YCL", resolve.Normalize("YCL"), db.AliasTicker, e.src); err != nil {
+		t.Fatalf("ticker alias: %v", err)
+	}
+	e.entity("Allen", "brand", "CA", "")
+
+	res, err := e.r.ResolveParty(ctx, "YCL Corp.", db.RoleRespondent, resolve.Hints{})
+	if err != nil {
+		t.Fatalf("resolve YCL: %v", err)
+	}
+	if res.Status == db.MatchAuto {
+		t.Errorf("YCL Corp. auto-matched ticker alias (got %v), want unmatched", res.EntityID)
+	}
+
+	res, err = e.r.ResolveParty(ctx, "THE ALLEN COMPANY", db.RoleRespondent, resolve.Hints{})
+	if err != nil {
+		t.Fatalf("resolve Allen: %v", err)
+	}
+	if res.Status == db.MatchAuto {
+		t.Errorf("THE ALLEN COMPANY auto-matched standalone brand, want needs_review")
+	}
+}
+
 func strp(s string) *string { return &s }
 
 func asOfDate() time.Time {

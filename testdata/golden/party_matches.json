@@ -1,6 +1,6 @@
 [
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Wright State University",
   "expected_entity": "",
@@ -8,7 +8,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Kent Distributor, Inc.",
   "expected_entity": "",
@@ -16,7 +16,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Societe Generale Private Banking (Suisse) SA",
   "expected_entity": "",
@@ -24,7 +24,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Seiler Instrument & Manufacturing, Inc.",
   "expected_entity": "",
@@ -32,7 +32,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Paxful Holdings, Inc.",
   "expected_entity": "",
@@ -40,7 +40,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Prime Holdings International, Inc.",
   "expected_entity": "",
@@ -48,7 +48,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "The Haggard Company, Inc.",
   "expected_entity": "",
@@ -56,7 +56,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Sonag Company, Inc.",
   "expected_entity": "",
@@ -64,7 +64,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Cornerstone Plaza, Inc.",
   "expected_entity": "",
@@ -72,7 +72,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Comprehensive Outpatient Services, Inc.",
   "expected_entity": "",
@@ -80,7 +80,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Afghan International Trucking",
   "expected_entity": "",
@@ -88,7 +88,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Cambridge International Systems, Inc.",
   "expected_entity": "",
@@ -96,7 +96,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Black Diamond Coal, LLC",
   "expected_entity": "",
@@ -104,7 +104,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Henderson Amusement, Inc.",
   "expected_entity": "",
@@ -112,7 +112,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Quadrant Magnetics, LLC",
   "expected_entity": "",
@@ -120,7 +120,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Technology Integration Group",
   "expected_entity": "",
@@ -128,7 +128,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "CNH Frances S.A.",
   "expected_entity": "",
@@ -136,14 +136,14 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Chevron",
   "expected_entity": "Chevron Corporation",
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Al-Haramain Islamic Foundation, Inc.",
   "expected_entity": "",
@@ -151,7 +151,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Broadcom Voice & Data, Inc.",
   "expected_entity": "",
@@ -159,7 +159,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "King Wood Imports",
   "expected_entity": "",
@@ -167,7 +167,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Arthur A. Watson & Co., Inc.",
   "expected_entity": "",
@@ -175,15 +175,14 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Omega Protein, Inc.",
-  "expected_entity": "",
-  "unmatchable": true,
-  "note": "drafted from the registry's COMPANY field; verify against the case record"
+  "expected_entity": "Omega Protein",
+  "note": "subsidiary of Cooke Inc."
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Riverside Seat Co.",
   "expected_entity": "",
@@ -191,7 +190,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Love Irrigation, Inc.",
   "expected_entity": "",
@@ -199,7 +198,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Bavarian Inn, Inc.",
   "expected_entity": "",
@@ -207,7 +206,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Health Finance and Marketing, Inc.",
   "expected_entity": "",
@@ -215,7 +214,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Certified Environmental Services, Inc.",
   "expected_entity": "",
@@ -223,7 +222,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "MCNEIL-PPC, INC.",
   "expected_entity": "",
@@ -231,7 +230,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Greenway Energy, LLC",
   "expected_entity": "",
@@ -239,7 +238,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Red Samurai Sushi, Inc.",
   "expected_entity": "",
@@ -247,7 +246,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Moody Motor Co., Inc.",
   "expected_entity": "",
@@ -255,7 +254,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "SWEPCO Tube Corp. Inc.",
   "expected_entity": "",
@@ -263,7 +262,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Serono, Inc.",
   "expected_entity": "",
@@ -271,7 +270,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Tokai Kogyo Co., Ltd.",
   "expected_entity": "",
@@ -279,7 +278,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Paradise Village Car Care Center, Inc.",
   "expected_entity": "",
@@ -287,7 +286,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Grede, LLC",
   "expected_entity": "",
@@ -295,15 +294,14 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Maximus",
-  "expected_entity": "",
-  "unmatchable": true,
-  "note": "drafted from the registry's COMPANY field; verify against the case record"
+  "expected_entity": "Maximus",
+  "note": "NYSE:MMS (CIK 0001032220)"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Gotbit Consulting, LLC",
   "expected_entity": "",
@@ -311,7 +309,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "East Coast Capital Co. LLC",
   "expected_entity": "",
@@ -319,7 +317,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "C'est Toi Jeans, Inc.",
   "expected_entity": "",
@@ -327,7 +325,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "FC Young & Co.",
   "expected_entity": "",
@@ -335,7 +333,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Condor Systems, Inc.",
   "expected_entity": "",
@@ -343,7 +341,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "S & R Medical Enterprise, LLC",
   "expected_entity": "",
@@ -351,7 +349,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Advanced Inventory Management, Inc.",
   "expected_entity": "",
@@ -359,7 +357,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Tailor Made Compounding, LLC",
   "expected_entity": "",
@@ -367,7 +365,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Axion Specialty Contracting, LLC",
   "expected_entity": "",
@@ -375,7 +373,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Silver Star Construction, LLC",
   "expected_entity": "",
@@ -383,7 +381,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Moorpark Ventures",
   "expected_entity": "",
@@ -391,7 +389,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Advanced Dental Consulting, Inc.",
   "expected_entity": "",
@@ -399,7 +397,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Colfax Treating Co., LLC",
   "expected_entity": "",
@@ -407,7 +405,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Oakmont Environmental, Inc.",
   "expected_entity": "",
@@ -415,7 +413,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Blue Jaunte Co. Inc.",
   "expected_entity": "",
@@ -423,7 +421,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "LG Display America, Inc.,LG Display Co., Ltd.",
   "expected_entity": "",
@@ -431,15 +429,14 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Johnson Controls, Inc.",
-  "expected_entity": "",
-  "unmatchable": true,
-  "note": "drafted from the registry's COMPANY field; verify against the case record"
+  "expected_entity": "Johnson Controls",
+  "note": "NYSE:JCI (CIK 0000833444)"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Xplor Energy SPV-1, Inc.",
   "expected_entity": "",
@@ -447,7 +444,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Beacon Career Institute",
   "expected_entity": "",
@@ -455,7 +452,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Transamerica Express of Miami",
   "expected_entity": "",
@@ -463,7 +460,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "GPOMCT Grupo Empresarial S.A. de C.V.",
   "expected_entity": "",
@@ -471,7 +468,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Nautilus Hyosung Holdings, Inc.",
   "expected_entity": "",
@@ -479,7 +476,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Coral Technology, Inc.",
   "expected_entity": "",
@@ -487,7 +484,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Green Circle Growers, Inc.",
   "expected_entity": "",
@@ -495,7 +492,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Earthly Mineral Solutions, Inc.",
   "expected_entity": "",
@@ -503,7 +500,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Wiley Sanders Truck Lines, Inc.",
   "expected_entity": "",
@@ -511,7 +508,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "VAW Carbon GmbH",
   "expected_entity": "",
@@ -519,14 +516,14 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Duke Energy Carolinas, LLC",
   "expected_entity": "Duke Energy Corporation",
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "ABI's Clinic, Ltd.",
   "expected_entity": "",
@@ -534,15 +531,14 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Reckitt Benckiser Group plc",
-  "expected_entity": "",
-  "unmatchable": true,
-  "note": "drafted from the registry's COMPANY field; verify against the case record"
+  "expected_entity": "Reckitt",
+  "note": "LSE:RKT (Q1190881)"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "High Performance Ropes of America, Inc.",
   "expected_entity": "",
@@ -550,7 +546,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Turismo Nautico del Mar de Cortes",
   "expected_entity": "",
@@ -558,7 +554,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Holy House Shipping AB",
   "expected_entity": "",
@@ -566,7 +562,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Midsouth Auto Brokers, Inc.",
   "expected_entity": "",
@@ -574,7 +570,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Complete Business Solutions Group, Inc.",
   "expected_entity": "",
@@ -582,22 +578,21 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Toyota Motor Corp.",
   "expected_entity": "Toyota Motor Corporation",
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Vitol, Inc.",
-  "expected_entity": "",
-  "unmatchable": true,
-  "note": "drafted from the registry's COMPANY field; verify against the case record"
+  "expected_entity": "Vitol",
+  "note": "Q687365"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Connoisseur Brands, Ltd.",
   "expected_entity": "",
@@ -605,7 +600,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Healthease of Florida, Inc.",
   "expected_entity": "",
@@ -613,7 +608,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Corpus Christi Day Cruise, Ltd.",
   "expected_entity": "",
@@ -621,7 +616,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Kloud9nine, LLC",
   "expected_entity": "",
@@ -629,7 +624,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "American Lard, LTD",
   "expected_entity": "",
@@ -637,7 +632,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Chi Mei Optoelectronics",
   "expected_entity": "",
@@ -645,7 +640,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Pro Diesel, Inc.",
   "expected_entity": "",
@@ -653,7 +648,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Vallmar Studios, LLC",
   "expected_entity": "",
@@ -661,7 +656,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Comet Floor Case Associates, Inc.",
   "expected_entity": "",
@@ -669,7 +664,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Chemnutra, Inc.",
   "expected_entity": "",
@@ -677,7 +672,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Wright Medical Technology, Inc.",
   "expected_entity": "",
@@ -685,7 +680,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "GWC Valve International, Inc.",
   "expected_entity": "",
@@ -693,7 +688,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Ridglea Complex Management, Inc.",
   "expected_entity": "",
@@ -701,7 +696,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Nishi-Nippon Railroad Co., Ltd.",
   "expected_entity": "",
@@ -709,7 +704,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Erman Corp., Inc.",
   "expected_entity": "",
@@ -717,7 +712,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "LLC Wholesale Supply, LLC",
   "expected_entity": "",
@@ -725,7 +720,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Mercantil Bank (Schweiz) AG",
   "expected_entity": "",
@@ -733,7 +728,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Gremex Shipping S.A. de C.V.",
   "expected_entity": "",
@@ -741,14 +736,14 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Merck Sharp & Dohme Corp.",
   "expected_entity": "Merck & Co., Inc.",
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Jefferies Group, LLC",
   "expected_entity": "",
@@ -756,7 +751,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Technip USA, Inc.",
   "expected_entity": "",
@@ -764,7 +759,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "American Pallet Recycling, LLC",
   "expected_entity": "",
@@ -772,7 +767,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "STAG ARMS, LLC.",
   "expected_entity": "",
@@ -780,7 +775,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "PetroChina International America, Inc.",
   "expected_entity": "",
@@ -788,7 +783,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "White Buck Coal Co.",
   "expected_entity": "",
@@ -796,7 +791,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "HP Boston Building, LLC",
   "expected_entity": "",
@@ -804,7 +799,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "NHK Spring Co., Ltd.",
   "expected_entity": "",
@@ -812,23 +807,21 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "SM Energy Co.",
-  "expected_entity": "",
-  "unmatchable": true,
-  "note": "drafted from the registry's COMPANY field; verify against the case record"
+  "expected_entity": "SM Energy Co",
+  "note": "NYSE:SM (CIK 0000893538)"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "UBS AG",
-  "expected_entity": "",
-  "unmatchable": true,
-  "note": "drafted from the registry's COMPANY field; verify against the case record"
+  "expected_entity": "UBS",
+  "note": "NYSE:UBS (Q193199)"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Frontier Gaming, Inc.",
   "expected_entity": "",
@@ -836,7 +829,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "OHM Pharmacy Services, Inc.",
   "expected_entity": "",
@@ -844,7 +837,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "4628 Group, Inc.",
   "expected_entity": "",
@@ -852,7 +845,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "The Gallup Organization",
   "expected_entity": "",
@@ -860,7 +853,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Builder's Concrete & Supply",
   "expected_entity": "",
@@ -868,7 +861,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "AQ Pharmaceuticals",
   "expected_entity": "",
@@ -876,7 +869,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "ESC BRANDS, LLC",
   "expected_entity": "",
@@ -884,7 +877,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "BANGOR BOROUGH",
   "expected_entity": "",
@@ -892,7 +885,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "CANDLERIDGE OIL",
   "expected_entity": "",
@@ -900,15 +893,14 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "STEEL OF WEST VIRGINIA",
-  "expected_entity": "",
-  "unmatchable": true,
-  "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
+  "expected_entity": "Steel of West Virginia, Inc.",
+  "note": "SEC EX-21 subsidiary of Steel Dynamics"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "KERR GROUP LLC",
   "expected_entity": "",
@@ -916,7 +908,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "REA MAGNET WIRE CO.",
   "expected_entity": "",
@@ -924,7 +916,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "WISE GARAGE, INC.",
   "expected_entity": "",
@@ -932,7 +924,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "WASHINGTON UNIVERSITY",
   "expected_entity": "",
@@ -940,7 +932,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "HEALTH CARE, INC",
   "expected_entity": "",
@@ -948,7 +940,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "Winslow Township Municipal Utility",
   "expected_entity": "",
@@ -956,7 +948,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "BROWNING-FERRIS INDUSTRIES, INC.",
   "expected_entity": "",
@@ -964,14 +956,14 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "CORTEVA AGRISCIENCE R&D DIVISION",
   "expected_entity": "Corteva, Inc.",
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "SAFETY KLEEN SYSTEMS, INC",
   "expected_entity": "",
@@ -979,7 +971,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "Smith Petroleum, LLC",
   "expected_entity": "",
@@ -987,7 +979,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "INTERNATIONAL PANELING PRODUCTS, INC.",
   "expected_entity": "",
@@ -995,7 +987,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "FLAGG RANCH VILLAGE",
   "expected_entity": "",
@@ -1003,7 +995,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "Essential Oil Research Farm LLC",
   "expected_entity": "",
@@ -1011,7 +1003,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "MINNESOTA BREWING COMPANY",
   "expected_entity": "",
@@ -1019,7 +1011,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "Madison Industries, Inc.",
   "expected_entity": "",
@@ -1027,14 +1019,14 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "WAL-MART TRANSPORTATION LLC",
   "expected_entity": "Walmart Inc.",
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "COTTER CORPORATION",
   "expected_entity": "",
@@ -1042,7 +1034,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "WOODSTREAM CORP",
   "expected_entity": "",
@@ -1050,7 +1042,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "CHEMICAL LEAMAN TANK LINES, INC.",
   "expected_entity": "",
@@ -1058,7 +1050,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "Antonio Lombardo SB",
   "expected_entity": "",
@@ -1066,7 +1058,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "RAINBOW PAINT AND COATINGS, INC.",
   "expected_entity": "",
@@ -1074,7 +1066,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "BOB TAYLOR CHEVY, GEO, JEEP, EAGLE",
   "expected_entity": "",
@@ -1082,7 +1074,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "Highland Plating Company",
   "expected_entity": "",
@@ -1090,7 +1082,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "Foust Dairy",
   "expected_entity": "",
@@ -1098,7 +1090,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "HOLNAM, INC.",
   "expected_entity": "",
@@ -1106,7 +1098,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "CITY OF CALLAWAY WATER SYSTEM",
   "expected_entity": "",
@@ -1114,7 +1106,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "QUESTA VERDE M/N",
   "expected_entity": "",
@@ -1122,7 +1114,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "PRASA Mayaguez WWTP",
   "expected_entity": "",
@@ -1130,7 +1122,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "MARTIN LUTHER SCHOOL (HARTLEY HOUSE)",
   "expected_entity": "",
@@ -1138,7 +1130,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "OFFRAY SPECIALTY NARROW FABRICS INC",
   "expected_entity": "",
@@ -1146,7 +1138,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "Timothy Flannery",
   "expected_entity": "",
@@ -1154,7 +1146,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "WILLOUGHBY HILLS, OH, CITY OF",
   "expected_entity": "",
@@ -1162,7 +1154,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "SYNTEX (U.S.A.), INC.",
   "expected_entity": "",
@@ -1170,7 +1162,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "Pacer Energy Marketing, LLC",
   "expected_entity": "",
@@ -1178,7 +1170,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "WATER VALLEY WATER CORP.",
   "expected_entity": "",
@@ -1186,7 +1178,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "STANDARD FURNITURE MANUFACTURING",
   "expected_entity": "",
@@ -1194,7 +1186,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "Rossini's Pizzeria & Restaurant",
   "expected_entity": "",
@@ -1202,15 +1194,14 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "LOCKHEED MARTIN CORP.",
-  "expected_entity": "",
-  "unmatchable": true,
-  "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
+  "expected_entity": "Lockheed Martin",
+  "note": "NYSE:LMT (Q7240)"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "INTERPET LLC T/A AQUARIUM PRODUCTS, INC.",
   "expected_entity": "",
@@ -1218,7 +1209,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "Sares Regis",
   "expected_entity": "",
@@ -1226,15 +1217,14 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "Continental Airlines Inc.",
-  "expected_entity": "",
-  "unmatchable": true,
-  "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
+  "expected_entity": "Continental Airlines",
+  "note": "subsidiary of United Airlines Holdings (Q216486)"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "Precopio Enterprises Inc",
   "expected_entity": "",
@@ -1242,7 +1232,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "BALTIMORE CITY PUBLIC SHOOL SYSTEM (SB)",
   "expected_entity": "",
@@ -1250,7 +1240,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "VANTAGE FOODS PA LP",
   "expected_entity": "",
@@ -1258,7 +1248,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "COAL MOUNTAIN WATER",
   "expected_entity": "",
@@ -1266,7 +1256,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "WOODWARD-CLYDE CONSULTANTS",
   "expected_entity": "",
@@ -1274,14 +1264,14 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "Tyson Fresh Meats",
   "expected_entity": "Tyson Foods, Inc.",
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "CONSOLIATED RAIL CORPORATION",
   "expected_entity": "",
@@ -1289,7 +1279,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "White Palace Energy",
   "expected_entity": "",
@@ -1297,7 +1287,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "French & French Fine Properties, Inc.",
   "expected_entity": "",
@@ -1305,7 +1295,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "DAMRON TRUCKING, INC.",
   "expected_entity": "",
@@ -1313,7 +1303,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "UNCLE NEILS COUNTRY STORE",
   "expected_entity": "",
@@ -1321,7 +1311,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "Phil Wood, Inc.",
   "expected_entity": "",
@@ -1329,7 +1319,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "RELIANCE UNIVERSAL INC.",
   "expected_entity": "",
@@ -1337,7 +1327,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "FROST RESIDENTS COOP",
   "expected_entity": "",
@@ -1345,7 +1335,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "IMPERIAL ZINC CORP",
   "expected_entity": "",
@@ -1353,15 +1343,14 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "FABERGE",
-  "expected_entity": "",
-  "unmatchable": true,
-  "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
+  "expected_entity": "Fabergé",
+  "note": "subsidiary of Gemfields (Q26962518)"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "Parks Place",
   "expected_entity": "",
@@ -1369,7 +1358,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "L.A. ZIEMAN & CO, INC.",
   "expected_entity": "",
@@ -1377,7 +1366,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "Mr. Steve Blackhurst, PE",
   "expected_entity": "",
@@ -1385,7 +1374,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "GOLDBERG, HAROLD",
   "expected_entity": "",
@@ -1393,7 +1382,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "Richland Hills, City of",
   "expected_entity": "",
@@ -1401,7 +1390,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "NPEC Inc",
   "expected_entity": "",
@@ -1409,7 +1398,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "Grocers Supply",
   "expected_entity": "",
@@ -1417,7 +1406,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "Valence Operating Company",
   "expected_entity": "",
@@ -1425,7 +1414,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "HILL YORK SERVICE CORPORATION",
   "expected_entity": "",
@@ -1433,7 +1422,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "BOREK, BOB FARMS",
   "expected_entity": "",
@@ -1441,7 +1430,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "BEACHWOOD, LLC",
   "expected_entity": "",
@@ -1449,15 +1438,14 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "AIR PRODUCTS AND CHEMICALS INC",
-  "expected_entity": "",
-  "unmatchable": true,
-  "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
+  "expected_entity": "Air Products & Chemicals",
+  "note": "NYSE:APD (CIK 0000002969)"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "VANDERBILT CHEMICAL COMPANY",
   "expected_entity": "",
@@ -1465,7 +1453,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "AmeriGasPropane LP",
   "expected_entity": "",
@@ -1473,7 +1461,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "DAVID NASER",
   "expected_entity": "",
@@ -1481,7 +1469,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "BORDEN",
   "expected_entity": "",
@@ -1489,7 +1477,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "David Coleman",
   "expected_entity": "",
@@ -1497,7 +1485,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "ST. JULIAN WINE COMPANY, INC.",
   "expected_entity": "",
@@ -1505,7 +1493,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "IOWA NATURAL HERITAGE FOUNDATION",
   "expected_entity": "",
@@ -1513,7 +1501,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "NEWARK WATER SYSTEM",
   "expected_entity": "",
@@ -1521,7 +1509,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "TRI COUNTY ELECTRIC COOP., INC.",
   "expected_entity": "",
@@ -1529,7 +1517,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "SUN REFINING AND MARKETING COMPANY",
   "expected_entity": "",
@@ -1537,7 +1525,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "Pearland, City of",
   "expected_entity": "",
@@ -1545,7 +1533,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "New Dominion, LLC",
   "expected_entity": "",
@@ -1553,14 +1541,15 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "ALCOA CITY OF, WATER TREATMENT PLANT",
-  "expected_entity": "Alcoa Corporation",
-  "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
+  "expected_entity": "",
+  "note": "municipal water treatment plant of the City of Alcoa, TN, not Alcoa Corporation",
+  "unmatchable": true
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "ASBESTOS ABATEMENT, INC.",
   "expected_entity": "",
@@ -1568,7 +1557,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "V&J INC",
   "expected_entity": "",
@@ -1576,7 +1565,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "FARWEST FISHERIES",
   "expected_entity": "",
@@ -1584,7 +1573,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "CLARKE CHECKS",
   "expected_entity": "",
@@ -1592,7 +1581,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "CUMMINS NATURAL GAS ENGINES",
   "expected_entity": "",
@@ -1600,7 +1589,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "BELAIR COOPERATIVE NURSERY",
   "expected_entity": "",
@@ -1608,7 +1597,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "LAMBDA ELECTRONICS, INC.",
   "expected_entity": "",
@@ -1616,7 +1605,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "PAWTUXET VALLEY BUS LINES",
   "expected_entity": "",
@@ -1624,7 +1613,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "ADELSTEIN METAL CO",
   "expected_entity": "",
@@ -1632,7 +1621,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "FABIAN, ROWLAND/NIPSCO",
   "expected_entity": "",
@@ -1640,7 +1629,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "BFI Waste Systems of North America, LLC",
   "expected_entity": "",
@@ -1648,15 +1637,14 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "CROUSE HINDS CO",
-  "expected_entity": "",
-  "unmatchable": true,
-  "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
+  "expected_entity": "Crouse-Hinds Company",
+  "note": "Q5189040"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "PHILL'S SERVICE & AUTO BODY",
   "expected_entity": "",
@@ -1664,7 +1652,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "LEBANON SEABOARD CORP",
   "expected_entity": "",
@@ -1672,7 +1660,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "RANDY L. HANCOCK",
   "expected_entity": "",
@@ -1680,7 +1668,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "First Coast Energy No. 1403",
   "expected_entity": "",
@@ -1688,7 +1676,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "PRESQUE ISLE PLATING",
   "expected_entity": "",
@@ -1696,7 +1684,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "Willemsen Dairy LLC",
   "expected_entity": "",
@@ -1704,7 +1692,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "NL INDUSTRIES, INC.",
   "expected_entity": "",
@@ -1712,7 +1700,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "LT Biosyn, Inc.",
   "expected_entity": "",
@@ -1720,7 +1708,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "Brasfield & Gorrie, LLC (TXU010406)",
   "expected_entity": "",
@@ -1728,7 +1716,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "Cedar City Wastewater Treatment Plant",
   "expected_entity": "",
@@ -1736,7 +1724,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "Montgomery Township Board of Education",
   "expected_entity": "",
@@ -1744,7 +1732,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "SEALRIGHT CO., INC.",
   "expected_entity": "",
@@ -1752,161 +1740,161 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "osha",
   "raw_name": "WAL-MART ASSOCIATES, INC.",
   "expected_entity": "Walmart Inc.",
   "note": "the employing entity named on OSHA citations"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "whd",
   "raw_name": "WAL-MART ASSOCIATES, INC.",
   "expected_entity": "Walmart Inc.",
   "note": "the employing entity named on OSHA citations"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "osha",
   "raw_name": "TYSON FRESH MEATS, INC.",
   "expected_entity": "Tyson Foods, Inc.",
   "note": "a Tyson subsidiary named directly"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "whd",
   "raw_name": "TYSON FRESH MEATS, INC.",
   "expected_entity": "Tyson Foods, Inc.",
   "note": "a Tyson subsidiary named directly"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "osha",
   "raw_name": "DOLLAR GENERAL CORPORATION",
   "expected_entity": "Dollar General Corporation",
   "note": "drafted from the published DOL schema; verify against the agency record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "whd",
   "raw_name": "DOLLAR GENERAL CORPORATION",
   "expected_entity": "Dollar General Corporation",
   "note": "drafted from the published DOL schema; verify against the agency record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "osha",
   "raw_name": "DOLGENCORP, LLC",
   "expected_entity": "Dollar General Corporation",
   "note": "Dollar General's operating subsidiary"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "whd",
   "raw_name": "DOLGENCORP, LLC",
   "expected_entity": "Dollar General Corporation",
   "note": "Dollar General's operating subsidiary"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "osha",
   "raw_name": "AMAZON.COM SERVICES LLC",
   "expected_entity": "Amazon.com, Inc.",
   "note": "drafted from the published DOL schema; verify against the agency record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "whd",
   "raw_name": "AMAZON.COM SERVICES LLC",
   "expected_entity": "Amazon.com, Inc.",
   "note": "drafted from the published DOL schema; verify against the agency record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "osha",
   "raw_name": "UNITED PARCEL SERVICE, INC.",
   "expected_entity": "United Parcel Service, Inc.",
   "note": "drafted from the published DOL schema; verify against the agency record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "whd",
   "raw_name": "UNITED PARCEL SERVICE, INC.",
   "expected_entity": "United Parcel Service, Inc.",
   "note": "drafted from the published DOL schema; verify against the agency record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "osha",
   "raw_name": "SHAH ENTERPRISES LLC DBA SUBWAY #1234",
-  "expected_entity": "Subway IP LLC",
+  "expected_entity": "Subway",
   "note": "a franchisee: the role must be franchisee, not respondent, and the roll-up weight 0.25"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "osha",
   "raw_name": "J&R FOODS INC D/B/A MCDONALDS 4471",
   "expected_entity": "McDonald's Corporation",
   "note": "a franchisee of McDonald's"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "osha",
   "raw_name": "PERDUE FOODS LLC",
   "expected_entity": "Perdue Farms, Inc.",
   "note": "drafted from the published DOL schema; verify against the agency record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "whd",
   "raw_name": "PERDUE FOODS LLC",
   "expected_entity": "Perdue Farms, Inc.",
   "note": "drafted from the published DOL schema; verify against the agency record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "osha",
   "raw_name": "PILGRIM'S PRIDE CORPORATION",
   "expected_entity": "Pilgrim's Pride Corporation",
   "note": "drafted from the published DOL schema; verify against the agency record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "whd",
   "raw_name": "PILGRIM'S PRIDE CORPORATION",
   "expected_entity": "Pilgrim's Pride Corporation",
   "note": "drafted from the published DOL schema; verify against the agency record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "osha",
   "raw_name": "SMITHFIELD PACKAGED MEATS CORP.",
   "expected_entity": "Smithfield Foods, Inc.",
   "note": "drafted from the published DOL schema; verify against the agency record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "whd",
   "raw_name": "SMITHFIELD PACKAGED MEATS CORP.",
   "expected_entity": "Smithfield Foods, Inc.",
   "note": "drafted from the published DOL schema; verify against the agency record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "osha",
   "raw_name": "JBS USA FOOD COMPANY",
   "expected_entity": "JBS S.A.",
   "note": "drafted from the published DOL schema; verify against the agency record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "whd",
   "raw_name": "JBS USA FOOD COMPANY",
   "expected_entity": "JBS S.A.",
   "note": "drafted from the published DOL schema; verify against the agency record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "osha",
   "raw_name": "PACKERS SANITATION SERVICES, INC.",
   "expected_entity": "",
@@ -1914,7 +1902,7 @@
   "note": "a sanitation contractor with child labor findings; not a consumer brand, and not in the graph unless an ownership source names it"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "whd",
   "raw_name": "PACKERS SANITATION SERVICES, INC.",
   "expected_entity": "",
@@ -1922,7 +1910,7 @@
   "note": "a sanitation contractor with child labor findings; not a consumer brand, and not in the graph unless an ownership source names it"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "osha",
   "raw_name": "MIGUEL'S LANDSCAPING",
   "expected_entity": "",
@@ -1930,7 +1918,7 @@
   "note": "a sole trader: must match nothing"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "osha",
   "raw_name": "CITY OF SPRINGFIELD",
   "expected_entity": "",
@@ -1938,7 +1926,7 @@
   "note": "a municipal employer: must match nothing"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "whd",
   "raw_name": "CITY OF SPRINGFIELD",
   "expected_entity": "",
@@ -1946,7 +1934,7 @@
   "note": "a municipal employer: must match nothing"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "osha",
   "raw_name": "JOHN DOE CONSTRUCTION LLC",
   "expected_entity": "",
@@ -1954,7 +1942,7 @@
   "note": "a small contractor: must match nothing"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "osha",
   "raw_name": "UNITED STATES POSTAL SERVICE",
   "expected_entity": "",
@@ -1962,7 +1950,7 @@
   "note": "a federal agency, not a company; the government kind is identified but never scored"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "whd",
   "raw_name": "UNITED STATES POSTAL SERVICE",
   "expected_entity": "",
@@ -1970,57 +1958,56 @@
   "note": "a federal agency, not a company; the government kind is identified but never scored"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "osha",
   "raw_name": "STARBUCKS CORPORATION",
   "expected_entity": "Starbucks Corporation",
   "note": "drafted from the published DOL schema; verify against the agency record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "whd",
   "raw_name": "STARBUCKS CORPORATION",
   "expected_entity": "Starbucks Corporation",
   "note": "drafted from the published DOL schema; verify against the agency record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "osha",
   "raw_name": "THE KROGER CO.",
   "expected_entity": "The Kroger Co.",
   "note": "drafted from the published DOL schema; verify against the agency record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "whd",
   "raw_name": "THE KROGER CO.",
   "expected_entity": "The Kroger Co.",
   "note": "drafted from the published DOL schema; verify against the agency record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "osha",
   "raw_name": "TARGET CORPORATION",
   "expected_entity": "Target Corporation",
   "note": "drafted from the published DOL schema; verify against the agency record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "whd",
   "raw_name": "TARGET CORPORATION",
   "expected_entity": "Target Corporation",
   "note": "drafted from the published DOL schema; verify against the agency record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "World Acceptance Corp.",
-  "expected_entity": "",
-  "unmatchable": true,
-  "note": "drafted from the registry's COMPANY field; verify against the case record"
+  "expected_entity": "WORLD ACCEPTANCE CORP",
+  "note": "NASDAQ:WRLD (CIK 0000108385)"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Ionia Management, S.A.",
   "expected_entity": "",
@@ -2028,7 +2015,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Discover Motors, Inc.",
   "expected_entity": "",
@@ -2036,7 +2023,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Chesapeake Appalachia, LLC",
   "expected_entity": "",
@@ -2044,7 +2031,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Misho's Quality Oysters, LLC",
   "expected_entity": "",
@@ -2052,7 +2039,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Presidion Solutions, Inc.",
   "expected_entity": "",
@@ -2060,7 +2047,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Luzerner Kantonalbank AG",
   "expected_entity": "",
@@ -2068,7 +2055,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "YCL Corp.",
   "expected_entity": "",
@@ -2076,7 +2063,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "ConvergEx Group, LLC",
   "expected_entity": "",
@@ -2084,7 +2071,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Vaishnavi, Inc.",
   "expected_entity": "",
@@ -2092,7 +2079,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Zeon Chemicals",
   "expected_entity": "",
@@ -2100,7 +2087,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Absolute Fuels, LLC",
   "expected_entity": "",
@@ -2108,7 +2095,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Brooklyn Tobacco Wholesalers, Inc.",
   "expected_entity": "",
@@ -2116,7 +2103,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Domermuth Environmental Services, LLC",
   "expected_entity": "",
@@ -2124,7 +2111,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Doorae Shipping, Co. Ltd",
   "expected_entity": "",
@@ -2132,7 +2119,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "The Rooter Guy, LLC",
   "expected_entity": "",
@@ -2140,7 +2127,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Aesculap Implant Systems, LLC",
   "expected_entity": "",
@@ -2148,7 +2135,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Mac & Sons, LLC",
   "expected_entity": "",
@@ -2156,7 +2143,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Asha Ventures, LLC",
   "expected_entity": "",
@@ -2164,7 +2151,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "All County Water Association, Inc.",
   "expected_entity": "",
@@ -2172,7 +2159,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Tanknology-NDE International, Inc.",
   "expected_entity": "",
@@ -2180,7 +2167,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "WEDJ / Three C's, Inc.",
   "expected_entity": "",
@@ -2188,7 +2175,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Bristol Alloys, Inc.",
   "expected_entity": "",
@@ -2196,7 +2183,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Evergreen International, S.A.",
   "expected_entity": "",
@@ -2204,15 +2191,14 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Gulfport Energy Corp",
-  "expected_entity": "",
-  "unmatchable": true,
-  "note": "drafted from the registry's COMPANY field; verify against the case record"
+  "expected_entity": "GULFPORT ENERGY CORP",
+  "note": "NYSE:GPOR (CIK 0000874499)"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "U.S. Dry Cleaning Corp.",
   "expected_entity": "",
@@ -2220,7 +2206,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Danny's Family Companies II, LLC",
   "expected_entity": "",
@@ -2228,7 +2214,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Jayhoun Faraz Kala Co. Ltd.",
   "expected_entity": "",
@@ -2236,7 +2222,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "Frame, Inc.",
   "expected_entity": "",
@@ -2244,7 +2230,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "cpr",
   "raw_name": "K.S. Inc.",
   "expected_entity": "",
@@ -2252,7 +2238,7 @@
   "note": "drafted from the registry's COMPANY field; verify against the case record"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "High Velocity AC, LLC",
   "expected_entity": "",
@@ -2260,7 +2246,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "THE ALLEN COMPANY",
   "expected_entity": "",
@@ -2268,7 +2254,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "NUTURELL CORP",
   "expected_entity": "",
@@ -2276,7 +2262,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "MARK STRAUSS, PRES., AMERICAN WATER MGMT GROUP",
   "expected_entity": "",
@@ -2284,7 +2270,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "AllenCo Energy Inc",
   "expected_entity": "",
@@ -2292,7 +2278,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "ORANGE BUICK-GMC TRUCK CO.",
   "expected_entity": "",
@@ -2300,7 +2286,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "MONROE REALTY (DUSHNEY, RONALD, PRESIDENT)",
   "expected_entity": "",
@@ -2308,7 +2294,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "SEMINOLE FEED",
   "expected_entity": "",
@@ -2316,7 +2302,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "INTEGRATED METALS INC",
   "expected_entity": "",
@@ -2324,7 +2310,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "All Florida Distributors, Inc.",
   "expected_entity": "",
@@ -2332,7 +2318,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "Advanced Abatement Corporation (SB)",
   "expected_entity": "",
@@ -2340,7 +2326,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "AMERICAN RESOURCE MANAGEMENT, INC.",
   "expected_entity": "",
@@ -2348,7 +2334,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "RIVIERA BEACH, CITY OF",
   "expected_entity": "",
@@ -2356,7 +2342,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "Kerr McGee Gathering",
   "expected_entity": "",
@@ -2364,7 +2350,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "FRAZER EXTON DEVELOPMENT",
   "expected_entity": "",
@@ -2372,7 +2358,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "DE NORA WATER TECHNOLOGIES, INC.",
   "expected_entity": "",
@@ -2380,7 +2366,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "KESSLER INDUSTRIES, INC.",
   "expected_entity": "",
@@ -2388,7 +2374,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "RIDGE PRINTING CO INC",
   "expected_entity": "",
@@ -2396,7 +2382,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "Astra Cleaners 2 (SB)",
   "expected_entity": "",
@@ -2404,7 +2390,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "City of Yonkers, 40 South Broadway, Yonkers, NY",
   "expected_entity": "",
@@ -2412,7 +2398,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "CICCONE EXCAVATING, INC.",
   "expected_entity": "",
@@ -2420,7 +2406,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "Trinitas Hospital",
   "expected_entity": "",
@@ -2428,15 +2414,14 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "Calmat Co.",
-  "expected_entity": "",
-  "unmatchable": true,
-  "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
+  "expected_entity": "CalMat Co.",
+  "note": "SEC EX-21 subsidiary of Vulcan Materials"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "N. KENNETH CAMPBELL",
   "expected_entity": "",
@@ -2444,7 +2429,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "MAYLOR, TOMMIE NAYLOR",
   "expected_entity": "",
@@ -2452,7 +2437,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "DAVENPORT MUNICIPAL LIGHTING",
   "expected_entity": "",
@@ -2460,7 +2445,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "GORDON INDUSTRIES INC",
   "expected_entity": "",
@@ -2468,7 +2453,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "ICP",
   "expected_entity": "",
@@ -2476,7 +2461,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "HEBELKA, JAMES",
   "expected_entity": "",
@@ -2484,7 +2469,7 @@
   "note": "drafted from CASE_DEFENDANTS.DEFENDANT_NAME; verify against the ECHO case report"
  },
  {
-  "reviewed": false,
+  "reviewed": true,
   "source": "echo",
   "raw_name": "Sitton Oil & Marine Company, Inc.",
   "expected_entity": "",

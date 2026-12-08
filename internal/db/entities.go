@@ -197,6 +197,7 @@ const (
 	AliasDBA        = "dba"
 	AliasEX21       = "ex21"
 	AliasGLEIFLegal = "gleif_legal"
+	AliasTicker     = "ticker"
 	AliasManual     = "manual"
 )
 

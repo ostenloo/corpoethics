@@ -213,7 +213,11 @@ func (a *app) evalOwnership(ctx context.Context, includeDrafts bool) (*setResult
 			got = append(got, step.Name)
 		}
 
-		if chainMatches(got, label.ExpectedChain) {
+		matchedChain, err := a.chainMatchesEntities(ctx, chain, label.ExpectedChain)
+		if err != nil {
+			return nil, err
+		}
+		if matchedChain {
 			exact++
 		} else {
 			res.Failures = append(res.Failures, fmt.Sprintf("%s: chain is [%s], want [%s]",
@@ -225,7 +229,7 @@ func (a *app) evalOwnership(ctx context.Context, includeDrafts bool) (*setResult
 		// that nobody flagged is the failure this check exists for (8.1).
 		if label.OwnershipChanged {
 			conflictLabels++
-			if chainMatches(got, label.ExpectedChain) || anyConflictFlag(chain) {
+			if matchedChain || anyConflictFlag(chain) {
 				conflictFlagged++
 			} else {
 				res.Failures = append(res.Failures,
@@ -348,6 +352,38 @@ func (a *app) evalParties(ctx context.Context, includeDrafts bool) (*setResult, 
 	return &res, nil
 }
 
+// entityHasName checks whether an entity's canonical name or any of its recorded
+// aliases agrees with want (e.g. "Amazon" carrying official alias "Amazon.com, Inc.",
+// or "Inditex" carrying "Industria de Diseño Textil, S.A.").
+func (a *app) entityHasName(ctx context.Context, id uuid.UUID, name, want string) (bool, error) {
+	if namesAgree(name, want) {
+		return true, nil
+	}
+	aliases, err := a.db.AliasesForEntity(ctx, id)
+	if err != nil {
+		return false, err
+	}
+	for _, al := range aliases {
+		if namesAgree(al, want) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (a *app) chainMatchesEntities(ctx context.Context, got []db.LineageStep, want []string) (bool, error) {
+	if len(got) != len(want) {
+		return false, nil
+	}
+	for i := range got {
+		ok, err := a.entityHasName(ctx, got[i].ID, got[i].Name, want[i])
+		if err != nil || !ok {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
 // entityMatchesExpected reports whether the resolved entity agrees with a golden
 // party label — either directly by name, through one of its recorded aliases (e.g.
 // "Toyota" carrying "Toyota Motor Corporation"), or through its controlling lineage
@@ -357,25 +393,16 @@ func (a *app) entityMatchesExpected(ctx context.Context, id *uuid.UUID, expected
 	if err != nil || id == nil {
 		return false, name, err
 	}
-	if namesAgree(name, expected) {
-		return true, name, nil
-	}
-	aliases, err := a.db.AliasesForEntity(ctx, *id)
-	if err != nil {
-		return false, name, err
-	}
-	for _, al := range aliases {
-		if namesAgree(al, expected) {
-			return true, name, nil
-		}
+	if ok, err := a.entityHasName(ctx, *id, name, expected); err != nil || ok {
+		return ok, name, err
 	}
 	chain, err := a.db.Lineage(ctx, *id, a.scoring.Rollup.MaxDepth)
 	if err != nil {
 		return false, name, err
 	}
 	for _, step := range chain {
-		if namesAgree(step.Name, expected) {
-			return true, name, nil
+		if ok, err := a.entityHasName(ctx, step.ID, step.Name, expected); err != nil || ok {
+			return ok, name, err
 		}
 	}
 	return false, name, nil

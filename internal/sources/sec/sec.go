@@ -358,7 +358,7 @@ func registrantRecord(reg registrant) sources.EntityRecord {
 		}
 	}
 	for _, t := range reg.Tickers {
-		rec.Aliases = append(rec.Aliases, sources.Alias{Name: t, Type: db.AliasAlias})
+		rec.Aliases = append(rec.Aliases, sources.Alias{Name: t, Type: db.AliasTicker})
 	}
 	// Every EDGAR registrant is a US filer, which is what makes the US enforcement
 	// sources' coverage meaningful for it (6.4).

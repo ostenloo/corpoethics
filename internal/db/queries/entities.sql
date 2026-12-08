@@ -75,11 +75,14 @@ SELECT alias FROM entity_aliases WHERE entity_id = $1 ORDER BY alias;
 -- name: ExactAliasCandidates
 -- Only scorable corporate kinds (company, brand, product) are matched as incident
 -- parties; funds, governments and people are identified in the graph but never scored.
+-- Stock tickers (alias_type = 'ticker') stay searchable in SearchEntities but are
+-- excluded from party resolution so short tickers like YCL never hijack legal names.
 SELECT e.id, e.kind::text, e.name, e.country, e.industry_code,
        max(a.alias_type) AS alias_type
 FROM entity_aliases a
 JOIN entities e ON e.id = a.entity_id
 WHERE a.norm = $1
+  AND a.alias_type <> 'ticker'
   AND e.kind IN ('company','brand','product')
 GROUP BY e.id, e.kind, e.name, e.country, e.industry_code;
 
@@ -91,6 +94,7 @@ SELECT e.id, e.kind::text, e.name, e.country, e.industry_code,
 FROM entity_aliases a
 JOIN entities e ON e.id = a.entity_id
 WHERE a.norm % $1
+  AND a.alias_type <> 'ticker'
   AND e.kind IN ('company','brand','product')
 GROUP BY e.id, e.kind, e.name, e.country, e.industry_code
 HAVING max(similarity(a.norm, $1)) >= $2
