@@ -1,10 +1,13 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -26,10 +29,11 @@ import (
 //
 //	ce extract fetch <agency_pr|wikipedia> [--limit N] [--pages A,B]
 //	ce extract run [--source S] [--limit N] [--local] [--ignore-window]
+//	ce extract wiki-all [--limit N] [--batch N] [--rescore-every N] [--ignore-window] [--checkpoint FILE]
 func cmdExtract(ctx context.Context, a *app, args []string) error {
 	pos := positional(args)
 	if len(pos) == 0 {
-		return fmt.Errorf("usage: ce extract fetch <agency_pr|wikipedia> | ce extract run [--source S] [--limit N] [--local]")
+		return fmt.Errorf("usage: ce extract fetch <agency_pr|wikipedia> | ce extract run | ce extract wiki-all")
 	}
 	switch pos[0] {
 	case "fetch":
@@ -39,8 +43,10 @@ func cmdExtract(ctx context.Context, a *app, args []string) error {
 		return a.cmdExtractFetch(ctx, pos[1], args[2:])
 	case "run":
 		return a.cmdExtractRun(ctx, args[1:])
+	case "wiki-all":
+		return a.cmdExtractWikiAll(ctx, args[1:])
 	default:
-		return fmt.Errorf("unknown extract subcommand %q (want fetch or run)", pos[0])
+		return fmt.Errorf("unknown extract subcommand %q (want fetch, run, or wiki-all)", pos[0])
 	}
 }
 
@@ -86,7 +92,6 @@ func (a *app) cmdExtractFetch(ctx context.Context, src string, args []string) er
 				}
 			}
 		} else {
-			// Select top companies by revenue (spec v2 §A.3).
 			rows, err := a.db.Pool.Query(ctx,
 				`SELECT id, name FROM entities WHERE kind = 'company' AND revenue_usd IS NOT NULL ORDER BY revenue_usd DESC LIMIT $1`, limit)
 			if err != nil {
@@ -126,6 +131,315 @@ func (a *app) cmdExtractFetch(ctx context.Context, src string, args []string) er
 	}
 }
 
+type wikiTarget struct {
+	EntityID uuid.UUID
+	QID      string
+	Name     string
+}
+
+// cmdExtractWikiAll runs a comprehensive, resumable Wikipedia harvest + local LLM
+// extraction wave across all companies & brands with a Wikidata QID, prioritized by:
+//  1. entities referenced in user profiles
+//  2. revenue_usd DESC
+//  3. employees DESC
+//  4. existing enforcement incidents
+//  5. consumer brands, then remaining companies
+//
+// Resolves exact English Wikipedia sitelinks in batches of 50 (skipping entities with
+// no enwiki article), discovers standalone "Criticism of X" / "X controversies" pages,
+// chunks long sections, extracts with local Qwen, and periodically resolves + rescores
+// so incidents go live continuously.
+func (a *app) cmdExtractWikiAll(ctx context.Context, args []string) error {
+	limit := 0 // 0 = all companies & brands with a Wikidata QID
+	if raw, ok := flagValue(args, "limit"); ok {
+		if n, err := strconv.Atoi(raw); err == nil && n >= 0 {
+			limit = n
+		}
+	}
+	batchSize := 100
+	if raw, ok := flagValue(args, "batch"); ok {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+			batchSize = n
+		}
+	}
+	rescoreEvery := 500
+	if raw, ok := flagValue(args, "rescore-every"); ok {
+		if n, err := strconv.Atoi(raw); err == nil && n >= 0 {
+			rescoreEvery = n
+		}
+	}
+	checkpointPath, ok := flagValue(args, "checkpoint")
+	if !ok || strings.TrimSpace(checkpointPath) == "" {
+		checkpointPath = filepath.Join(a.cfg.RawDir, "wikipedia", "checked_qids.txt")
+	}
+	ignoreWindow := hasFlag(args, "ignore-window")
+
+	checked := loadCheckpoint(checkpointPath)
+	fmt.Printf("wiki-all: starting comprehensive crawl (already checkpointed: %d QIDs, batch=%d, rescore_every=%d, limit=%d)\n",
+		len(checked), batchSize, rescoreEvery, limit)
+
+	targets, err := a.loadPrioritizedWikiTargets(ctx, limit, checked)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("wiki-all: %d unchecked entities queued\n", len(targets))
+	if len(targets) == 0 {
+		return nil
+	}
+
+	router, validIssues, schema, err := a.buildLocalExtractor(ignoreWindow)
+	if err != nil {
+		return err
+	}
+	wikiSrcID, err := a.db.SourceIDByName(ctx, "wikipedia")
+	if err != nil {
+		return err
+	}
+	runID, err := a.db.StartRun(ctx, wikiSrcID)
+	if err != nil {
+		return err
+	}
+	fetcher := wikipedia.NewFetcher(a.db, a.store)
+
+	started := time.Now()
+	var (
+		totalChecked   int
+		totalEnwiki    int
+		totalCritPages int
+		totalSections  int
+		totalStored    int
+		totalDropped   int
+		sinceRescore   int
+		storedSince    int
+	)
+
+	for i := 0; i < len(targets); i += batchSize {
+		if ctx.Err() != nil {
+			break
+		}
+		end := i + batchSize
+		if end > len(targets) {
+			end = len(targets)
+		}
+		wave := targets[i:end]
+		qids := make([]string, len(wave))
+		for j, t := range wave {
+			qids[j] = t.QID
+		}
+
+		titlesByQID, err := fetcher.ResolveEnwikiTitles(ctx, qids)
+		if err != nil {
+			a.log.Warn("wbgetentities wave error", "wave", i/batchSize+1, "err", err)
+			continue
+		}
+
+		// Collect unique enwiki titles in this wave to check standalone Criticism pages in bulk.
+		var mainTitles []string
+		ownerByTitle := map[string]wikiTarget{}
+		for _, t := range wave {
+			if title := titlesByQID[t.QID]; title != "" {
+				mainTitles = append(mainTitles, title)
+				ownerByTitle[title] = t
+			}
+		}
+		critByMain, _ := fetcher.FindCriticismPages(ctx, mainTitles)
+
+		waveSections := 0
+		waveCrit := 0
+		seenPage := map[string]bool{}
+		for _, t := range wave {
+			if ctx.Err() != nil {
+				break
+			}
+			title := titlesByQID[t.QID]
+			if title == "" {
+				continue
+			}
+			if !seenPage[title] {
+				seenPage[title] = true
+				eid := t.EntityID
+				n, err := fetcher.FetchPageMode(ctx, runID, title, &eid, false)
+				if err != nil {
+					a.log.Warn("wikipedia page fetch failed", "title", title, "err", err)
+				} else {
+					waveSections += n
+				}
+			}
+			for _, critTitle := range critByMain[title] {
+				if seenPage[critTitle] {
+					continue
+				}
+				seenPage[critTitle] = true
+				waveCrit++
+				eid := t.EntityID
+				n, err := fetcher.FetchPageMode(ctx, runID, critTitle, &eid, true)
+				if err != nil {
+					a.log.Warn("wikipedia criticism page fetch failed", "title", critTitle, "err", err)
+				} else {
+					waveSections += n
+				}
+			}
+		}
+
+		// Extract all pending wikipedia sections immediately with local Qwen.
+		docsDone, stored, dropped, _ := a.extractPendingLocal(ctx, router, validIssues, schema, "wikipedia", 500)
+
+		// Checkpoint every QID in this completed wave so restarts skip them cleanly.
+		_ = appendCheckpoint(checkpointPath, qids)
+
+		totalChecked += len(wave)
+		totalEnwiki += len(mainTitles)
+		totalCritPages += waveCrit
+		totalSections += waveSections
+		totalStored += stored
+		totalDropped += dropped
+		sinceRescore += len(wave)
+		storedSince += stored
+
+		fmt.Printf("[wave %d] checked=%d/%d enwiki=%d(+%d crit) sections=%d extracted_docs=%d stored=%d(total=%d) dropped=%d elapsed=%s\n",
+			i/batchSize+1, totalChecked, len(targets), len(mainTitles), waveCrit, waveSections, docsDone, stored, totalStored, totalDropped,
+			time.Since(started).Round(time.Second))
+
+		if rescoreEvery > 0 && sinceRescore >= rescoreEvery && storedSince > 0 {
+			fmt.Printf("wiki-all: syncing live scores (%d new incidents since last rescore)...\n", storedSince)
+			if err := resolveAll(ctx, a); err != nil {
+				a.log.Warn("periodic resolve failed", "err", err)
+			}
+			if _, err := a.dedupeRunner().Run(ctx); err != nil {
+				a.log.Warn("periodic dedupe failed", "err", err)
+			}
+			if n, err := a.scoreRunner().RescoreAll(ctx); err != nil {
+				a.log.Warn("periodic rescore failed", "err", err)
+			} else {
+				fmt.Printf("wiki-all: rescored %d entities live\n", n)
+			}
+			sinceRescore = 0
+			storedSince = 0
+		}
+	}
+
+	// Final resolve + dedupe + rescore if any new incidents arrived in the trailing waves.
+	if storedSince > 0 && ctx.Err() == nil {
+		fmt.Printf("wiki-all: final resolve + dedupe + rescore (%d new incidents)...\n", storedSince)
+		_ = resolveAll(ctx, a)
+		_, _ = a.dedupeRunner().Run(ctx)
+		if n, err := a.scoreRunner().RescoreAll(ctx); err == nil {
+			fmt.Printf("wiki-all: final rescore updated %d entities\n", n)
+		}
+	}
+
+	_ = a.db.FinishRun(ctx, runID, wikiSrcID, db.RunOK, totalEnwiki+totalCritPages, totalStored, 0, totalDropped, nil)
+	fmt.Printf("wiki-all complete: checked=%d enwiki=%d criticism_pages=%d sections=%d stored=%d dropped=%d duration=%s\n",
+		totalChecked, totalEnwiki, totalCritPages, totalSections, totalStored, totalDropped, time.Since(started).Round(time.Second))
+	return nil
+}
+
+func (a *app) loadPrioritizedWikiTargets(ctx context.Context, limit int, checked map[string]bool) ([]wikiTarget, error) {
+	q := `
+SELECT e.id, e.wikidata_qid, e.name
+FROM entities e
+LEFT JOIN (SELECT DISTINCT entity_id FROM profile_items WHERE entity_id IS NOT NULL) pi ON pi.entity_id = e.id
+LEFT JOIN (SELECT DISTINCT entity_id FROM incident_parties WHERE match_status IN ('auto','confirmed') AND entity_id IS NOT NULL) ip ON ip.entity_id = e.id
+WHERE e.kind IN ('company', 'brand')
+  AND e.wikidata_qid IS NOT NULL
+ORDER BY
+  (pi.entity_id IS NOT NULL) DESC,
+  (e.revenue_usd IS NOT NULL) DESC,
+  e.revenue_usd DESC NULLS LAST,
+  (e.employees IS NOT NULL) DESC,
+  e.employees DESC NULLS LAST,
+  (ip.entity_id IS NOT NULL) DESC,
+  (e.kind = 'brand') DESC,
+  e.id
+`
+	rows, err := a.db.Pool.Query(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []wikiTarget
+	for rows.Next() {
+		var t wikiTarget
+		if err := rows.Scan(&t.EntityID, &t.QID, &t.Name); err != nil {
+			return nil, err
+		}
+		if checked[t.QID] {
+			continue
+		}
+		out = append(out, t)
+		if limit > 0 && len(out) >= limit {
+			break
+		}
+	}
+	return out, rows.Err()
+}
+
+func loadCheckpoint(path string) map[string]bool {
+	out := map[string]bool{}
+	f, err := os.Open(path)
+	if err != nil {
+		return out
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		if q := strings.TrimSpace(sc.Text()); q != "" {
+			out[q] = true
+		}
+	}
+	return out
+}
+
+func appendCheckpoint(path string, qids []string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	for _, q := range qids {
+		if _, err := fmt.Fprintln(f, q); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (a *app) buildLocalExtractor(ignoreWindow bool) (*llm.Router, map[string]bool, map[string]any, error) {
+	tasks, err := llm.LoadTasks(a.cfg.LLM.TasksPath)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	prices, err := llm.LoadPrices(a.cfg.LLM.PricesPath)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	llmCfg := a.cfg.LLM
+	llmCfg.Enabled = true
+	if ignoreWindow {
+		llmCfg.Window = "00:00-23:59"
+	}
+	tc := tasks.Tasks["incident_extract"]
+	tc.Profile = db.LLMProfileLocal
+	tasks.Tasks["incident_extract"] = tc
+	router := llm.NewRouter(llmCfg, tasks, prices, a.db)
+
+	validIssues := map[string]bool{}
+	for _, c := range a.seeds.IssueCodes() {
+		if !strings.HasPrefix(c, "politics.") {
+			validIssues[c] = true
+		}
+	}
+	schemaIssues := make([]string, 0, len(validIssues))
+	for c := range validIssues {
+		schemaIssues = append(schemaIssues, c)
+	}
+	return router, validIssues, extract.ExtractJSONSchema(schemaIssues), nil
+}
+
 func (a *app) cmdExtractRun(ctx context.Context, args []string) error {
 	sourceFilter, _ := flagValue(args, "source")
 	limit := 50
@@ -137,51 +451,34 @@ func (a *app) cmdExtractRun(ctx context.Context, args []string) error {
 	useLocal := hasFlag(args, "local")
 	ignoreWindow := hasFlag(args, "ignore-window")
 
-	tasks, err := llm.LoadTasks(a.cfg.LLM.TasksPath)
-	if err != nil {
-		return err
-	}
-	prices, err := llm.LoadPrices(a.cfg.LLM.PricesPath)
-	if err != nil {
-		return err
-	}
-	llmCfg := a.cfg.LLM
-	llmCfg.Enabled = true
-	if ignoreWindow {
-		llmCfg.Window = "00:00-23:59"
-	}
-	if useLocal {
-		// Override incident_extract to local profile for this CLI run (e.g. qwen3.8-27b).
-		tc := tasks.Tasks["incident_extract"]
-		tc.Profile = db.LLMProfileLocal
-		tasks.Tasks["incident_extract"] = tc
-	}
-	router := llm.NewRouter(llmCfg, tasks, prices, a.db)
-
-	docs, err := a.db.ListPendingTextDocuments(ctx, sourceFilter, limit)
-	if err != nil {
-		return err
-	}
-	if len(docs) == 0 {
-		fmt.Println("extract run: no pending text_documents")
-		return nil
-	}
-
-	validIssues := map[string]bool{}
-	issueCodes := a.seeds.IssueCodes()
-	for _, c := range issueCodes {
-		if !strings.HasPrefix(c, "politics.") {
-			validIssues[c] = true
-		}
-	}
-	schemaIssues := make([]string, 0, len(validIssues))
-	for c := range validIssues {
-		schemaIssues = append(schemaIssues, c)
-	}
-	schema := extract.ExtractJSONSchema(schemaIssues)
-
 	if !useLocal {
-		// Hosted path: batch-only submission (strictly blocked when cap == $0).
+		tasks, err := llm.LoadTasks(a.cfg.LLM.TasksPath)
+		if err != nil {
+			return err
+		}
+		prices, err := llm.LoadPrices(a.cfg.LLM.PricesPath)
+		if err != nil {
+			return err
+		}
+		llmCfg := a.cfg.LLM
+		llmCfg.Enabled = true
+		router := llm.NewRouter(llmCfg, tasks, prices, a.db)
+
+		docs, err := a.db.ListPendingTextDocuments(ctx, sourceFilter, limit)
+		if err != nil {
+			return err
+		}
+		if len(docs) == 0 {
+			fmt.Println("extract run: no pending text_documents")
+			return nil
+		}
+		var schemaIssues []string
+		for _, c := range a.seeds.IssueCodes() {
+			if !strings.HasPrefix(c, "politics.") {
+				schemaIssues = append(schemaIssues, c)
+			}
+		}
+		schema := extract.ExtractJSONSchema(schemaIssues)
 		var items []llm.HostedItem
 		for _, d := range docs {
 			items = append(items, llm.HostedItem{
@@ -204,12 +501,34 @@ func (a *app) cmdExtractRun(ctx context.Context, args []string) error {
 		return nil
 	}
 
-	// Local path: run sequentially against local vLLM, verify every quote, check Wikipedia citations, load.
-	tc, _, err := router.TaskRoute("incident_extract")
+	router, validIssues, schema, err := a.buildLocalExtractor(ignoreWindow)
 	if err != nil {
 		return err
 	}
-	httpClient := &http.Client{Timeout: 15 * time.Second}
+	started := time.Now()
+	docsDone, stored, droppedQuotes, reviewFlagged := a.extractPendingLocal(ctx, router, validIssues, schema, sourceFilter, limit)
+	fmt.Printf("extract run (local): %d docs in %s -> stored=%d dropped=%d high_sev_flagged=%d\n",
+		docsDone, time.Since(started).Round(time.Millisecond), stored, droppedQuotes, reviewFlagged)
+	return nil
+}
+
+func (a *app) extractPendingLocal(
+	ctx context.Context,
+	router *llm.Router,
+	validIssues map[string]bool,
+	schema map[string]any,
+	sourceFilter string,
+	limit int,
+) (docsDone, stored, droppedQuotes, reviewFlagged int) {
+	docs, err := a.db.ListPendingTextDocuments(ctx, sourceFilter, limit)
+	if err != nil || len(docs) == 0 {
+		return 0, 0, 0, 0
+	}
+	tc, _, err := router.TaskRoute("incident_extract")
+	if err != nil {
+		return 0, 0, 0, 0
+	}
+	httpClient := &http.Client{Timeout: 10 * time.Second}
 	loaders := map[string]*sources.Loader{}
 	getLoader := func(srcName string) (*sources.Loader, error) {
 		if l, ok := loaders[srcName]; ok {
@@ -224,8 +543,6 @@ func (a *app) cmdExtractRun(ctx context.Context, args []string) error {
 		return l, nil
 	}
 
-	started := time.Now()
-	var docsDone, stored, droppedQuotes, reviewFlagged int
 	for _, doc := range docs {
 		if ctx.Err() != nil {
 			break
@@ -233,6 +550,7 @@ func (a *app) cmdExtractRun(ctx context.Context, args []string) error {
 		call, err := router.CallLocal(ctx, "incident_extract", extract.SystemPromptExtract, formatDocPrompt(doc), schema)
 		if err != nil {
 			a.log.Warn("local extraction failed", "doc_id", doc.ID, "err", err)
+			_ = a.db.MarkTextDocumentStatus(ctx, doc.ID, db.DocFailed, &tc.PromptVersion)
 			continue
 		}
 		callID := call.ID
@@ -246,7 +564,7 @@ func (a *app) cmdExtractRun(ctx context.Context, args []string) error {
 
 		loader, err := getLoader(doc.Source)
 		if err != nil {
-			return err
+			return docsDone, stored, droppedQuotes, reviewFlagged
 		}
 		for _, v := range valid {
 			rec := v.Record
@@ -280,9 +598,7 @@ func (a *app) cmdExtractRun(ctx context.Context, args []string) error {
 		_ = a.db.MarkTextDocumentStatus(ctx, doc.ID, db.DocExtracted, &tc.PromptVersion)
 		docsDone++
 	}
-	fmt.Printf("extract run (local): %d docs in %s -> stored=%d dropped=%d high_sev_flagged=%d\n",
-		docsDone, time.Since(started).Round(time.Millisecond), stored, droppedQuotes, reviewFlagged)
-	return nil
+	return docsDone, stored, droppedQuotes, reviewFlagged
 }
 
 func formatDocPrompt(d db.TextDocument) string {
