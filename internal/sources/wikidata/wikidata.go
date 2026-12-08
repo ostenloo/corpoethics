@@ -278,76 +278,109 @@ func retryAfterFrom(header string, body []byte) time.Duration {
 	return 0
 }
 
-// Parse streams entity and edge records out of the saved SPARQL pages.
+// Parse streams entities and funds first, then edges, so funds always land with
+// kind = 'fund' before any edge touches them and so broad properties like P127
+// ("owned by") can be scoped to harvested business/brand entities rather than
+// pulling patents, post offices, weather stations and museum artifacts.
 func (s *Source) Parse(ctx context.Context, batch sources.RawBatch) iter.Seq2[sources.Record, error] {
 	return func(yield func(sources.Record, error) bool) {
+		knownQIDs := map[string]bool{}
+
+		// Pass 1: entities and funds.
 		for _, f := range batch.Files {
+			if !strings.HasPrefix(f.Tag, "entities:") && f.Tag != "funds" {
+				continue
+			}
 			if err := ctx.Err(); err != nil {
 				yield(nil, err)
 				return
 			}
-			raw, err := os.ReadFile(f.Path)
+			res, err := readSPARQLFile(f.Path)
 			if err != nil {
-				if !yield(nil, fmt.Errorf("read %s: %w", f.Path, err)) {
+				if !yield(nil, err) {
 					return
 				}
 				continue
 			}
-			var res results
-			if err := json.Unmarshal(raw, &res); err != nil {
-				if !yield(nil, fmt.Errorf("decode %s: %w", f.Path, err)) {
-					return
-				}
-				continue
+			kind := db.KindFund
+			if strings.HasPrefix(f.Tag, "entities:") {
+				kind = kindForClass(strings.TrimPrefix(f.Tag, "entities:"))
 			}
-
-			switch {
-			case strings.HasPrefix(f.Tag, "entities:"):
-				kind := kindForClass(strings.TrimPrefix(f.Tag, "entities:"))
-				for _, b := range res.Results.Bindings {
-					rec, err := entityRecord(b, kind)
-					if err != nil {
-						if !yield(nil, err) {
-							return
-						}
-						continue
-					}
-					if !yield(rec, nil) {
+			for _, b := range res.Results.Bindings {
+				rec, err := entityRecord(b, kind)
+				if err != nil {
+					if !yield(nil, err) {
 						return
 					}
-				}
-			case f.Tag == "funds":
-				for _, b := range res.Results.Bindings {
-					rec, err := entityRecord(b, db.KindFund)
-					if err != nil {
-						if !yield(nil, err) {
-							return
-						}
-						continue
-					}
-					if !yield(rec, nil) {
-						return
-					}
-				}
-			case strings.HasPrefix(f.Tag, "edges:"):
-				prop, ok := propByPID(strings.TrimPrefix(f.Tag, "edges:"))
-				if !ok {
 					continue
 				}
-				for _, b := range res.Results.Bindings {
-					rec, err := edgeRecord(b, prop, f.ID)
-					if err != nil {
-						if !yield(nil, err) {
-							return
-						}
-						continue
-					}
-					if !yield(rec, nil) {
-						return
-					}
+				knownQIDs[rec.ID] = true
+				if !yield(rec, nil) {
+					return
 				}
 			}
 		}
+
+		// Pass 2: ownership edges, scoped to the harvested corporate/brand universe.
+		for _, f := range batch.Files {
+			if !strings.HasPrefix(f.Tag, "edges:") {
+				continue
+			}
+			if err := ctx.Err(); err != nil {
+				yield(nil, err)
+				return
+			}
+			prop, ok := propByPID(strings.TrimPrefix(f.Tag, "edges:"))
+			if !ok {
+				continue
+			}
+			res, err := readSPARQLFile(f.Path)
+			if err != nil {
+				if !yield(nil, err) {
+					return
+				}
+				continue
+			}
+			for _, b := range res.Results.Bindings {
+				rec, err := edgeRecord(b, prop, f.ID)
+				if err != nil {
+					if !yield(nil, err) {
+						return
+					}
+					continue
+				}
+				if len(knownQIDs) > 0 && !edgeInScope(prop.PID, rec.Child.QID, rec.Parent.QID, knownQIDs) {
+					continue
+				}
+				if !yield(rec, nil) {
+					return
+				}
+			}
+		}
+	}
+}
+
+func readSPARQLFile(path string) (results, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return results{}, fmt.Errorf("read %s: %w", path, err)
+	}
+	var res results
+	if err := json.Unmarshal(raw, &res); err != nil {
+		return results{}, fmt.Errorf("decode %s: %w", path, err)
+	}
+	return res, nil
+}
+
+// edgeInScope keeps corporate/brand ownership edges while filtering out non-business
+// Wikidata items (patents, post offices, weather stations, museum artifacts) that
+// carry P127 ("owned by") or P1830 ("owner of").
+func edgeInScope(pid, childQID, parentQID string, known map[string]bool) bool {
+	switch pid {
+	case "P127", "P1830":
+		return known[childQID]
+	default:
+		return known[childQID] || known[parentQID]
 	}
 }
 
@@ -455,10 +488,18 @@ func edgeRecord(b map[string]binding, prop ownershipProp, rawFileID int64) (sour
 		childName, parentName = parentName, childName
 	}
 
+	childKind := db.KindCompany
+	switch prop.Relation {
+	case db.RelBrandOf:
+		childKind = db.KindBrand
+	case db.RelProductOf:
+		childKind = db.KindProduct
+	}
+
 	rec := sources.EdgeRecord{
 		ID:        fmt.Sprintf("%s|%s|%s", prop.PID, child, parent),
-		Child:     sources.EntityRef{QID: child, Name: childName, CreateIfMissing: true},
-		Parent:    sources.EntityRef{QID: parent, Name: parentName, CreateIfMissing: true},
+		Child:     sources.EntityRef{QID: child, Name: childName, Kind: childKind, CreateIfMissing: true},
+		Parent:    sources.EntityRef{QID: parent, Name: parentName, Kind: db.KindCompany, CreateIfMissing: true},
 		Relation:  prop.Relation,
 		RawFileID: &rawFileID,
 	}

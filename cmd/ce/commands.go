@@ -8,7 +8,10 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
+
+	"golang.org/x/sync/errgroup"
 
 	"github.com/ostenloo/corpoethics/internal/db"
 	"github.com/ostenloo/corpoethics/internal/resolve"
@@ -258,29 +261,56 @@ func resolveBatch(ctx context.Context, a *app, limit int) error {
 
 func resolveListCached(ctx context.Context, a *app, parties []db.Party, cache map[string]resolve.Result) error {
 	r := a.resolver()
+
+	// Collect unique (role, rawName) pairs not yet cached so repeated respondents
+	// across incidents hit Postgres once, and resolve them in parallel.
+	type nameKey struct{ role, raw string }
+	var missing []nameKey
+	seenMissing := map[string]bool{}
 	for _, p := range parties {
-		if err := ctx.Err(); err != nil {
-			return err
+		k := p.Role + "\x00" + p.RawName
+		if _, ok := cache[k]; ok || seenMissing[k] {
+			continue
 		}
-		key := p.Role + "\x00" + p.RawName
-		res, ok := cache[key]
-		if !ok {
-			var err error
-			res, err = r.ResolveParty(ctx, p.RawName, p.Role, resolve.Hints{})
+		seenMissing[k] = true
+		missing = append(missing, nameKey{role: p.Role, raw: p.RawName})
+	}
+
+	var mu sync.Mutex
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(8)
+	for _, item := range missing {
+		g.Go(func() error {
+			res, err := r.ResolveParty(gctx, item.raw, item.role, resolve.Hints{})
 			if err != nil {
-				return fmt.Errorf("resolve %q: %w", p.RawName, err)
+				return fmt.Errorf("resolve %q: %w", item.raw, err)
 			}
-			cache[key] = res
-		}
+			mu.Lock()
+			cache[item.role+"\x00"+item.raw] = res
+			mu.Unlock()
+			return nil
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return err
+	}
+
+	ag, agctx := errgroup.WithContext(ctx)
+	ag.SetLimit(8)
+	for _, p := range parties {
+		res := cache[p.Role+"\x00"+p.RawName]
 		// A row that is already unmatched and stays unmatched needs no write.
 		if res.Status == db.MatchUnmatched && res.Role == "" {
 			continue
 		}
-		if err := r.ApplyResolved(ctx, p.IncidentID, p.RawName, p.Role, resolve.Hints{}, res); err != nil {
-			return fmt.Errorf("apply %q: %w", p.RawName, err)
-		}
+		ag.Go(func() error {
+			if err := r.ApplyResolved(agctx, p.IncidentID, p.RawName, p.Role, resolve.Hints{}, res); err != nil {
+				return fmt.Errorf("apply %q: %w", p.RawName, err)
+			}
+			return nil
+		})
 	}
-	return nil
+	return ag.Wait()
 }
 
 func cmdGraph(ctx context.Context, a *app, args []string) error {
