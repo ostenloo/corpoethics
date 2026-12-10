@@ -278,13 +278,10 @@ test.describe('Corpoethics v3 quiz, report, map & redesign', () => {
 		await expect(incidents.getByText('Cleanup order at a rail yard')).toBeVisible();
 		await expect(incidents.getByRole('button', { name: /2026/ })).toHaveAttribute('aria-expanded', 'true');
 
-		// Collapse hides the list; picking an issue opens it again with a filter chip
-		const collapse = incidents.getByRole('button', { name: 'Collapse' });
-		await collapse.click();
-		await expect(incidents.getByRole('button', { name: 'Expand' })).toHaveAttribute('aria-expanded', 'false');
+		// No Collapse button on Incidents; picking an issue filters with a removable chip
+		await expect(incidents.getByRole('button', { name: 'Collapse' })).toHaveCount(0);
 		await pollutionCard.click();
 		await expect(pollutionCard).toHaveAttribute('aria-pressed', 'true');
-		await expect(incidents.getByRole('button', { name: 'Collapse' })).toBeVisible();
 		await expect(incidents.getByRole('button', { name: 'Remove filter Pollution' })).toBeVisible();
 		await pollutionCard.click();
 		await expect(pollutionCard).toHaveAttribute('aria-pressed', 'false');

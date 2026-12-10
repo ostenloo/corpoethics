@@ -224,7 +224,6 @@
 	let companyFilter = $state<{ id: string; name: string } | null>(null);
 	let windowSel = $state<'10y' | 'all'>('10y');
 	let sortSel = $state<'newest' | 'penalty'>('newest');
-	let listOpen = $state(true);
 
 	let incidents = $state<Incident[]>([]);
 	let nextCursor = $state<string | null>(null);
@@ -265,7 +264,6 @@
 			shutYears = {};
 			openGroups = {};
 			openRows = {};
-			listOpen = true;
 			loadError = '';
 			requestSeq++;
 		});
@@ -342,13 +340,11 @@
 
 	function pickIssue(code: string) {
 		issueFilter = issueFilter === code ? '' : code;
-		listOpen = true;
 		applyFilters();
 	}
 
 	function pickCompany(id: string, name: string) {
 		companyFilter = companyFilter?.id === id ? null : { id, name };
-		listOpen = true;
 		applyFilters();
 	}
 
@@ -380,7 +376,7 @@
 	$effect(() => {
 		const box = listBox;
 		const end = sentinel;
-		if (!box || !end || !listOpen) return;
+		if (!box || !end) return;
 		const io = new IntersectionObserver(
 			(entries) => {
 				if (entries.some((e) => e.isIntersecting)) fetchPage(false);
@@ -693,25 +689,10 @@
 	<section id="incidents" class="sec" aria-labelledby="inc-h">
 		<div class="sec-head">
 			<h2 id="inc-h" class="display sec-h2">Incidents</h2>
-			<span class="inc-head-right">
-				<span class="result-line" aria-live="polite">{resultLine}</span>
-				<button
-					type="button"
-					class="collapse-btn"
-					aria-expanded={listOpen}
-					aria-controls="inc-body"
-					onclick={() => (listOpen = !listOpen)}
-				>
-					{listOpen ? 'Collapse' : 'Expand'}
-					<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-						<path d={listOpen ? 'M6 15l6-6 6 6' : 'M6 9l6 6 6-6'} />
-					</svg>
-				</button>
-			</span>
+			<span class="result-line" aria-live="polite">{resultLine}</span>
 		</div>
 
-		{#if listOpen}
-			<div id="inc-body" class="inc-body">
+		<div id="inc-body" class="inc-body">
 				<div class="controls">
 					{#if issueFilter}
 						<button type="button" class="filter-chip" aria-label="Remove filter {issueName(issueFilter)}" onclick={() => pickIssue(issueFilter)}>
@@ -863,8 +844,7 @@
 						All {incidents.length.toLocaleString('en-US')} loaded.
 					{/if}
 				</p>
-			</div>
-		{/if}
+		</div>
 	</section>
 
 	<!-- Political spending and other public data -->
@@ -1413,34 +1393,9 @@
 	}
 
 	/* Incidents */
-	.inc-head-right {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 14px;
-	}
-
 	.result-line {
 		font-size: 14px;
 		color: var(--ink-2);
-	}
-
-	.collapse-btn {
-		min-height: 40px;
-		padding: 0 14px;
-		border-radius: 999px;
-		border: 2px solid var(--ink);
-		background: var(--card);
-		display: inline-flex;
-		align-items: center;
-		gap: 6px;
-		font-size: 13px;
-		font-weight: 600;
-		color: var(--ink);
-	}
-
-	.collapse-btn:hover {
-		background: var(--selected-soft);
 	}
 
 	.inc-body {
