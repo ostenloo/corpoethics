@@ -6,6 +6,7 @@
 	import { captureEditFragment, forgetSavedReport } from '$lib/reports';
 	import { formatDate, formatMoney } from '$lib/format';
 	import ReportErrorModal from '$lib/components/ReportErrorModal.svelte';
+	import ConfirmModal from '$lib/components/ConfirmModal.svelte';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
@@ -542,43 +543,32 @@
 				Report an error
 			</button>
 			{#if editToken}
-				{#if deleteConfirm}
-					<div class="delete-confirm">
-						<span class="delete-q">Permanently delete this report?</span>
-						<div class="delete-btns">
-							<button
-								type="button"
-								class="btn btn-danger btn-sm"
-								disabled={deleting}
-								onclick={handleDelete}
-							>
-								{deleting ? 'Deleting…' : 'Yes, delete'}
-							</button>
-							<button
-								type="button"
-								class="btn btn-secondary btn-sm"
-								onclick={() => (deleteConfirm = false)}
-							>
-								Cancel
-							</button>
-						</div>
-						{#if deleteErr}
-							<span class="delete-err">{deleteErr}</span>
-						{/if}
-					</div>
-				{:else}
-					<button
-						type="button"
-						class="btn btn-danger btn-sm"
-						onclick={() => (deleteConfirm = true)}
-					>
-						Delete my report
-					</button>
-				{/if}
+				<button
+					type="button"
+					class="btn btn-danger btn-sm"
+					onclick={() => {
+						deleteErr = '';
+						deleteConfirm = true;
+					}}
+				>
+					Delete my report
+				</button>
 			{/if}
 		</div>
 	</section>
 </main>
+
+<ConfirmModal
+	open={deleteConfirm}
+	title="Delete your report?"
+	message="This permanently deletes your quiz answers, your product list, and your share link. This can’t be undone."
+	confirmLabel="Yes, delete"
+	busy={deleting}
+	busyLabel="Deleting…"
+	errorText={deleteErr}
+	onConfirm={handleDelete}
+	onCancel={() => (deleteConfirm = false)}
+/>
 
 <ReportErrorModal
 	targetKind="report"
@@ -1166,31 +1156,6 @@
 		padding: 0;
 		color: var(--ink);
 		text-decoration: underline;
-	}
-
-	.delete-confirm {
-		display: flex;
-		flex-direction: column;
-		gap: 8px;
-		padding: 12px;
-		border-radius: 12px;
-		background: var(--rust-soft);
-	}
-
-	.delete-q {
-		font-size: 13px;
-		font-weight: 600;
-		color: var(--rust);
-	}
-
-	.delete-btns {
-		display: flex;
-		gap: 8px;
-	}
-
-	.delete-err {
-		font-size: 12px;
-		color: var(--rust);
 	}
 
 	@media (max-width: 600px) {

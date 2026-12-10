@@ -7,6 +7,7 @@
 		subscribeSavedReports,
 		type SavedReport
 	} from '$lib/reports';
+	import ConfirmModal from '$lib/components/ConfirmModal.svelte';
 
 	let reports = $state<SavedReport[]>([]);
 	let menuOpen = $state(false);
@@ -14,6 +15,7 @@
 	let editingLabel = $state('');
 	let menuWrap = $state<HTMLDivElement | null>(null);
 	let renameInput = $state<HTMLInputElement | null>(null);
+	let pendingForget = $state<SavedReport | null>(null);
 
 	onMount(() => {
 		const unsub = subscribeSavedReports((list) => {
@@ -60,9 +62,16 @@
 		editingId = null;
 	}
 
-	function handleForget(e: MouseEvent, id: string) {
+	function handleForget(e: MouseEvent, r: SavedReport) {
 		e.stopPropagation();
-		forgetSavedReport(id);
+		pendingForget = r;
+	}
+
+	function confirmForget() {
+		if (pendingForget) {
+			forgetSavedReport(pendingForget.id);
+			pendingForget = null;
+		}
 	}
 
 	function modeBadge(m: string): string {
@@ -195,7 +204,7 @@
 														class="icon-btn icon-danger"
 														aria-label="Forget {r.label} from this device"
 														title="Forget from this device"
-														onclick={(e) => handleForget(e, r.id)}
+														onclick={(e) => handleForget(e, r)}
 													>
 														<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
 															<path d="M3 6h18" />
@@ -227,6 +236,17 @@
 		</nav>
 	</div>
 </header>
+
+<ConfirmModal
+	open={pendingForget !== null}
+	title="Remove from this device?"
+	message={pendingForget
+		? `Remove “${pendingForget.label}” from Your reports on this browser? You won’t be able to edit it from here unless you saved your private edit link.`
+		: ''}
+	confirmLabel="Remove"
+	onConfirm={confirmForget}
+	onCancel={() => (pendingForget = null)}
+/>
 
 <style>
 	.site-header {
