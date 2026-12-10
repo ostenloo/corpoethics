@@ -4,6 +4,7 @@ import (
 	"context"
 	"sort"
 	"testing"
+	"time"
 
 	"github.com/ostenloo/corpoethics/internal/db"
 	"github.com/ostenloo/corpoethics/internal/dbtest"
@@ -154,6 +155,16 @@ func TestCategoryEntitiesBrowsesTagsNotNames(t *testing.T) {
 	ctx := context.Background()
 	d := dbtest.New(t)
 
+	// entity_categories.source_id is a real FK, so the tags need a source behind them.
+	src, err := d.UpsertSource(ctx, db.Source{
+		Name: "off", LicenseID: "ODbL-1.0", Attribution: "Open Food Facts",
+		HomepageURL: "https://openfoodfacts.org", ScheduleCron: "0 5 * * 0",
+		MaxStaleness: 30 * 24 * time.Hour, Authority: 10, Phase: 1, Enabled: true,
+	})
+	if err != nil {
+		t.Fatalf("upsert source: %v", err)
+	}
+
 	if err := d.UpsertCategory(ctx, db.Category{Code: "retail", Name: "Retail"}); err != nil {
 		t.Fatalf("upsert parent category: %v", err)
 	}
@@ -180,10 +191,10 @@ func TestCategoryEntitiesBrowsesTagsNotNames(t *testing.T) {
 		t.Fatalf("insert decoy: %v", err)
 	}
 
-	if err := d.UpsertEntityCategory(ctx, tagged, "retail", 0); err != nil {
+	if err := d.UpsertEntityCategory(ctx, tagged, "retail", src); err != nil {
 		t.Fatalf("tag entity: %v", err)
 	}
-	if err := d.UpsertEntityCategory(ctx, viaChild, "retail.grocery", 0); err != nil {
+	if err := d.UpsertEntityCategory(ctx, viaChild, "retail.grocery", src); err != nil {
 		t.Fatalf("tag child entity: %v", err)
 	}
 
