@@ -877,11 +877,11 @@
 					No federal lobbying on record (Senate LDA).
 				{/if}
 			</div>
-			{#if latestReport}
-				<a href="/r/{latestReport.id}/map" class="card-link">See where it sits on the alignment map →</a>
-			{:else}
-				<a href="/quiz" class="card-link">Take the quiz to see where it sits on the alignment map →</a>
-			{/if}
+			<!-- The public map, not the reader's own quiz report: this is a company page,
+			     and /r/{id}/map only contains the handful of items in one saved report. -->
+			<a href="/map?company={entity.slug}" class="card-link">
+				See where it sits on the alignment map →
+			</a>
 		</div>
 		<div class="card-box pol-card">
 			<h2 class="display card-h2">Other public data</h2>

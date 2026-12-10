@@ -687,6 +687,47 @@ paths:
               schema: { $ref: "#/components/schemas/AlignmentMap" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /v1/politics/map:
+    get:
+      tags: [catalog]
+      summary: Every company placed on the political alignment map
+      description: |
+        All companies with a position on both axes, independent of any profile. The
+        per-profile map at `/v1/profiles/{id}/map` only holds the items in one
+        person's quiz; this is the whole field, for readers arriving from a company
+        page. Ordered by mapped dollars descending.
+      operationId: politicsMap
+      responses:
+        "200":
+          description: Placed companies
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    required: [companies, count]
+                    properties:
+                      count: { type: integer }
+                      companies:
+                        type: array
+                        items:
+                          type: object
+                          required: [entity_id, slug, name, kind, economy, choices]
+                          properties:
+                            entity_id: { type: string, format: uuid }
+                            slug: { type: string }
+                            name: { type: string }
+                            kind: { type: string }
+                            economy: { type: number }
+                            choices: { type: number }
+                            economy_sd: { type: number }
+                            choices_sd: { type: number }
+                            recipients: { type: integer }
+                            dollars_mapped: { type: number }
+                            cycle_from: { type: integer }
+                            cycle_to: { type: integer }
+
   /v1/meta/sources:
     get:
       tags: [meta]

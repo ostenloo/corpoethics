@@ -92,6 +92,7 @@ func (s *Server) Handler() http.Handler {
 		r.Get("/issues", s.handleIssues)
 		r.Get("/categories", s.handleCategories)
 		r.Get("/categories/{code}/entities", s.handleCategoryEntities)
+		r.Get("/politics/map", s.handlePoliticsMap)
 		r.Get("/quiz", s.handleQuiz)
 		r.Get("/featured_chains", s.handleFeaturedChains)
 		r.Get("/search", s.handleSearch)

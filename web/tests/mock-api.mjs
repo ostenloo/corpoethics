@@ -471,6 +471,20 @@ const server = http.createServer(async (req, res) => {
 		return send(res, 200, env({ category: code, results }));
 	}
 
+	if (req.method === 'GET' && p === '/v1/politics/map') {
+		const companies = [
+			{ entity_id: '22222222-2222-4222-8222-222222222222', slug: 'halvard-group',
+			  name: 'Halvard Group', kind: 'company', economy: 42, choices: -18,
+			  economy_sd: 6, choices_sd: 7, recipients: 11, dollars_mapped: 1250000,
+			  cycle_from: 2024, cycle_to: 2026 },
+			{ entity_id: '44444444-4444-4444-8444-444444444444', slug: 'lumen-devices',
+			  name: 'Lumen Devices', kind: 'company', economy: -30, choices: 25,
+			  economy_sd: 9, choices_sd: 8, recipients: 5, dollars_mapped: 310000,
+			  cycle_from: 2024, cycle_to: 2026 }
+		];
+		return send(res, 200, env({ companies, count: companies.length }));
+	}
+
 	if (req.method === 'GET' && p === '/v1/issues') {
 		return send(
 			res,

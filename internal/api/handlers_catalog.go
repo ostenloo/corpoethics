@@ -169,6 +169,24 @@ func (s *Server) handleProductByGTIN(w http.ResponseWriter, r *http.Request) {
 	s.respond(w, r, http.StatusOK, nil, []string{"off"}, payload)
 }
 
+// handlePoliticsMap serves the public alignment map (GET /v1/politics/map).
+//
+// The per-report map at /v1/profiles/{id}/map only contains the handful of companies
+// in one person's quiz. A reader following "see where it sits on the alignment map"
+// from a company page wants the whole field, so this returns every company placed on
+// both axes, independent of any profile.
+func (s *Server) handlePoliticsMap(w http.ResponseWriter, r *http.Request) {
+	companies, err := s.db.AllCompanyPoliticalPositions(r.Context())
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	s.respond(w, r, http.StatusOK, nil, []string{"fec", "rollcall"}, map[string]any{
+		"companies": companies,
+		"count":     len(companies),
+	})
+}
+
 // handleMetaSources reports every source with its licence, freshness and row counts
 // (GET /v1/meta/sources).
 func (s *Server) handleMetaSources(w http.ResponseWriter, r *http.Request) {

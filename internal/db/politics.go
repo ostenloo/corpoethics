@@ -130,6 +130,45 @@ func (d *DB) CompanyPoliticalPositionsForEntities(ctx context.Context, ids []uui
 	return out, rows.Err()
 }
 
+// MappedCompany is one company placed on both political axes, for the public map.
+type MappedCompany struct {
+	EntityID      uuid.UUID `json:"entity_id"`
+	Slug          string    `json:"slug"`
+	Name          string    `json:"name"`
+	Kind          string    `json:"kind"`
+	Economy       float64   `json:"economy"`
+	Choices       float64   `json:"choices"`
+	EconomySD     float64   `json:"economy_sd"`
+	ChoicesSD     float64   `json:"choices_sd"`
+	Recipients    int       `json:"recipients"`
+	DollarsMapped float64   `json:"dollars_mapped"`
+	CycleFrom     int       `json:"cycle_from"`
+	CycleTo       int       `json:"cycle_to"`
+}
+
+// AllCompanyPoliticalPositions returns every company placed on both axes. This backs
+// the public alignment map, which is not tied to anyone's quiz: a reader arriving from
+// a company page wants to see where that company sits among all of them, not among the
+// handful of items in some saved report.
+func (d *DB) AllCompanyPoliticalPositions(ctx context.Context) ([]MappedCompany, error) {
+	rows, err := d.Pool.Query(ctx, d.q.get("AllCompanyPoliticalPositions"))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []MappedCompany{}
+	for rows.Next() {
+		var c MappedCompany
+		if err := rows.Scan(&c.EntityID, &c.Slug, &c.Name, &c.Kind,
+			&c.Economy, &c.Choices, &c.EconomySD, &c.ChoicesSD,
+			&c.Recipients, &c.DollarsMapped, &c.CycleFrom, &c.CycleTo); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
 func (d *DB) PACCandidateFlowsByParent(ctx context.Context, cycleFrom, cycleTo int) ([]ParentLawmakerFlow, error) {
 	rows, err := d.Pool.Query(ctx, d.q.get("PACCandidateFlowsByParent"), cycleFrom, cycleTo)
 	if err != nil {

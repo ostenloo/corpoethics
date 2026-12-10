@@ -130,3 +130,23 @@ WHERE lower(b.name) <> lower(p.name)
   AND b.wikidata_qid IS NOT NULL
 ORDER BY coalesce(ps.brand_count, 0) DESC, pi.inc_count DESC, b.name
 LIMIT $1;
+
+-- name: AllCompanyPoliticalPositions
+-- Every company placed on both axes, for the public alignment map. Companies with
+-- only one axis are left out: a dot needs both coordinates. Ordered by mapped
+-- dollars so the most heavily-giving companies are drawn first and the client can
+-- cap the list without losing the ones a reader is most likely to recognise.
+SELECT e.id, e.slug, e.name, e.kind::text AS kind,
+       max(p.position)    FILTER (WHERE p.axis = 'economy') AS economy,
+       max(p.position)    FILTER (WHERE p.axis = 'choices') AS choices,
+       max(p.position_sd) FILTER (WHERE p.axis = 'economy') AS economy_sd,
+       max(p.position_sd) FILTER (WHERE p.axis = 'choices') AS choices_sd,
+       min(p.recipients_count)                              AS recipients,
+       max(p.dollars_mapped)::float8                        AS dollars_mapped,
+       max(p.cycle_from)                                    AS cycle_from,
+       max(p.cycle_to)                                      AS cycle_to
+FROM company_political_positions p
+JOIN entities e ON e.id = p.entity_id
+GROUP BY e.id, e.slug, e.name, e.kind
+HAVING count(DISTINCT p.axis) = 2
+ORDER BY max(p.dollars_mapped) DESC, e.name;

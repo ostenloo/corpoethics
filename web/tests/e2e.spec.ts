@@ -330,6 +330,33 @@ test.describe('Corpoethics v3 quiz, report, map & redesign', () => {
 		expect(adminRes?.status()).toBe(404);
 	});
 
+	test('company page links to the public alignment map, not the reader\'s own report', async ({
+		page
+	}) => {
+		// The link used to point at /r/<your saved report>/map, which only contains the
+		// handful of items in that report - and showed nothing at all to a reader who had
+		// never taken the quiz.
+		await page.goto('/e/halvard-group');
+		const mapLink = page.getByRole('link', { name: /See where it sits on the alignment map/i });
+		await expect(mapLink).toBeVisible();
+		await expect(mapLink).toHaveAttribute('href', '/map?company=halvard-group');
+
+		await mapLink.click();
+		await expect(page).toHaveURL(/\/map\?company=halvard-group$/);
+		await expect(page.getByRole('heading', { name: 'Political alignment map' })).toBeVisible();
+
+		// Every placed company is drawn, not just the one we arrived with.
+		const plot = page.getByTestId('public-alignment-plot');
+		await expect(plot.getByTestId('map-dot-22222222-2222-4222-8222-222222222222')).toBeVisible();
+		await expect(plot.getByTestId('map-dot-44444444-4444-4444-8444-444444444444')).toBeVisible();
+		await expect(page.getByTestId('map-highlight')).toContainText('Halvard Group');
+
+		// Reachable directly, with no saved report and no company parameter.
+		await page.goto('/map');
+		await expect(page.getByRole('heading', { name: 'Political alignment map' })).toBeVisible();
+		await expect(plot.getByTestId('map-dot-44444444-4444-4444-8444-444444444444')).toBeVisible();
+	});
+
 	test('home page Your reports switches to a swipeable rail past 3 reports', async ({ page }) => {
 		const makeReports = (n: number) =>
 			Array.from({ length: n }, (_, i) => ({
