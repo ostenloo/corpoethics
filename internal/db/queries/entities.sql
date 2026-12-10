@@ -175,26 +175,26 @@ SELECT id FROM entities WHERE wikidata_qid = $1;
 -- ExactAliasCandidates with spaces removed from both sides, so "exxon mobil" meets
 -- "exxonmobil" and "lowe s companies" meets "lowes companies". Served by
 -- entity_aliases_norm_nospace_idx.
-SELECT e.id, e.kind::text, e.name, e.country, e.industry_code,
+SELECT e.id, e.slug, e.kind::text, e.name, e.country, e.industry_code,
        max(a.alias_type) AS alias_type
 FROM entity_aliases a
 JOIN entities e ON e.id = a.entity_id
 WHERE replace(a.norm, ' ', '') = $1
   AND a.alias_type <> 'ticker'
   AND e.kind IN ('company','brand','product')
-GROUP BY e.id, e.kind, e.name, e.country, e.industry_code;
+GROUP BY e.id, e.slug, e.kind, e.name, e.country, e.industry_code;
 
 -- name: ExactAliasCandidatesAny
 -- ExactAliasCandidates over several normalized forms at once (e.g. the SEC conformed
 -- name variants "valero energy corp tx", "hormel foods corp de").
-SELECT e.id, e.kind::text, e.name, e.country, e.industry_code,
+SELECT e.id, e.slug, e.kind::text, e.name, e.country, e.industry_code,
        max(a.alias_type) AS alias_type
 FROM entity_aliases a
 JOIN entities e ON e.id = a.entity_id
 WHERE a.norm = ANY($1::text[])
   AND a.alias_type <> 'ticker'
   AND e.kind IN ('company','brand','product')
-GROUP BY e.id, e.kind, e.name, e.country, e.industry_code;
+GROUP BY e.id, e.slug, e.kind, e.name, e.country, e.industry_code;
 
 -- name: FuzzyAliasCandidatesByKind
 -- FuzzyAliasCandidates restricted to one kind, with what the loader's fuzzy

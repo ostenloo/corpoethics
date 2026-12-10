@@ -175,9 +175,9 @@ func (l *Loader) aliasCandidates(ctx context.Context, tx pgx.Tx, query string, a
 	var cands []aliasCand
 	for rows.Next() {
 		var id uuid.UUID
-		var k, name, aliasType string
+		var slug, k, name, aliasType string
 		var country, industry *string
-		if err := rows.Scan(&id, &k, &name, &country, &industry, &aliasType); err != nil {
+		if err := rows.Scan(&id, &slug, &k, &name, &country, &industry, &aliasType); err != nil {
 			return nil, err
 		}
 		var cc string
