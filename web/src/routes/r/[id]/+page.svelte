@@ -239,7 +239,7 @@
 		<div class="eyebrow">{modeEyebrow}</div>
 		<div class="report-actions">
 			{#if report.has_political_position}
-				<a href="/r/{profileId}/map" class="action-link">Alignment map</a>
+				<a href="/r/{profileId}/map" class="action-link">Your alignment map</a>
 			{/if}
 			<a href="#methods" class="action-link">How scores work</a>
 			{#if editToken}

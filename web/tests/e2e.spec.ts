@@ -119,8 +119,9 @@ test.describe('Corpoethics v3 quiz, report, map & redesign', () => {
 		await page.getByRole('radio', { name: 'All politics' }).click();
 		await expect(page.getByText('Fit = values match × 0% + political closeness × 100%')).toBeVisible();
 
-		// Open Alignment map
-		await page.getByRole('link', { name: 'Alignment map', exact: true }).click();
+		// Open this report's own map. The navbar also carries an "Alignment map" link
+		// to the public one, so the name has to be the specific one.
+		await page.getByRole('link', { name: 'Your alignment map', exact: true }).click();
 		await expect(page).toHaveURL(/\/r\/[0-9a-f-]+\/map$/);
 
 		// Square plot check at 1280px
