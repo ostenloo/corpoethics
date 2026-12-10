@@ -95,6 +95,9 @@ services:
       API_ORIGIN: http://api:8080
       ADMIN_TOKEN: ${ADMIN_TOKEN:?set ADMIN_TOKEN in .env}
       PROTOCOL_HEADER: x-forwarded-proto
+      # Search engines are kept out until `ce eval` passes - a wrong ownership chain
+      # is a claim about a real company, and Google caches it past the fix.
+      ALLOW_INDEXING: ${ALLOW_INDEXING:-false}
     depends_on:
       api:
         condition: service_healthy
