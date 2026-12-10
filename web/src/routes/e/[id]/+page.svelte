@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { page } from '$app/stores';
+	import { createBrowserApi } from '$lib/api/client';
 	import {
 		formatFullDate,
 		formatKind,
@@ -21,9 +22,59 @@
 	let errorModalOpen = $state(false);
 	let issueFilter = $state('');
 
+	type SubRow = PageData['subsidiaries'][number];
+	let subsidiaries = $state<SubRow[]>([]);
+	let subNextCursor = $state<string | null>(null);
+	let loadingMoreSubs = $state(false);
+	let subsCollapsed = $state(false);
+	let subFilter = $state('');
+	let initialSubCount = $state(25);
+
 	$effect(() => {
 		issueFilter = data.filters.issue || '';
 	});
+
+	$effect(() => {
+		// Reset expanded list whenever navigating to a different entity
+		void data.entity.id;
+		subsidiaries = [...(data.subsidiaries ?? [])];
+		subNextCursor = data.subNextCursor ?? null;
+		initialSubCount = subsidiaries.length;
+		subsCollapsed = false;
+		subFilter = '';
+	});
+
+	const visibleSubsidiaries = $derived.by(() => {
+		const q = subFilter.trim().toLowerCase();
+		const base = subsCollapsed ? subsidiaries.slice(0, initialSubCount) : subsidiaries;
+		if (!q) return base;
+		return base.filter((s) => (s.name || '').toLowerCase().includes(q));
+	});
+
+	async function loadMoreSubsidiaries() {
+		if (subsCollapsed) {
+			subsCollapsed = false;
+			return;
+		}
+		if (!subNextCursor || loadingMoreSubs) return;
+		loadingMoreSubs = true;
+		try {
+			const api = createBrowserApi();
+			const res = await api.GET('/v1/entities/{id}/subsidiaries', {
+				params: {
+					path: { id: entity.id },
+					query: { limit: 50, cursor: subNextCursor }
+				}
+			});
+			const incoming = res.data?.subsidiaries ?? [];
+			const seen = new Set(subsidiaries.map((s) => s.id));
+			const appended = incoming.filter((s) => !seen.has(s.id));
+			subsidiaries = [...subsidiaries, ...appended];
+			subNextCursor = res.data?.next_cursor ?? null;
+		} finally {
+			loadingMoreSubs = false;
+		}
+	}
 
 	// Spec v3: Omit every issue with coverage: none or null score (never show "Not enough data").
 	const coveredScores = $derived(
@@ -92,8 +143,8 @@
 
 	const metaBits = $derived.by(() => {
 		const bits: string[] = [];
-		if (data.subsidiaries.length > 0) {
-			bits.push(`${data.subsidiaries.length}${data.subNextCursor ? '+' : ''} subsidiaries & brands`);
+		if (subsidiaries.length > 0) {
+			bits.push(`${subsidiaries.length}${subNextCursor ? '+' : ''} subsidiaries & brands`);
 		}
 		if (entity.is_public === true) bits.push('Public company');
 		else if (entity.is_public === false) bits.push('Private company');
@@ -204,26 +255,71 @@
 					{/if}
 
 					<!-- Controlled descendants -->
-					{#if data.subsidiaries.length > 0}
+					{#if subsidiaries.length > 0}
 						<div class="subs-block">
-							<div class="own-subhead">Subsidiaries and brands</div>
-							<div class="subs-pills">
-								{#each data.subsidiaries as sub (sub.id)}
-									<a href="/e/{sub.id}" class="sub-pill">
-										{sub.name}
-										{#if sub.kind && sub.kind !== 'company'}
-											<span class="sub-kind">{sub.kind}</span>
-										{/if}
-									</a>
-								{/each}
+							<div class="subs-header">
+								<span class="own-subhead">Subsidiaries and brands</span>
+								<span class="subs-count">
+									Showing {visibleSubsidiaries.length}{#if subNextCursor && !subFilter}+{:else if subsCollapsed} of {subsidiaries.length}{/if}
+								</span>
 							</div>
-							{#if data.subNextCursor}
-								<a
-									href="/e/{entity.id}?sub_cursor={encodeURIComponent(data.subNextCursor)}"
-									class="btn btn-secondary btn-sm"
-								>
-									Load more subsidiaries
-								</a>
+
+							{#if subsidiaries.length > 12}
+								<input
+									type="search"
+									bind:value={subFilter}
+									placeholder="Filter loaded subsidiaries & brands…"
+									aria-label="Filter subsidiaries and brands"
+									class="subs-filter"
+								/>
+							{/if}
+
+							{#if visibleSubsidiaries.length === 0}
+								<p class="subs-empty">No loaded subsidiaries match “{subFilter}”.</p>
+							{:else}
+								<div class="subs-pills">
+									{#each visibleSubsidiaries as sub (sub.id)}
+										<a href="/e/{sub.id}" class="sub-pill">
+											<span class="sub-name">{sub.name}</span>
+											{#if sub.kind && sub.kind !== 'company'}
+												<span class="sub-kind">{sub.kind}</span>
+											{/if}
+										</a>
+									{/each}
+								</div>
+							{/if}
+
+							{#if subNextCursor || subsidiaries.length > initialSubCount}
+								<div class="subs-actions">
+									{#if subsCollapsed || subNextCursor}
+										<button
+											type="button"
+											class="subs-more-btn"
+											disabled={loadingMoreSubs}
+											onclick={loadMoreSubsidiaries}
+										>
+											{#if loadingMoreSubs}
+												Loading more…
+											{:else if subsCollapsed}
+												Show all {subsidiaries.length} loaded
+											{:else}
+												Show more subsidiaries
+												<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+													<path d="M6 9l6 6 6-6" />
+												</svg>
+											{/if}
+										</button>
+									{/if}
+									{#if !subsCollapsed && subsidiaries.length > initialSubCount}
+										<button
+											type="button"
+											class="subs-collapse-btn"
+											onclick={() => (subsCollapsed = true)}
+										>
+											Show fewer
+										</button>
+									{/if}
+								</div>
 							{/if}
 						</div>
 					{/if}
@@ -582,17 +678,51 @@
 
 	.subs-block {
 		border-top: 1px solid var(--fill);
-		padding-top: 14px;
+		padding-top: 16px;
 		display: flex;
 		flex-direction: column;
-		gap: 10px;
-		align-items: flex-start;
+		gap: 12px;
+	}
+
+	.subs-header {
+		display: flex;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 12px;
+	}
+
+	.subs-count {
+		font-size: 12px;
+		font-weight: 600;
+		color: var(--muted);
+		font-variant-numeric: tabular-nums;
+	}
+
+	.subs-filter {
+		width: 100%;
+		max-width: 340px;
+		height: 40px;
+		padding: 0 12px;
+		border-radius: 10px;
+		border: 1.5px solid var(--line);
+		background: var(--paper);
+		font-size: 14px;
+		color: var(--ink);
+	}
+
+	.subs-filter:focus {
+		border-color: var(--ink);
+	}
+
+	.subs-empty {
+		font-size: 13px;
+		color: var(--muted);
 	}
 
 	.subs-pills {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 6px;
+		gap: 7px;
 	}
 
 	.sub-pill {
@@ -601,11 +731,12 @@
 		gap: 6px;
 		font-size: 13px;
 		font-weight: 500;
-		padding: 5px 11px;
+		padding: 6px 12px;
 		border-radius: 999px;
 		border: 1px solid var(--line);
 		background: var(--paper);
 		text-decoration: none;
+		transition: background-color 120ms ease, border-color 120ms ease;
 	}
 
 	.sub-pill:hover {
@@ -615,9 +746,66 @@
 	}
 
 	.sub-kind {
-		font-size: 11px;
+		font-size: 10px;
+		font-weight: 700;
+		letter-spacing: 0.4px;
+		text-transform: uppercase;
+		padding: 1px 6px;
+		border-radius: 999px;
+		background: var(--olive-soft);
+		color: var(--olive-ink);
+	}
+
+	.subs-actions {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 10px;
+		padding-top: 4px;
+	}
+
+	.subs-more-btn {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		min-height: 44px;
+		padding: 0 18px;
+		border-radius: 999px;
+		border: 1.5px solid var(--ink);
+		background: var(--card);
+		color: var(--ink);
+		font-size: 14px;
+		font-weight: 600;
+		box-shadow: 2px 2px 0 var(--mustard);
+		transition: background-color 120ms ease, transform 100ms ease;
+	}
+
+	.subs-more-btn:hover:not(:disabled) {
+		background: var(--selected-soft);
+	}
+
+	.subs-more-btn:active:not(:disabled) {
+		transform: translate(1px, 1px);
+	}
+
+	.subs-more-btn:disabled {
+		opacity: 0.6;
+		cursor: wait;
+	}
+
+	.subs-collapse-btn {
+		min-height: 44px;
+		padding: 0 12px;
+		border: none;
+		background: transparent;
 		color: var(--muted);
-		text-transform: capitalize;
+		font-size: 13px;
+		font-weight: 600;
+		text-decoration: underline;
+	}
+
+	.subs-collapse-btn:hover {
+		color: var(--ink);
 	}
 
 	/* Incidents */
