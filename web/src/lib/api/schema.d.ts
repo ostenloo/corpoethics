@@ -254,6 +254,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/entities/{id}/explorer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Company page summary
+         * @description Everything the company page (spec v3, "Company explorer") shows above the
+         *     incident list, in one call: the four summary tiles, every company in the group
+         *     with its incidents in the last ten years, and incidents per issue per year.
+         *     The group is this entity and the entities it controls; a brand's incidents
+         *     count toward its nearest company. `as_of` is when the last source run finished.
+         */
+        get: operations["getExplorer"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/entities/{id}/scores": {
         parameters: {
             query?: never;
@@ -711,6 +735,67 @@ export interface components {
             /** Format: date */
             acquired_on?: string | null;
         };
+        YearCount: {
+            year: number;
+            count: number;
+        };
+        ExplorerStats: {
+            incidents_10y: number;
+            incidents_all: number;
+            /** @description Fines, damages and back wages on record across the group, all years. */
+            penalties_usd: number;
+            penalized_incidents: number;
+            most_common?: {
+                issue: string;
+                /** @description Incidents under the issue in ten years. */
+                count: number;
+                top_company?: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                    count: number;
+                    share: number;
+                };
+            } | null;
+            most_recent?: {
+                /** Format: uuid */
+                id: string;
+                /** Format: date */
+                announced_on: string;
+                /** @description Plain-language title. */
+                title: string;
+                raw_title: string;
+                issues?: string[];
+                company: components["schemas"]["EntityRef"];
+            } | null;
+        };
+        GroupCompany: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            kind: string;
+            is_self: boolean;
+            depth: number;
+            /** Format: uuid */
+            parent_id?: string | null;
+            parent_name?: string | null;
+            description?: string | null;
+            industry_code?: string | null;
+            brand_count: number;
+            /**
+             * Format: date-time
+             * @description From sources that state an acquisition date (Wikidata, GLEIF) only.
+             */
+            acquired_on?: string | null;
+            incidents_10y: number;
+        };
+        IssueHistogram: {
+            issue: string;
+            /** @description Incidents per year, aligned with the response's `years`. */
+            years: number[];
+            count_10y: number;
+            count_all: number;
+        };
         Evidence: {
             /** Format: uri */
             url: string;
@@ -767,6 +852,16 @@ export interface components {
             issues?: string[];
             parties?: components["schemas"]["Party"][];
             evidence: components["schemas"]["Evidence"][];
+            /** @description Short plain-language title rewritten from the source title by template. */
+            plain_title?: string;
+            /** @description The title as the source gave it (same as `title`). */
+            raw_title?: string;
+            /** @description Kind of record, such as `epa.cleanup` or `whd.back_wages`. */
+            incident_type?: string;
+            /** @description Company, primary issue and incident type; rows sharing it collapse together on the company page. */
+            group_key?: string;
+            /** @description The company in the group the incident happened at (explorer mode). */
+            group_entity?: components["schemas"]["EntityRef"];
             /** @description How this incident's contribution was computed. */
             points: {
                 total: number;
@@ -1611,6 +1706,22 @@ export interface operations {
                 status?: components["schemas"]["IncidentStatus"];
                 since?: string;
                 scope?: "own" | "group";
+                /**
+                 * @description Company explorer (spec v3). `10y` keeps incidents announced since January 1
+                 *     of the ninth year before this one; `all` keeps every year. Passing `window`,
+                 *     `sort` or `company` switches to offset paging and adds `total`, `total_all`
+                 *     and `year_counts` to the response.
+                 */
+                window?: "10y" | "all";
+                /** @description `newest` (the default) or `penalty`, largest penalty first. */
+                sort?: "newest" | "penalty";
+                /**
+                 * @description Only incidents at this company in the group (with the brands that roll into
+                 *     it). Must be the entity itself or one it controls. `entity_id` is an alias.
+                 */
+                company?: string;
+                /** @description Alias of `company`. */
+                entity_id?: string;
                 limit?: components["parameters"]["Limit"];
                 /** @description An opaque cursor from a previous response's `next_cursor`. */
                 cursor?: components["parameters"]["Cursor"];
@@ -1623,7 +1734,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Incidents, newest first */
+            /** @description Incidents, newest first unless `sort=penalty` */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1634,12 +1745,71 @@ export interface operations {
                         entity_id?: string;
                         /** @enum {string} */
                         scope?: "own" | "group";
+                        /** @enum {string} */
+                        window?: "10y" | "all";
+                        /** @enum {string} */
+                        sort?: "newest" | "penalty";
+                        /** Format: date */
+                        since?: string;
+                        /** Format: uuid */
+                        company?: string;
                         incidents: components["schemas"]["Incident"][];
                         next_cursor?: string | null;
+                        /** @description Incidents matching every filter (explorer mode). */
+                        total?: number;
+                        /** @description Incidents in the same scope and window, ignoring the issue, status and company filters. */
+                        total_all?: number;
+                        /** @description Matching incidents per year, newest first. */
+                        year_counts?: components["schemas"]["YearCount"][];
                     };
                 };
             };
             400: components["responses"]["BadRequest"];
+        };
+    };
+    getExplorer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["EntityID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Explorer summary */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope"] & {
+                        /** Format: uuid */
+                        entity_id: string;
+                        /** Format: uuid */
+                        ultimate_parent_id?: string;
+                        /**
+                         * Format: date
+                         * @description First day of the ten-year window.
+                         */
+                        since: string;
+                        /** @description The ten calendar years the issue charts cover, oldest first. */
+                        years: number[];
+                        stats: components["schemas"]["ExplorerStats"];
+                        /** @description The entity and every company it controls, most incidents first. */
+                        companies: components["schemas"]["GroupCompany"][];
+                        company_count?: number;
+                        subsidiary_count?: number;
+                        brand_count?: number;
+                        /** @description Issues with at least one incident, most incidents in ten years first. */
+                        issues: components["schemas"]["IssueHistogram"][];
+                        /** Format: date-time */
+                        data_updated?: string | null;
+                    };
+                };
+            };
+            404: components["responses"]["NotFound"];
         };
     };
     getScores: {

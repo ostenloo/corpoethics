@@ -57,6 +57,7 @@ func commands() []command {
 		{"graph", "ce graph", "Rebuild ownership consensus and the closure table.", true, cmdGraph},
 		{"dedupe", "ce dedupe", "Merge incidents that describe the same event.", true, cmdDedupe},
 		{"rescore", "ce rescore [--all]", "Recompute scores.", true, cmdRescore},
+		{"reclassify", "ce reclassify [--apply]", "Re-check issue codes on model-extracted incidents; --apply writes and rescores.", true, cmdReclassify},
 		{"review", "ce review [--kind K] | ce review aliases", "Work the review queue.", true, cmdReview},
 		{"coverage", "ce coverage", "Print what the system knows, by issue and source.", true, cmdCoverage},
 		{"eval", "ce eval [--set S]", "Run the hand-labelled evaluation sets; non-zero below the bar.", true, cmdEval},

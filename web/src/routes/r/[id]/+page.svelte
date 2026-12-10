@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { browser } from '$app/environment';
+	import { page } from '$app/stores';
 	import { createBrowserApi } from '$lib/api/client';
 	import { captureEditFragment, forgetSavedReport } from '$lib/reports';
 	import { formatDate, formatMoney } from '$lib/format';
@@ -35,6 +36,29 @@
 		}
 		return best;
 	}
+
+	// "Compare with my values" on a company page links here with ?company=<id>
+	// (spec v3): the report opens focused on the products that company is behind.
+	const focusCompany = $derived($page.url.searchParams.get('company') || '');
+	const focusName = $derived.by(() => {
+		if (!focusCompany) return '';
+		for (const p of report.products) {
+			const hit = p.lineage.find((n) => n.entity_id === focusCompany);
+			if (hit) return hit.name;
+		}
+		return $page.url.searchParams.get('company_name') || 'this company';
+	});
+	const shownProducts = $derived(
+		focusCompany
+			? report.products.filter((p) => p.lineage.some((n) => n.entity_id === focusCompany))
+			: report.products
+	);
+
+	onMount(() => {
+		if (focusCompany) {
+			document.getElementById('products')?.scrollIntoView({ block: 'start' });
+		}
+	});
 
 	const balanceKeys = $derived(Object.keys(report.by_balance ?? {}));
 	let balanceStep = $state<string>('50');
@@ -432,10 +456,28 @@
 	{/if}
 
 	<!-- What's behind your products -->
-	<section class="report-sec">
+	<section class="report-sec" id="products">
 		<h2 class="display sec-h2">What’s behind your products</h2>
+		{#if focusCompany}
+			<div class="focus-banner" role="status">
+				{#if shownProducts.length > 0}
+					<span>
+						Showing the {shownProducts.length === 1 ? 'product' : `${shownProducts.length} products`}
+						in this report that <strong>{focusName}</strong> is behind.
+					</span>
+				{:else}
+					<span>
+						None of the products in this report lead back to <strong>{focusName}</strong>.
+					</span>
+				{/if}
+				<span class="focus-links">
+					<a href="/e/{focusCompany}">Back to {focusName}</a>
+					<a href="/r/{profileId}" data-sveltekit-noscroll>Show all products</a>
+				</span>
+			</div>
+		{/if}
 		<div class="products-grid">
-			{#each report.products as prod (prod.item_id)}
+			{#each shownProducts as prod (prod.item_id)}
 				<article class="card prod-card">
 					<div class="prod-head">
 						<h3>{prod.label}</h3>
@@ -579,6 +621,26 @@
 />
 
 <style>
+	.focus-banner {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px 16px;
+		padding: 12px 16px;
+		border-radius: 14px;
+		background: var(--selected-soft);
+		border: 1.5px solid var(--ink);
+		font-size: 14px;
+	}
+
+	.focus-links {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 4px 16px;
+		font-weight: 600;
+	}
+
 	.report-main {
 		padding-top: 32px;
 		padding-bottom: 64px;

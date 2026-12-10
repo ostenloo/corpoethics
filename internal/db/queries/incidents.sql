@@ -210,3 +210,18 @@ SELECT DISTINCT p.entity_id FROM incident_parties p
 JOIN incidents i ON i.id = p.incident_id
 WHERE i.source_id = $1 AND p.entity_id IS NOT NULL
   AND p.match_status IN ('auto', 'confirmed');
+
+-- name: LLMIncidentsWithIssues
+-- Model-extracted incidents with their current issue codes, for `ce reclassify`.
+SELECT i.id, i.title, i.summary,
+       coalesce(array_agg(ii.issue_code ORDER BY ii.issue_code) FILTER (WHERE ii.issue_code IS NOT NULL), '{}')
+FROM incidents i
+LEFT JOIN incident_issues ii ON ii.incident_id = i.id
+WHERE i.extraction = 'llm' AND i.merged_into IS NULL
+GROUP BY i.id, i.title, i.summary
+ORDER BY i.id;
+
+-- name: EntitiesForIncidents
+SELECT DISTINCT entity_id FROM incident_parties
+WHERE incident_id = ANY($1::uuid[]) AND entity_id IS NOT NULL
+  AND match_status IN ('auto', 'confirmed');

@@ -557,3 +557,38 @@ func (d *DB) IncidentCountsByIssue(ctx context.Context) ([]IssueSourceCount, err
 func (d *DB) TouchedEntities(ctx context.Context, sourceID int16) ([]uuid.UUID, error) {
 	return d.uuidList(ctx, "TouchedEntities", sourceID)
 }
+
+// IncidentIssues is one incident's text and current issue codes.
+type IncidentIssues struct {
+	ID      uuid.UUID
+	Title   string
+	Summary string
+	Issues  []string
+}
+
+// LLMIncidentsWithIssues lists model-extracted incidents with their issue codes, so
+// the deterministic issue checks can be re-run over rows stored before they existed.
+func (d *DB) LLMIncidentsWithIssues(ctx context.Context) ([]IncidentIssues, error) {
+	rows, err := d.Pool.Query(ctx, d.q.get("LLMIncidentsWithIssues"))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []IncidentIssues
+	for rows.Next() {
+		var r IncidentIssues
+		if err := rows.Scan(&r.ID, &r.Title, &r.Summary, &r.Issues); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// EntitiesForIncidents returns the resolved entities named on the given incidents.
+func (d *DB) EntitiesForIncidents(ctx context.Context, ids []uuid.UUID) ([]uuid.UUID, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	return d.uuidList(ctx, "EntitiesForIncidents", ids)
+}

@@ -1,650 +1,943 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
-	import { goto } from '$app/navigation';
+	import { onMount, tick, untrack } from 'svelte';
+	import { replaceState } from '$app/navigation';
 	import { page } from '$app/stores';
 	import { createBrowserApi } from '$lib/api/client';
+	import type { components } from '$lib/api/client';
 	import {
+		formatCompactUSD,
 		formatFullDate,
-		formatKind,
-		formatShortDate,
-		formatUSD,
+		formatMonth,
+		formatPenalty,
 		humanizeIssue,
 		humanizeSource,
-		statusMeta
+		industryLabel
 	} from '$lib/format';
+	import { listSavedReports, subscribeSavedReports, type SavedReport } from '$lib/reports';
 	import ReportErrorModal from '$lib/components/ReportErrorModal.svelte';
 	import type { PageData } from './$types';
+
+	type Incident = components['schemas']['Incident'];
+	type YearCount = components['schemas']['YearCount'];
+	type Company = components['schemas']['GroupCompany'];
 
 	let { data }: { data: PageData } = $props();
 
 	const entity = $derived(data.entity);
-	const isUltimate = $derived(data.ultimateParentId === entity.id);
+	const ex = $derived(data.explorer);
 
-	let errorModalOpen = $state(false);
-	let issueFilter = $state('');
-	let issueMenuOpen = $state(false);
-	let issueMenuWrap = $state<HTMLDivElement | null>(null);
+	// ------------------------------------------------------------------ issue names
 
-	type SubRow = PageData['subsidiaries'][number];
-	let subsidiaries = $state<SubRow[]>([]);
-	let subNextCursor = $state<string | null>(null);
-	let loadingMoreSubs = $state(false);
-	let subsCollapsed = $state(false);
-	let subFilter = $state('');
-	let initialSubCount = $state(25);
-
-	onMount(() => {
-		const onDocClick = (e: MouseEvent) => {
-			if (issueMenuOpen && issueMenuWrap && !issueMenuWrap.contains(e.target as Node)) {
-				issueMenuOpen = false;
-			}
-		};
-		const onKey = (e: KeyboardEvent) => {
-			if (e.key === 'Escape' && issueMenuOpen) {
-				issueMenuOpen = false;
-			}
-		};
-		document.addEventListener('click', onDocClick);
-		document.addEventListener('keydown', onKey);
-		return () => {
-			document.removeEventListener('click', onDocClick);
-			document.removeEventListener('keydown', onKey);
-		};
-	});
-
-	// Group leaf issues under their parent category for a clean dropdown menu
-	const groupedIssues = $derived.by(() => {
-		const all = data.issues ?? [];
-		const parents = new Map<string, string>();
-		for (const iss of all) {
-			if (!iss.parent_code) parents.set(iss.code, iss.name);
-		}
-		const groups = new Map<string, { group: string; items: typeof all }>();
-		for (const iss of all) {
-			if (!iss.parent_code) continue;
-			const gName = parents.get(iss.parent_code) || 'Other';
-			let bucket = groups.get(iss.parent_code);
-			if (!bucket) {
-				bucket = { group: gName, items: [] };
-				groups.set(iss.parent_code, bucket);
-			}
-			bucket.items.push(iss);
-		}
-		// Fallback if fixture only supplies flat issues without parent_code
-		if (groups.size === 0 && all.length > 0) {
-			return [{ group: '', items: all }];
-		}
-		return Array.from(groups.values());
-	});
-
-	const activeIssueLabel = $derived(
-		issueFilter ? issueName(issueFilter) : 'All issues'
-	);
-
-	function pickIssue(code: string) {
-		issueFilter = code;
-		issueMenuOpen = false;
-		applyFilter({ issue: code || null });
-	}
-
-	function formatSignalMetric(metric: string): string {
-		const map: Record<string, string> = {
-			ghgrp_co2e_tonnes: 'Greenhouse gas emissions (t CO₂e)',
-			b_impact_score: 'B Impact Score'
-		};
-		return map[metric] || metric.replace(/_/g, ' ');
-	}
-
-	function formatSignalValue(metric: string, val: number | null | undefined): string {
-		if (val == null) return 'Certified';
-		if (metric === 'ghgrp_co2e_tonnes') {
-			if (val >= 1e6) return `${(val / 1e6).toFixed(1)}M t`;
-			if (val >= 1e3) return `${Math.round(val / 1e3).toLocaleString('en-US')}K t`;
-			return `${Math.round(val).toLocaleString('en-US')} t`;
-		}
-		return Number.isInteger(val) ? String(val) : val.toFixed(1);
-	}
-
-	$effect(() => {
-		issueFilter = data.filters.issue || '';
-	});
-
-	$effect(() => {
-		// Reset expanded list whenever navigating to a different entity
-		void data.entity.id;
-		subsidiaries = [...(data.subsidiaries ?? [])];
-		subNextCursor = data.subNextCursor ?? null;
-		initialSubCount = subsidiaries.length;
-		subsCollapsed = false;
-		subFilter = '';
-	});
-
-	const visibleSubsidiaries = $derived.by(() => {
-		const q = subFilter.trim().toLowerCase();
-		const base = subsCollapsed ? subsidiaries.slice(0, initialSubCount) : subsidiaries;
-		if (!q) return base;
-		return base.filter((s) => (s.name || '').toLowerCase().includes(q));
-	});
-
-	async function loadMoreSubsidiaries() {
-		if (subsCollapsed) {
-			subsCollapsed = false;
-			return;
-		}
-		if (!subNextCursor || loadingMoreSubs) return;
-		loadingMoreSubs = true;
-		try {
-			const api = createBrowserApi();
-			const res = await api.GET('/v1/entities/{id}/subsidiaries', {
-				params: {
-					path: { id: entity.id },
-					query: { limit: 50, cursor: subNextCursor }
-				}
-			});
-			const incoming = res.data?.subsidiaries ?? [];
-			const seen = new Set(subsidiaries.map((s) => s.id));
-			const appended = incoming.filter((s) => !seen.has(s.id));
-			subsidiaries = [...subsidiaries, ...appended];
-			subNextCursor = res.data?.next_cursor ?? null;
-		} finally {
-			loadingMoreSubs = false;
-		}
-	}
-
-	// Spec v3: Omit every issue with coverage: none or null score (never show "Not enough data").
-	const coveredScores = $derived(
-		(data.scores ?? []).filter((s) => s.coverage !== 'none' && s.score !== null && s.score !== undefined)
-	);
-
-	const issueLabelByCode = $derived.by(() => {
+	const issueNames = $derived.by(() => {
 		const m: Record<string, string> = {};
 		for (const iss of data.issues ?? []) m[iss.code] = iss.name;
 		return m;
 	});
 
 	function issueName(code: string): string {
-		return issueLabelByCode[code] || humanizeIssue(code);
+		return issueNames[code] || humanizeIssue(code);
 	}
 
-	function scoreColor(s: number): string {
-		if (s < 50) return 'var(--orange)';
-		if (s < 70) return 'var(--ink)';
-		return 'var(--olive)';
-	}
+	// ------------------------------------------------------------------ header
 
-	function chipToneClass(status: string): string {
-		const m = statusMeta(status);
-		if (m.tone === 'danger') return 'chip-rust';
-		if (m.tone === 'warn') return 'chip-orange';
-		return 'chip-fill';
-	}
+	const isTop = $derived(data.lineage.length === 0);
+	// Nearest parent first from the API; the breadcrumb reads from the top down.
+	const chainTopDown = $derived([...data.lineage].reverse());
 
-	function applyFilter(patch: Record<string, string | null>) {
-		const params = new URLSearchParams($page.url.searchParams);
-		for (const [k, v] of Object.entries(patch)) {
-			if (!v) params.delete(k);
-			else params.set(k, v);
-		}
-		params.delete('cursor');
-		const qs = params.toString();
-		goto(`/e/${entity.id}${qs ? `?${qs}` : ''}`, { keepFocus: true });
-	}
+	const ticker = $derived((data.identifiers as Record<string, string[]>)?.ticker?.[0] ?? '');
 
-	const tenYearsAgo = $derived.by(() => {
-		const d = new Date();
-		d.setUTCFullYear(d.getUTCFullYear() - 10);
-		return d.toISOString().slice(0, 10);
-	});
-
-	const isLast10 = $derived(Boolean(data.filters.since));
-
-	const polParties = $derived.by(() => {
-		const bp = data.political?.by_party ?? {};
-		const entries = Object.entries(bp)
-			.filter(([, amt]) => amt > 0)
-			.sort((a, b) => b[1] - a[1]);
-		const total = entries.reduce((acc, [, a]) => acc + a, 0);
-		const labels: Record<string, string> = {
-			REP: 'Republican Party',
-			DEM: 'Democratic Party',
-			IND: 'Independent / Other'
-		};
-		return entries.map(([code, amt]) => ({
-			label: labels[code] || code,
-			amount: amt,
-			pct: total > 0 ? Math.round((amt / total) * 100) : 0
-		}));
-	});
-
-	const metaBits = $derived.by(() => {
+	const factRow = $derived.by(() => {
 		const bits: string[] = [];
-		if (subsidiaries.length > 0) {
-			bits.push(`${subsidiaries.length}${subNextCursor ? '+' : ''} subsidiaries & brands`);
-		}
-		if (entity.is_public === true) bits.push('Public company');
+		const industry =
+			data.categories[0]?.name || industryLabel(entity.industry_code) || entity.description || '';
+		if (industry) bits.push(industry);
+		if (entity.kind === 'brand') bits.push('Brand');
+		if (entity.is_public === true) bits.push(ticker ? `Public company (${ticker})` : 'Public company');
 		else if (entity.is_public === false) bits.push('Private company');
-		if (entity.revenue_usd) {
-			bits.push(
-				`Revenue ${formatUSD(entity.revenue_usd)}${entity.revenue_year ? ` (${entity.revenue_year})` : ''}`
-			);
-		}
-		if (entity.employees) {
-			bits.push(`${entity.employees.toLocaleString('en-US')} employees`);
-		}
+		const brands = ex.brand_count ?? 0;
+		const subs = ex.subsidiary_count ?? 0;
+		if (brands > 0) bits.push(`${brands.toLocaleString('en-US')} brand${brands === 1 ? '' : 's'}`);
+		if (subs > 0) bits.push(`${subs.toLocaleString('en-US')} subsidiar${subs === 1 ? 'y' : 'ies'}`);
 		return bits;
 	});
+
+	// "Compare with my values" appears only when this browser has a saved report.
+	let latestReport = $state<SavedReport | null>(null);
+	let copied = $state(false);
+	let errorModalOpen = $state(false);
+
+	onMount(() => {
+		latestReport = listSavedReports()[0] ?? null;
+		return subscribeSavedReports((list) => (latestReport = list[0] ?? null));
+	});
+
+	const compareHref = $derived(
+		latestReport
+			? `/r/${latestReport.id}?company=${entity.id}&company_name=${encodeURIComponent(entity.name)}`
+			: ''
+	);
+
+	async function copyLink() {
+		try {
+			await navigator.clipboard.writeText(window.location.href);
+			copied = true;
+			setTimeout(() => (copied = false), 2000);
+		} catch {
+			copied = false;
+		}
+	}
+
+	// ------------------------------------------------------------------ tiles
+
+	const stats = $derived(ex.stats);
+	const hasGroup = $derived((ex.subsidiary_count ?? 0) > 0 || (ex.brand_count ?? 0) > 0);
+
+	const tiles = $derived.by(() => {
+		const mc = stats.most_common;
+		const mr = stats.most_recent;
+		const n10 = stats.incidents_10y;
+		let commonSub = 'No incidents in the last 10 years';
+		if (mc) {
+			commonSub = `${mc.count} incident${mc.count === 1 ? '' : 's'}`;
+			const top = mc.top_company;
+			if (top && hasGroup) {
+				const who = top.id === entity.id ? 'the parent itself' : top.name;
+				commonSub += top.share >= 0.5 ? `, mostly at ${who}` : `, most at ${who} (${top.count})`;
+			}
+		}
+		return [
+			{
+				label: 'Incidents',
+				value: n10.toLocaleString('en-US'),
+				sub: hasGroup ? 'in the last 10 years, whole group' : 'in the last 10 years',
+				hot: false
+			},
+			{
+				label: 'Penalties',
+				value: stats.penalties_usd > 0 ? formatCompactUSD(stats.penalties_usd) : '$0',
+				sub:
+					stats.penalties_usd > 0 ? 'fines and damages on record' : 'no fines or damages on record',
+				hot: false
+			},
+			{
+				label: 'Most common',
+				value: mc ? issueName(mc.issue) : 'None',
+				sub: commonSub,
+				hot: Boolean(mc)
+			},
+			{
+				label: 'Most recent',
+				value: mr ? formatMonth(mr.announced_on, true) : 'None',
+				sub: mr ? `${mr.title}, ${mr.company.name}` : 'nothing on record',
+				hot: false
+			}
+		];
+	});
+
+	// ------------------------------------------------------------------ what it owns
+
+	function acquiredYear(c: Company): number | null {
+		if (!c.acquired_on) return null;
+		const y = new Date(c.acquired_on).getUTCFullYear();
+		// Only recent acquisitions are worth a mention (spec v3).
+		return y >= new Date().getUTCFullYear() - 10 ? y : null;
+	}
+
+	function companyMeta(c: Company): string {
+		const bits: string[] = [];
+		if (c.is_self) {
+			bits.push(hasGroup ? 'The parent company itself' : 'This company');
+		} else if (c.parent_id && c.parent_id !== entity.id && c.parent_name) {
+			bits.push(`Subsidiary of ${c.parent_name}`);
+		} else {
+			bits.push(c.kind === 'fund' ? 'Fund' : 'Subsidiary');
+		}
+		const what = (c.description || '').trim() || industryLabel(c.industry_code);
+		if (what && !c.is_self) bits.push(what.length > 48 ? `${what.slice(0, 46).trimEnd()}…` : what);
+		const yr = acquiredYear(c);
+		if (yr) bits.push(`acquired ${yr}`);
+		if (c.brand_count > 0) bits.push(`${c.brand_count} brand${c.brand_count === 1 ? '' : 's'}`);
+		return bits.join(' · ');
+	}
+
+	const companies = $derived(ex.companies ?? []);
+	const maxCompany = $derived(Math.max(1, ...companies.map((c) => c.incidents_10y)));
+
+	// ------------------------------------------------------------------ record by issue
+
+	// Scores for this entity's own roll-up; a brand with no rows of its own falls back
+	// to its group's.
+	const scoreRows = $derived(data.ownScores.length > 0 ? data.ownScores : data.groupScores);
+	const scoreByIssue = $derived.by(() => {
+		const m: Record<string, (typeof scoreRows)[number]> = {};
+		for (const s of scoreRows) m[s.issue] = s;
+		return m;
+	});
+
+	const issueCards = $derived.by(() => {
+		return (ex.issues ?? [])
+			.filter((h) => !h.issue.startsWith('politics'))
+			.filter((h) => {
+				const s = scoreByIssue[h.issue];
+				return s && s.coverage !== 'none' && h.count_all > 0;
+			})
+			.map((h) => {
+				const s = scoreByIssue[h.issue];
+				const score = s?.score ?? null;
+				const max = Math.max(1, ...h.years);
+				return {
+					issue: h.issue,
+					name: issueName(h.issue),
+					count10: h.count_10y,
+					countAll: h.count_all,
+					score: score === null ? null : Math.round(score),
+					bars: h.years.map((n, i) => ({
+						n,
+						year: ex.years[i],
+						h: n ? `${Math.max(14, (n / max) * 100)}%` : '3px'
+					}))
+				};
+			});
+	});
+
+	function verdict(score: number | null): { text: string; tone: string } {
+		if (score === null) return { text: 'Not scored yet', tone: 'var(--muted)' };
+		if (score < 40) return { text: 'Worse than most', tone: 'var(--orange)' };
+		if (score < 60) return { text: 'About average', tone: 'var(--ink)' };
+		return { text: 'Better than most', tone: 'var(--olive)' };
+	}
+
+	// Covered issues with nothing on record: listed in one line so a blank reads as
+	// "we looked and found nothing", not "we didn't look". Uncovered issues never show.
+	const cleanIssues = $derived.by(() => {
+		const withIncidents = new Set((ex.issues ?? []).filter((h) => h.count_all > 0).map((h) => h.issue));
+		return scoreRows
+			.filter((s) => s.coverage !== 'none' && !s.issue.startsWith('politics'))
+			.filter((s) => !withIncidents.has(s.issue))
+			.map((s) => issueName(s.issue).toLowerCase())
+			.sort();
+	});
+
+	// ------------------------------------------------------------------ incidents
+
+	let issueFilter = $state('');
+	let companyFilter = $state<{ id: string; name: string } | null>(null);
+	let windowSel = $state<'10y' | 'all'>('10y');
+	let sortSel = $state<'newest' | 'penalty'>('newest');
+	let listOpen = $state(true);
+
+	let incidents = $state<Incident[]>([]);
+	let nextCursor = $state<string | null>(null);
+	let total = $state(0);
+	let totalAll = $state(0);
+	let yearCounts = $state<YearCount[]>([]);
+	let loading = $state(false);
+	let loadError = $state('');
+	let shutYears = $state<Record<string, boolean>>({});
+	let openGroups = $state<Record<string, boolean>>({});
+	let openRows = $state<Record<string, boolean>>({});
+
+	let listBox = $state<HTMLDivElement | null>(null);
+	let sentinel = $state<HTMLDivElement | null>(null);
+	let requestSeq = 0;
+
+	function companyName(id: string): string {
+		if (id === entity.id) return entity.name;
+		return companies.find((c) => c.id === id)?.name || 'this company';
+	}
+
+	// Server data in, client state reset: on first load and on navigation to another
+	// company.
+	$effect(() => {
+		const d = data;
+		untrack(() => {
+			issueFilter = d.filters.issue;
+			companyFilter = d.filters.company
+				? { id: d.filters.company, name: companyName(d.filters.company) }
+				: null;
+			windowSel = d.filters.window;
+			sortSel = d.filters.sort;
+			incidents = d.incidents;
+			nextCursor = d.incNextCursor;
+			total = d.incTotal;
+			totalAll = d.incTotalAll;
+			yearCounts = d.yearCounts;
+			shutYears = {};
+			openGroups = {};
+			openRows = {};
+			listOpen = true;
+			loadError = '';
+			requestSeq++;
+		});
+	});
+
+	function syncURL() {
+		const url = new URL($page.url);
+		const set = (k: string, v: string, dflt = '') => {
+			if (v && v !== dflt) url.searchParams.set(k, v);
+			else url.searchParams.delete(k);
+		};
+		set('issue', issueFilter);
+		set('company', companyFilter?.id ?? '');
+		set('window', windowSel, '10y');
+		set('sort', sortSel, 'newest');
+		try {
+			replaceState(url, {});
+		} catch {
+			// The router is not ready yet; the filters still apply.
+		}
+	}
+
+	async function fetchPage(reset: boolean) {
+		if (!reset && (!nextCursor || loading)) return;
+		const seq = reset ? ++requestSeq : requestSeq;
+		loading = true;
+		loadError = '';
+		try {
+			const api = createBrowserApi();
+			const res = await api.GET('/v1/entities/{id}/incidents', {
+				params: {
+					path: { id: entity.id },
+					query: {
+						scope: 'group',
+						window: windowSel,
+						sort: sortSel,
+						limit: 20,
+						...(issueFilter ? { issue: issueFilter } : {}),
+						...(companyFilter ? { company: companyFilter.id } : {}),
+						...(!reset && nextCursor ? { cursor: nextCursor } : {})
+					}
+				}
+			});
+			if (seq !== requestSeq) return; // a newer filter change won
+			if (!res.data) {
+				loadError = 'Could not load incidents. Try again.';
+				return;
+			}
+			const got = res.data.incidents ?? [];
+			if (reset) {
+				incidents = got;
+				shutYears = {};
+				openGroups = {};
+				listBox?.scrollTo({ top: 0 });
+			} else {
+				const seen = new Set(incidents.map((i) => i.id));
+				incidents = [...incidents, ...got.filter((i) => !seen.has(i.id))];
+			}
+			nextCursor = res.data.next_cursor ?? null;
+			total = res.data.total ?? total;
+			totalAll = res.data.total_all ?? totalAll;
+			yearCounts = res.data.year_counts ?? yearCounts;
+		} catch {
+			if (seq === requestSeq) loadError = 'Could not load incidents. Try again.';
+		} finally {
+			if (seq === requestSeq) loading = false;
+		}
+	}
+
+	function applyFilters() {
+		syncURL();
+		fetchPage(true);
+	}
+
+	function pickIssue(code: string) {
+		issueFilter = issueFilter === code ? '' : code;
+		listOpen = true;
+		applyFilters();
+	}
+
+	function pickCompany(id: string, name: string) {
+		companyFilter = companyFilter?.id === id ? null : { id, name };
+		listOpen = true;
+		applyFilters();
+	}
+
+	function setWindow(w: '10y' | 'all') {
+		if (windowSel === w) return;
+		windowSel = w;
+		applyFilters();
+	}
+
+	function setSort(s: 'newest' | 'penalty') {
+		if (sortSel === s) return;
+		sortSel = s;
+		applyFilters();
+	}
+
+	// Radio groups move with the arrow keys, as the pattern expects.
+	function radioKeys(e: KeyboardEvent, opts: string[], cur: string, pick: (v: string) => void) {
+		if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
+		e.preventDefault();
+		const i = opts.indexOf(cur);
+		const step = e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 1;
+		const next = opts[(i + step + opts.length) % opts.length];
+		pick(next);
+		const group = (e.currentTarget as HTMLElement).closest('[role="radiogroup"]');
+		tick().then(() => group?.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus());
+	}
+
+	// Infinite scroll inside the list box: load 20 more as the sentinel nears view.
+	$effect(() => {
+		const box = listBox;
+		const end = sentinel;
+		if (!box || !end || !listOpen) return;
+		const io = new IntersectionObserver(
+			(entries) => {
+				if (entries.some((e) => e.isIntersecting)) fetchPage(false);
+			},
+			{ root: box, rootMargin: '0px 0px 240px 0px' }
+		);
+		io.observe(end);
+		return () => io.disconnect();
+	});
+
+	// Rows from the same company, issue and incident type collapse into the first
+	// (newest, or biggest) one, with "+N similar at X" expanding them in place.
+	const grouped = $derived.by(() => {
+		const lead: Record<string, string> = {};
+		const extra: Record<string, number> = {};
+		for (const i of incidents) {
+			const k = i.group_key || i.id;
+			if (!lead[k]) lead[k] = i.id;
+			else extra[k] = (extra[k] ?? 0) + 1;
+		}
+		const visible = incidents.filter((i) => {
+			const k = i.group_key || i.id;
+			return lead[k] === i.id || openGroups[k];
+		});
+		return { lead, extra, visible };
+	});
+
+	const yearCountMap = $derived.by(() => {
+		const m: Record<string, number> = {};
+		for (const y of yearCounts) m[String(y.year)] = y.count;
+		return m;
+	});
+
+	const yearSections = $derived.by(() => {
+		if (sortSel === 'penalty') return [];
+		const out: { year: string; rows: Incident[] }[] = [];
+		for (const i of grouped.visible) {
+			const y = (i.announced_on || '').slice(0, 4);
+			const last = out[out.length - 1];
+			if (last && last.year === y) last.rows.push(i);
+			else out.push({ year: y, rows: [i] });
+		}
+		return out;
+	});
+
+	const filtered = $derived(Boolean(issueFilter || companyFilter));
+	const resultLine = $derived(
+		`${total.toLocaleString('en-US')} of ${totalAll.toLocaleString('en-US')} shown${filtered ? ' · filtered' : ''}`
+	);
+
+	function statusChip(status: string): { label: string; cls: string } {
+		switch (status) {
+			case 'adjudicated':
+				return { label: 'Found liable', cls: 'st-found' };
+			case 'admitted':
+				return { label: 'Pleaded guilty', cls: 'st-found' };
+			case 'settled':
+				return { label: 'Settled', cls: 'st-settled' };
+			case 'charged':
+				return { label: 'Charged', cls: 'st-charged' };
+			case 'allegation':
+				return { label: 'Alleged', cls: 'st-alleged' };
+			case 'dismissed':
+				return { label: 'Dismissed', cls: 'st-closed' };
+			case 'overturned':
+				return { label: 'Overturned', cls: 'st-closed' };
+			default:
+				return { label: status, cls: 'st-alleged' };
+		}
+	}
+
+	function sourceLabel(src: string | undefined): string {
+		return humanizeSource(src || 'Source');
+	}
+
+	// ------------------------------------------------------------------ politics and context
+
+	const polSplit = $derived.by(() => {
+		const bp = data.political?.by_party ?? {};
+		const rep = bp['REP'] ?? 0;
+		const dem = bp['DEM'] ?? 0;
+		const other = Object.entries(bp)
+			.filter(([k]) => k !== 'REP' && k !== 'DEM')
+			.reduce((a, [, v]) => a + (v || 0), 0);
+		const sum = rep + dem + other;
+		if (sum <= 0) return null;
+		const pct = (v: number) => Math.round((v / sum) * 100);
+		return { rep, dem, other, repPct: pct(rep), demPct: pct(dem), otherPct: pct(other) };
+	});
+	const lobbying = $derived(data.political?.lobbying_total_usd ?? 0);
+
+	const contextSignals = $derived(
+		data.positiveSignals.filter((s) => s.basis === 'metric' || s.metric === 'ghgrp_co2e_tonnes')
+	);
+	const certSignals = $derived(
+		data.positiveSignals.filter((s) => !(s.basis === 'metric' || s.metric === 'ghgrp_co2e_tonnes'))
+	);
+
+	function signalLabel(metric: string, year: number | null | undefined): string {
+		const names: Record<string, string> = {
+			ghgrp_co2e_tonnes: 'Greenhouse gas emissions',
+			ghgrp_facilities: 'Facilities reporting to EPA',
+			b_impact_score: 'B Impact Score'
+		};
+		const name = names[metric] || metric.replace(/_/g, ' ');
+		return year ? `${name}, ${year}` : name;
+	}
+
+	function signalValue(metric: string, val: number | null | undefined): string {
+		if (val == null) return 'Certified';
+		if (metric === 'ghgrp_co2e_tonnes') {
+			if (val >= 1e6) return `${(val / 1e6).toFixed(1)}M t CO₂e`;
+			if (val >= 1e3) return `${Math.round(val / 1e3).toLocaleString('en-US')}K t CO₂e`;
+			return `${Math.round(val).toLocaleString('en-US')} t CO₂e`;
+		}
+		return Number.isInteger(val) ? val.toLocaleString('en-US') : val.toFixed(1);
+	}
+
+	const updatedOn = $derived(ex.data_updated ? formatFullDate(ex.data_updated) : '');
 </script>
 
 <svelte:head>
 	<title>{entity.name} · corpoethics</title>
 </svelte:head>
 
-<main class="wrap entity-main">
-	<section class="entity-head">
-		<div class="badge-row">
-			<span class="chip chip-ink">{formatKind(entity.kind)}</span>
-			{#if isUltimate}
-				<span class="chip chip-fill">Ultimate parent</span>
+<main class="wrap co-main">
+	<!-- Header -->
+	<section class="co-head" aria-labelledby="co-name">
+		<nav aria-label="Ownership" class="own-line">
+			{#if isTop}
+				<span>Top of its ownership chain</span>
+			{:else}
+				<span class="own-label">Owned by</span>
+				<ol class="crumbs">
+					{#each chainTopDown as step, i (step.id + '-' + step.depth)}
+						<li>
+							<a
+								href="/e/{step.id}"
+								title={[
+									step.relation.replace('_', ' '),
+									step.stake_pct != null ? `${Math.round(step.stake_pct)}%` : '',
+									step.since ? `since ${step.since.slice(0, 4)}` : '',
+									step.sources?.length ? step.sources.map(humanizeSource).join(', ') : ''
+								]
+									.filter(Boolean)
+									.join(' · ')}>{step.name}</a
+							>{#if step.stake_pct != null && step.stake_pct < 100}<span class="crumb-note">
+									({Math.round(step.stake_pct)}%)</span
+								>{/if}{#if step.conflict}<span class="conflict-flag" title="Sources disagree on this parent">
+									conflict flagged</span
+								>{/if}
+							{#if i < chainTopDown.length - 1}<span class="crumb-sep" aria-hidden="true">›</span>{/if}
+						</li>
+					{/each}
+				</ol>
 			{/if}
-			{#each data.categories.slice(0, 3) as cat (cat.code)}
-				<span class="chip chip-fill">{cat.name}</span>
+			{#each data.minorityOwners as m (m.id)}
+				<span aria-hidden="true">·</span>
+				<span>
+					Partly owned by <a href="/e/{m.id}">{m.name}</a>
+					({m.stake_pct != null ? `${Math.round(m.stake_pct)}%, ` : ''}not counted)
+				</span>
 			{/each}
-			{#if entity.country}
-				<span class="chip chip-fill">{entity.country}</span>
-			{/if}
-		</div>
-		<h1 class="display entity-h1">{entity.name}</h1>
-		{#if metaBits.length > 0}
-			<p class="entity-meta">{metaBits.join(' · ')}</p>
+		</nav>
+		{#if data.hasConflict}
+			<p class="conflict-note">
+				Sources disagree on part of this ownership chain. The higher-priority filing is used while a
+				person reviews it.
+			</p>
 		{/if}
-		{#if entity.description}
-			<p class="entity-desc">{entity.description}</p>
+
+		<div class="name-row">
+			<div class="name-block">
+				<h1 id="co-name" class="display co-h1">{entity.name}</h1>
+				{#if factRow.length > 0}
+					<p class="fact-row">{factRow.join(' · ')}</p>
+				{/if}
+			</div>
+			<div class="head-actions">
+				{#if compareHref}
+					<a href={compareHref} class="pill-btn pill-strong">Compare with my values</a>
+				{/if}
+				<button type="button" class="pill-btn pill-quiet" onclick={copyLink} aria-live="polite">
+					{copied ? 'Link copied' : 'Copy link'}
+				</button>
+			</div>
+		</div>
+
+		<div class="tiles">
+			{#each tiles as t (t.label)}
+				<div class="tile" class:hot={t.hot}>
+					<span class="tile-label">{t.label}</span>
+					<span class="tile-value display">{t.value}</span>
+					<span class="tile-sub">{t.sub}</span>
+				</div>
+			{/each}
+		</div>
+
+		<nav aria-label="On this page" class="jumps">
+			<a href="#ownership">What it owns</a>
+			<a href="#record">Record by issue</a>
+			<a href="#incidents">Incidents</a>
+			<a href="#politics">Political spending</a>
+		</nav>
+	</section>
+
+	<!-- What it owns -->
+	<section id="ownership" class="sec" aria-labelledby="own-h">
+		<h2 id="own-h" class="display sec-h2">What it owns</h2>
+		<div class="card-box">
+			<div class="card-head">
+				<h3>Companies in the group</h3>
+				<span class="muted-13">Bars show incidents in the last 10 years. Click one to filter the incidents below.</span>
+			</div>
+			<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+			<!-- A scrolling region must take focus so keyboard users can scroll it. -->
+			<div class="units-scroll" tabindex="0" role="region" aria-label="Companies in the group, scrolls">
+				<div class="units-grid">
+					{#each companies as c (c.id)}
+						{@const on = companyFilter?.id === c.id}
+						<button
+							type="button"
+							class="unit"
+							class:on
+							aria-pressed={on}
+							onclick={() => pickCompany(c.id, c.name)}
+						>
+							<span class="unit-text">
+								<span class="unit-name">{c.name}</span>
+								<span class="unit-meta">{companyMeta(c)}</span>
+							</span>
+							<span class="unit-bar" aria-hidden="true">
+								<span style="width: {(c.incidents_10y / maxCompany) * 100}%"></span>
+							</span>
+							<span class="unit-n">{c.incidents_10y}</span>
+						</button>
+					{/each}
+				</div>
+			</div>
+			<p class="units-line">
+				{[
+					`${companies.length.toLocaleString('en-US')} ${companies.length === 1 ? 'company' : 'companies'} in the group`,
+					companies.length > 12 ? 'scroll for more' : '',
+					!hasGroup ? 'no subsidiaries on record' : '',
+					'brands are reached through'
+				]
+					.filter(Boolean)
+					.join(' · ')}
+				<a href="/search">search</a>
+			</p>
+		</div>
+	</section>
+
+	<!-- Record by issue -->
+	<section id="record" class="sec" aria-labelledby="record-h">
+		<div class="sec-head">
+			<h2 id="record-h" class="display sec-h2">Record by issue</h2>
+			<span class="muted-13">
+				Last 10 years{hasGroup ? ', whole group' : ''} · score is 0–100 against companies in its
+				industry, higher is cleaner
+			</span>
+		</div>
+		{#if issueCards.length > 0}
+			<div class="issue-grid">
+				{#each issueCards as c (c.issue)}
+					{@const on = issueFilter === c.issue}
+					{@const v = verdict(c.score)}
+					<button type="button" class="issue-card" class:on aria-pressed={on} onclick={() => pickIssue(c.issue)}>
+						<span class="ic-top">
+							<span class="ic-name-block">
+								<span class="ic-name">{c.name}</span>
+								<span class="ic-count">
+									{`${c.count10} incident${c.count10 === 1 ? '' : 's'}${c.countAll > c.count10 ? ` · ${c.countAll} in all` : ''}`}
+								</span>
+							</span>
+							<span class="ic-score-block">
+								<span class="ic-score display" style="color: {v.tone}">{c.score ?? '—'}</span>
+								<span class="ic-verdict" style="color: {v.tone}">{v.text}</span>
+							</span>
+						</span>
+						<span class="ic-bars" aria-hidden="true">
+							{#each c.bars as b (b.year)}
+								<span class="ic-bar" class:zero={!b.n} style="height: {b.h}" title="{b.year}: {b.n}"></span>
+							{/each}
+						</span>
+						<span class="sr-only">
+							Incidents per year: {c.bars.map((b) => `${b.year} ${b.n}`).join(', ')}.
+						</span>
+						<span class="ic-axis">
+							<span>{ex.years[0]}</span>
+							<span>{on ? 'Showing below · click to clear' : 'Click to see incidents'}</span>
+							<span>{ex.years[ex.years.length - 1]}</span>
+						</span>
+					</button>
+				{/each}
+			</div>
+		{:else}
+			<p class="empty-note">No incidents on record under any issue we cover.</p>
+		{/if}
+		{#if cleanIssues.length > 0}
+			<p class="clean-line">
+				<strong>No incidents on record:</strong>
+				{cleanIssues.join(', ')}. We check these sources for every company, so a blank here means
+				nothing was found, not that we didn’t look.
+			</p>
 		{/if}
 	</section>
 
-	<div class="entity-grid">
-		<!-- Main column -->
-		<div class="main-col">
-			<!-- Ownership -->
-			<section class="sec">
-				<h2 class="display sec-h2">Ownership</h2>
-				<div class="card-shadow own-card">
-					{#if data.hasConflict}
-						<div class="conflict-banner">
-							Sources disagree on part of this ownership chain. The higher-priority filing is used
-							while a person reviews the conflict.
-						</div>
-					{/if}
-
-					<!-- Upward lineage chain -->
-					{#if data.lineage.length > 0}
-						<div class="own-subhead">Owned by</div>
-						<ol class="lineage-list">
-							<li class="lin-step self">
-								<span class="lin-pill current">{entity.name}</span>
-								<span class="lin-meta">{formatKind(entity.kind)}</span>
-							</li>
-							{#each data.lineage as step (step.id + '-' + step.depth)}
-								<li class="lin-step">
-									<span class="lin-arrow" aria-hidden="true">↳</span>
-									<a href="/e/{step.id}" class="lin-pill">{step.name}</a>
-									<span class="lin-meta">
-										{step.relation.replace('_', ' ')}
-										{#if step.stake_pct != null}
-											· {Math.round(step.stake_pct)}%
-										{/if}
-										{#if step.since}
-											· since {step.since.slice(0, 4)}
-										{/if}
-										{#if step.sources?.length}
-											· {step.sources.map(humanizeSource).join(', ')}
-										{/if}
-										{#if step.conflict}
-											· <strong>conflict flagged</strong>
-										{/if}
-									</span>
-								</li>
-							{/each}
-						</ol>
-					{:else}
-						<div class="own-root-row">
-							<span class="lin-pill current">{entity.name}</span>
-							<span class="lin-meta">Top of ownership chain</span>
-						</div>
-					{/if}
-
-					<!-- Minority owners -->
-					{#if data.minorityOwners.length > 0}
-						<div class="minority-box">
-							{#each data.minorityOwners as m (m.id)}
-								<div class="minority-line">
-									Partly owned by <a href="/e/{m.id}">{m.name}</a>
-									{#if m.stake_pct != null}
-										({Math.round(m.stake_pct)}%, not counted in scores)
-									{:else}
-										(minority stake, not counted in scores)
-									{/if}
-								</div>
-							{/each}
-						</div>
-					{/if}
-
-					<!-- Controlled descendants -->
-					{#if subsidiaries.length > 0}
-						<div class="subs-block">
-							<div class="subs-header">
-								<span class="own-subhead">Subsidiaries and brands</span>
-								<span class="subs-count">
-									Showing {visibleSubsidiaries.length}{#if subNextCursor && !subFilter}+{:else if subsCollapsed} of {subsidiaries.length}{/if}
-								</span>
-							</div>
-
-							{#if subsidiaries.length > 12}
-								<input
-									type="search"
-									bind:value={subFilter}
-									placeholder="Filter loaded subsidiaries & brands…"
-									aria-label="Filter subsidiaries and brands"
-									class="subs-filter"
-								/>
-							{/if}
-
-							{#if visibleSubsidiaries.length === 0}
-								<p class="subs-empty">No loaded subsidiaries match “{subFilter}”.</p>
-							{:else}
-								<div class="subs-pills">
-									{#each visibleSubsidiaries as sub (sub.id)}
-										<a href="/e/{sub.id}" class="sub-pill">
-											<span class="sub-name">{sub.name}</span>
-											{#if sub.kind && sub.kind !== 'company'}
-												<span class="sub-kind">{sub.kind}</span>
-											{/if}
-										</a>
-									{/each}
-								</div>
-							{/if}
-
-							{#if subNextCursor || subsidiaries.length > initialSubCount}
-								<div class="subs-actions">
-									{#if subsCollapsed || subNextCursor}
-										<button
-											type="button"
-											class="subs-more-btn"
-											disabled={loadingMoreSubs}
-											onclick={loadMoreSubsidiaries}
-										>
-											{#if loadingMoreSubs}
-												Loading more…
-											{:else if subsCollapsed}
-												Show all {subsidiaries.length} loaded
-											{:else}
-												Show more subsidiaries
-												<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-													<path d="M6 9l6 6 6-6" />
-												</svg>
-											{/if}
-										</button>
-									{/if}
-									{#if !subsCollapsed && subsidiaries.length > initialSubCount}
-										<button
-											type="button"
-											class="subs-collapse-btn"
-											onclick={() => (subsCollapsed = true)}
-										>
-											Show fewer
-										</button>
-									{/if}
-								</div>
-							{/if}
-						</div>
-					{/if}
-				</div>
-			</section>
-
-			<!-- Incidents -->
-			<section class="sec">
-				<h2 class="display sec-h2">Incidents</h2>
-
-				<div class="filter-bar">
-					<div class="issue-dropdown" bind:this={issueMenuWrap}>
-						<button
-							type="button"
-							class="issue-trigger"
-							class:active={Boolean(issueFilter)}
-							aria-haspopup="listbox"
-							aria-expanded={issueMenuOpen}
-							onclick={() => (issueMenuOpen = !issueMenuOpen)}
-						>
-							<span class="issue-prefix">Issue:</span>
-							<span class="issue-val">{activeIssueLabel}</span>
-							<svg
-								width="14"
-								height="14"
-								viewBox="0 0 24 24"
-								fill="none"
-								stroke="currentColor"
-								stroke-width="2.5"
-								stroke-linecap="round"
-								stroke-linejoin="round"
-								aria-hidden="true"
-								class="chev"
-								class:open={issueMenuOpen}
-							>
-								<path d="M6 9l6 6 6-6" />
-							</svg>
-						</button>
-
-						{#if issueMenuOpen}
-							<div role="listbox" aria-label="Filter incidents by issue" class="issue-popover">
-								<button
-									type="button"
-									role="option"
-									aria-selected={issueFilter === ''}
-									class="issue-opt"
-									class:selected={issueFilter === ''}
-									onclick={() => pickIssue('')}
-								>
-									<span class="opt-check" aria-hidden="true">
-										{#if issueFilter === ''}✓{/if}
-									</span>
-									<span>All issues</span>
-								</button>
-
-								{#each groupedIssues as grp (grp.group)}
-									{#if grp.group}
-										<div class="issue-group-label">{grp.group}</div>
-									{/if}
-									{#each grp.items as iss (iss.code)}
-										<button
-											type="button"
-											role="option"
-											aria-selected={issueFilter === iss.code}
-											class="issue-opt"
-											class:selected={issueFilter === iss.code}
-											onclick={() => pickIssue(iss.code)}
-										>
-											<span class="opt-check" aria-hidden="true">
-												{#if issueFilter === iss.code}✓{/if}
-											</span>
-											<span>{iss.name}</span>
-										</button>
-									{/each}
-								{/each}
-							</div>
-						{/if}
-					</div>
-
-					<button
-						type="button"
-						class="filter-pill"
-						class:active={data.filters.scope === 'group'}
-						onclick={() => applyFilter({ scope: 'group' })}
-					>
-						Whole group
-					</button>
-					<button
-						type="button"
-						class="filter-pill"
-						class:active={data.filters.scope === 'own'}
-						onclick={() => applyFilter({ scope: 'own' })}
-					>
-						This company only
-					</button>
-					<button
-						type="button"
-						class="filter-pill"
-						class:active={isLast10}
-						onclick={() => applyFilter({ since: isLast10 ? null : tenYearsAgo })}
-					>
-						Last 10 years
-					</button>
-				</div>
-
-				<div class="card-shadow table-wrap">
-					{#if data.incidents.length === 0}
-						<div class="empty-inc">No matching enforcement incidents on file.</div>
-					{:else}
-						<table>
-							<thead>
-								<tr>
-									<th>Date</th>
-									<th>What happened</th>
-									<th>Status</th>
-									<th class="num">Penalty</th>
-									<th>Source</th>
-								</tr>
-							</thead>
-							<tbody>
-								{#each data.incidents as inc (inc.id)}
-									{@const sm = statusMeta(inc.status)}
-									<tr>
-										<td class="inc-date">{formatShortDate(inc.announced_on)}</td>
-										<td>
-											<div class="inc-title">{inc.title}</div>
-											<div class="inc-sub">
-												{[
-													inc.agency || humanizeSource(inc.source || ''),
-													(inc.issues ?? []).map(issueName).join(', ')
-												]
-													.filter(Boolean)
-													.join(' · ')}
-											</div>
-										</td>
-										<td>
-											<span class="chip {chipToneClass(inc.status)}">{sm.label}</span>
-										</td>
-										<td class="num">{inc.penalty_usd ? formatUSD(inc.penalty_usd) : '—'}</td>
-										<td>
-											{#if inc.evidence?.[0]?.url}
-												<a
-													href={inc.evidence[0].url}
-													target="_blank"
-													rel="noopener noreferrer"
-												>
-													{humanizeSource(inc.source || 'Source')}
-												</a>
-											{:else}
-												{humanizeSource(inc.source || '—')}
-											{/if}
-										</td>
-									</tr>
-								{/each}
-							</tbody>
-						</table>
-					{/if}
-				</div>
-
-				{#if data.incNextCursor}
-					<div>
-						<button
-							type="button"
-							class="btn btn-secondary btn-sm"
-							onclick={() => {
-								const params = new URLSearchParams($page.url.searchParams);
-								params.set('cursor', data.incNextCursor || '');
-								goto(`/e/${entity.id}?${params.toString()}`);
-							}}
-						>
-							Next page of incidents →
-						</button>
-					</div>
-				{/if}
-			</section>
+	<!-- Incidents -->
+	<section id="incidents" class="sec" aria-labelledby="inc-h">
+		<div class="sec-head">
+			<h2 id="inc-h" class="display sec-h2">Incidents</h2>
+			<span class="inc-head-right">
+				<span class="result-line" aria-live="polite">{resultLine}</span>
+				<button
+					type="button"
+					class="collapse-btn"
+					aria-expanded={listOpen}
+					aria-controls="inc-body"
+					onclick={() => (listOpen = !listOpen)}
+				>
+					{listOpen ? 'Collapse' : 'Expand'}
+					<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+						<path d={listOpen ? 'M6 15l6-6 6 6' : 'M6 9l6 6 6-6'} />
+					</svg>
+				</button>
+			</span>
 		</div>
 
-		<!-- Sidebar -->
-		<aside class="side-col">
-			<!-- Scores by issue (strictly omits coverage: none) -->
-			{#if coveredScores.length > 0}
-				<section class="card-shadow side-card">
-					<h2 class="display side-h2">Scores by issue</h2>
-					<p class="side-sub">0–100 within its industry, higher is cleaner.</p>
-					<div class="score-rows">
-						{#each coveredScores as s (s.issue)}
-							<div class="score-row">
-								<span class="score-name">{issueName(s.issue)}</span>
-								<span class="score-num" style="color: {scoreColor(s.score ?? 0)}">
-									{Math.round(s.score ?? 0)}
-								</span>
-							</div>
+		{#if listOpen}
+			<div id="inc-body" class="inc-body">
+				<div class="controls">
+					{#if issueFilter}
+						<button type="button" class="filter-chip" aria-label="Remove filter {issueName(issueFilter)}" onclick={() => pickIssue(issueFilter)}>
+							{issueName(issueFilter)}
+							<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+						</button>
+					{/if}
+					{#if companyFilter}
+						<button type="button" class="filter-chip" aria-label="Remove filter {companyFilter.name}" onclick={() => companyFilter && pickCompany(companyFilter.id, companyFilter.name)}>
+							{companyFilter.name}
+							<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+						</button>
+					{/if}
+					<div class="seg" role="radiogroup" aria-label="Time range">
+						{#each [['10y', 'Last 10 years'], ['all', 'All years']] as [v, label] (v)}
+							<button
+								type="button"
+								role="radio"
+								aria-checked={windowSel === v}
+								tabindex={windowSel === v ? 0 : -1}
+								class:on={windowSel === v}
+								onclick={() => setWindow(v as '10y' | 'all')}
+								onkeydown={(e) => radioKeys(e, ['10y', 'all'], windowSel, (x) => setWindow(x as '10y' | 'all'))}
+							>{label}</button>
 						{/each}
 					</div>
-				</section>
-			{/if}
+					<div class="seg" role="radiogroup" aria-label="Sort">
+						{#each [['newest', 'Newest'], ['penalty', 'Biggest penalty']] as [v, label] (v)}
+							<button
+								type="button"
+								role="radio"
+								aria-checked={sortSel === v}
+								tabindex={sortSel === v ? 0 : -1}
+								class:on={sortSel === v}
+								onclick={() => setSort(v as 'newest' | 'penalty')}
+								onkeydown={(e) => radioKeys(e, ['newest', 'penalty'], sortSel, (x) => setSort(x as 'newest' | 'penalty'))}
+							>{label}</button>
+						{/each}
+					</div>
+					<span class="muted-13">Tip: click an issue or a company above to filter.</span>
+				</div>
 
-			<!-- Political spending -->
-			{#if data.political && (polParties.length > 0 || (data.political.lobbying_total_usd ?? 0) > 0)}
-				<section class="card-shadow side-card">
-					<h2 class="display side-h2">Political spending</h2>
-					<p class="side-sub">
-						Corporate PAC contributions{data.political.cycle ? `, ${data.political.cycle} cycle` : ''} (FEC).
-					</p>
-					{#each polParties as p (p.label)}
-						<div class="pol-bar-block">
-							<div class="pol-bar-row">
-								<span>{p.label}</span>
-								<strong>{formatUSD(p.amount)}</strong>
+				{#snippet row(i: Incident)}
+					{@const key = i.group_key || i.id}
+					{@const isLead = grouped.lead[key] === i.id}
+					{@const more = isLead ? (grouped.extra[key] ?? 0) : 0}
+					{@const st = statusChip(i.status)}
+					{@const who = i.group_entity}
+					{@const rowOpen = Boolean(openRows[i.id])}
+					<li class="inc-row" class:similar={!isLead}>
+						<span class="inc-month">{formatMonth(i.announced_on, sortSel === 'penalty')}</span>
+						<div class="inc-mid">
+							<div class="inc-title-line">
+								{#if i.issues?.length}
+									<span class="issue-tag">{issueName(i.issues[0])}</span>
+								{/if}
+								<span class="inc-title">{i.plain_title || i.title}</span>
 							</div>
-							<div class="pol-track" aria-hidden="true">
-								<div class="pol-fill" style="width: {Math.max(3, p.pct)}%"></div>
+							<div class="inc-detail" class:open={rowOpen} id="detail-{i.id}">
+								{i.summary}
+								{#if rowOpen}
+									<span class="raw-title">Source record: {i.raw_title || i.title}</span>
+								{/if}
+							</div>
+							<div class="inc-meta">
+								{#if who?.id}
+									{@const whoId = who.id}
+									<button type="button" class="who-chip" class:on={companyFilter?.id === whoId} aria-pressed={companyFilter?.id === whoId} onclick={() => pickCompany(whoId, who.name ?? 'this company')}>{who.name}</button>
+								{/if}
+								<span>{i.agency || sourceLabel(i.source)}</span>
+								{#if i.evidence?.[0]?.url}
+									<a href={i.evidence[0].url} target="_blank" rel="noopener noreferrer" class="src-link">{sourceLabel(i.source)} ↗</a>
+								{/if}
+								<button type="button" class="text-btn" aria-expanded={rowOpen} aria-controls="detail-{i.id}" onclick={() => (openRows = { ...openRows, [i.id]: !rowOpen })}>
+									{rowOpen ? 'Less' : 'More'}
+								</button>
+								{#if more > 0}
+									<button type="button" class="similar-btn" aria-expanded={Boolean(openGroups[key])} onclick={() => (openGroups = { ...openGroups, [key]: !openGroups[key] })}>
+										{openGroups[key] ? 'Hide similar' : `+${more} similar at ${who?.name ?? 'this company'}`}
+									</button>
+								{/if}
 							</div>
 						</div>
-					{/each}
-					{#if (data.political.lobbying_total_usd ?? 0) > 0}
-						<div class="lobby-note">
-							Lobbying: {formatUSD(data.political.lobbying_total_usd)} (Senate LDA)
+						<div class="inc-right">
+							<span class="status {st.cls}">{st.label}</span>
+							<span class="inc-pen">{formatPenalty(i.penalty_usd)}</span>
 						</div>
+					</li>
+				{/snippet}
+
+				<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+				<div class="inc-box" bind:this={listBox} tabindex="0" role="region" aria-label="Incident list, scrolls" aria-busy={loading}>
+					{#if sortSel === 'penalty'}
+						{#if grouped.visible.length > 0}
+							<div class="pen-head">Largest penalties first</div>
+							<ul class="inc-list">
+								{#each grouped.visible as i (i.id)}
+									{@render row(i)}
+								{/each}
+							</ul>
+						{/if}
+					{:else}
+						{#each yearSections as y (y.year)}
+							{@const shut = Boolean(shutYears[y.year])}
+							{@const n = yearCountMap[y.year] ?? y.rows.length}
+							<div class="year-block">
+								<button type="button" class="year-head" aria-expanded={!shut} onclick={() => (shutYears = { ...shutYears, [y.year]: !shut })}>
+									<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+										<path d={shut ? 'M6 9l6 6 6-6' : 'M6 15l6-6 6 6'} />
+									</svg>
+									<span class="year-num display">{y.year}</span>
+									<span class="year-count">{n} incident{n === 1 ? '' : 's'}</span>
+								</button>
+								{#if !shut}
+									<ul class="inc-list">
+										{#each y.rows as i (i.id)}
+											{@render row(i)}
+										{/each}
+									</ul>
+								{/if}
+							</div>
+						{/each}
 					{/if}
-				</section>
-			{/if}
 
-			<!-- Positive signals -->
-			{#if data.positiveSignals.length > 0}
-				<section class="card-shadow side-card">
-					<h2 class="display side-h2">Certifications &amp; ratings</h2>
-					<p class="side-sub">Reported separately — never netted against harms.</p>
-					{#each data.positiveSignals as sig (sig.source + '-' + sig.metric)}
-						<div class="score-row">
-							<span class="score-name">
-								{humanizeSource(sig.source)} · {formatSignalMetric(sig.metric)}
-							</span>
-							<span class="score-num">
-								{formatSignalValue(sig.metric, sig.value)}
-							</span>
-						</div>
+					{#if !loading && grouped.visible.length === 0}
+						<p class="inc-empty">
+							{totalAll === 0 && !filtered
+								? windowSel === '10y'
+									? 'No incidents on record in the last 10 years.'
+									: 'No incidents on record.'
+								: 'No incidents match these filters.'}
+						</p>
+					{/if}
+					{#if loadError}
+						<p class="inc-empty">
+							{loadError}
+							<button type="button" class="text-btn" onclick={() => fetchPage(incidents.length === 0)}>Retry</button>
+						</p>
+					{/if}
+					{#if loading}
+						<p class="inc-loading" role="status">Loading…</p>
+					{/if}
+					<div bind:this={sentinel} class="sentinel" aria-hidden="true"></div>
+				</div>
+				<p class="scroll-note">
+					{#if nextCursor}
+						Scroll inside the list; 20 more load as you reach the end.
+					{:else if incidents.length > 0}
+						All {incidents.length.toLocaleString('en-US')} loaded.
+					{/if}
+				</p>
+			</div>
+		{/if}
+	</section>
+
+	<!-- Political spending and other public data -->
+	<section id="politics" class="pol-grid" aria-labelledby="pol-h">
+		<div class="card-box pol-card">
+			<h2 id="pol-h" class="display card-h2">Political spending</h2>
+			{#if polSplit}
+				<p class="muted-13">
+					Company PAC giving{data.political?.cycle ? `, ${data.political.cycle} cycle` : ''} (FEC).
+				</p>
+				<div class="party-bar" aria-hidden="true">
+					{#if polSplit.repPct > 0}<span class="rep" style="width: {polSplit.repPct}%"></span>{/if}
+					{#if polSplit.demPct > 0}<span class="dem" style="width: {polSplit.demPct}%"></span>{/if}
+					{#if polSplit.otherPct > 0}<span class="oth" style="width: {polSplit.otherPct}%"></span>{/if}
+				</div>
+				<div class="party-legend">
+					<span><strong>{polSplit.repPct}%</strong> to Republicans · {formatCompactUSD(polSplit.rep)}</span>
+					<span><strong>{polSplit.demPct}%</strong> to Democrats · {formatCompactUSD(polSplit.dem)}</span>
+					{#if polSplit.other > 0}
+						<span><strong>{polSplit.otherPct}%</strong> to others · {formatCompactUSD(polSplit.other)}</span>
+					{/if}
+				</div>
+			{:else}
+				<p class="muted-14">No company PAC giving on record with the FEC.</p>
+			{/if}
+			<div class="lobby-line">
+				{#if lobbying > 0}
+					Lobbying: <strong>{formatCompactUSD(lobbying)}</strong>{data.political?.cycle ? ` in ${data.political.cycle}` : ''} (Senate LDA)
+				{:else}
+					No federal lobbying on record (Senate LDA).
+				{/if}
+			</div>
+			{#if latestReport}
+				<a href="/r/{latestReport.id}/map" class="card-link">See where it sits on the alignment map →</a>
+			{:else}
+				<a href="/quiz" class="card-link">Take the quiz to see where it sits on the alignment map →</a>
+			{/if}
+		</div>
+		<div class="card-box pol-card">
+			<h2 class="display card-h2">Other public data</h2>
+			<p class="muted-13">Shown for context. Not part of any score.</p>
+			{#if contextSignals.length > 0}
+				{#each contextSignals as sig (sig.source + '-' + sig.metric)}
+					<div class="kv"><span>{signalLabel(sig.metric, sig.year)}</span><strong>{signalValue(sig.metric, sig.value)}</strong></div>
+				{/each}
+				<div class="muted-13 card-foot">
+					Source: {[...new Set(contextSignals.map((s) => s.source === 'ghgrp' ? 'EPA Greenhouse Gas Reporting Program' : humanizeSource(s.source)))].join(', ')}
+				</div>
+			{:else}
+				<p class="muted-14">No emissions or other public filings on record.</p>
+			{/if}
+			{#if certSignals.length > 0}
+				<div class="cert-block">
+					<span class="muted-13">Certifications and ratings, reported separately and never netted against harms:</span>
+					{#each certSignals as sig (sig.source + '-' + sig.metric)}
+						<div class="kv"><span>{humanizeSource(sig.source)} · {signalLabel(sig.metric, sig.year)}</span><strong>{signalValue(sig.metric, sig.value)}</strong></div>
 					{/each}
-				</section>
+				</div>
 			{/if}
+		</div>
+	</section>
 
-			{#if entity.corrected_on}
-				<p class="corrected-note">Last human correction: {formatFullDate(entity.corrected_on)}</p>
-			{/if}
-
-			<button type="button" class="report-err-link" onclick={() => (errorModalOpen = true)}>
-				Report an error on this page
-			</button>
-		</aside>
-	</div>
+	<footer class="co-foot">
+		<button type="button" class="foot-link" onclick={() => (errorModalOpen = true)}>Report an error on this page</button>
+		<a href="/about" class="foot-link">How scores work</a>
+		<a href="/sources" class="foot-link">Sources</a>
+		{#if updatedOn}
+			<span class="foot-muted">Data updated {updatedOn}</span>
+		{/if}
+		{#if entity.corrected_on}
+			<span class="foot-muted">Last human correction {formatFullDate(entity.corrected_on)}</span>
+		{/if}
+	</footer>
 </main>
 
 <ReportErrorModal
@@ -656,572 +949,965 @@
 />
 
 <style>
-	.entity-main {
+	.co-main {
 		padding-top: 36px;
 		padding-bottom: 64px;
 		display: flex;
 		flex-direction: column;
-		gap: 32px;
+		gap: 40px;
 	}
 
-	.entity-head {
-		display: flex;
-		flex-direction: column;
-		gap: 10px;
-	}
-
-	.badge-row {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 6px;
-	}
-
-	.entity-h1 {
-		font-size: clamp(34px, 4.5vw, 48px);
-		line-height: 1.05;
-	}
-
-	.entity-meta {
-		font-size: 15px;
+	.muted-13 {
+		font-size: 13px;
 		color: var(--muted);
 	}
 
-	.entity-desc {
-		font-size: 16px;
-		color: var(--ink-2);
-		max-width: 720px;
+	.muted-14 {
+		font-size: 14px;
+		color: var(--muted);
 	}
 
-	.entity-grid {
+	/* Header */
+	.co-head {
+		display: flex;
+		flex-direction: column;
+		gap: 20px;
+	}
+
+	.own-line {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 32px;
-		align-items: flex-start;
-	}
-
-	.main-col {
-		flex: 999 1 600px;
-		min-width: 0;
-		display: flex;
-		flex-direction: column;
-		gap: 32px;
-	}
-
-	.side-col {
-		flex: 1 1 300px;
-		min-width: 0;
-		display: flex;
-		flex-direction: column;
-		gap: 24px;
-	}
-
-	.sec {
-		display: flex;
-		flex-direction: column;
-		gap: 14px;
-	}
-
-	.sec-h2 {
-		font-size: 24px;
-	}
-
-	/* Ownership card */
-	.own-card {
-		padding: 20px;
-		display: flex;
-		flex-direction: column;
-		gap: 14px;
-	}
-
-	.conflict-banner {
-		padding: 10px 14px;
-		border-radius: 10px;
-		background: var(--orange-soft);
-		color: var(--orange);
+		align-items: center;
+		gap: 6px;
 		font-size: 13px;
+		color: var(--muted);
+	}
+
+	.own-label {
 		font-weight: 600;
 	}
 
-	.own-subhead {
-		font-size: 12px;
+	.crumbs {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 4px;
+	}
+
+	.crumbs li {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+	}
+
+	.crumbs a,
+	.own-line a {
+		color: var(--ink-2);
+		font-weight: 600;
+		padding: 4px 0;
+	}
+
+	.crumb-sep {
+		color: var(--control);
+		padding: 0 2px;
+	}
+
+	.conflict-flag {
+		font-size: 11px;
 		font-weight: 700;
+		padding: 2px 8px;
+		border-radius: 999px;
+		background: var(--orange-soft);
+		color: var(--orange);
+		margin-left: 4px;
+	}
+
+	.conflict-note {
+		margin-top: -10px;
+		font-size: 13px;
+		color: var(--orange);
+		font-weight: 600;
+	}
+
+	.name-row {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: flex-end;
+		justify-content: space-between;
+		gap: 16px;
+	}
+
+	.name-block {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+		min-width: 0;
+	}
+
+	.co-h1 {
+		font-size: clamp(34px, 6vw, 52px);
+		letter-spacing: -1px;
+		line-height: 1;
+		overflow-wrap: anywhere;
+	}
+
+	.fact-row {
+		font-size: 15px;
+		color: var(--ink-2);
+	}
+
+	.head-actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 8px;
+	}
+
+	.pill-btn {
+		min-height: 44px;
+		padding: 0 16px;
+		border-radius: 999px;
+		display: inline-flex;
+		align-items: center;
+		font-size: 14px;
+		text-decoration: none;
+		color: var(--ink);
+	}
+
+	.pill-strong {
+		border: 2px solid var(--ink);
+		background: var(--card);
+		font-weight: 600;
+	}
+
+	.pill-strong:hover {
+		background: var(--selected-soft);
+		color: var(--ink);
+	}
+
+	.pill-quiet {
+		border: 1.5px solid var(--control);
+		background: transparent;
+	}
+
+	.pill-quiet:hover {
+		background: var(--fill);
+	}
+
+	.tiles {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+		gap: 14px;
+	}
+
+	.tile {
+		background: var(--card);
+		border: 2px solid var(--ink);
+		border-radius: 16px;
+		padding: 16px 18px;
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+		box-shadow: 4px 4px 0 var(--mustard);
+		min-width: 0;
+	}
+
+	.tile.hot {
+		box-shadow: 4px 4px 0 var(--orange-2);
+	}
+
+	.tile-label {
+		font-size: 12px;
+		font-weight: 600;
 		letter-spacing: 0.6px;
 		text-transform: uppercase;
 		color: var(--muted);
 	}
 
-	.lineage-list {
-		list-style: none;
-		padding: 0;
+	.tile-value {
+		font-size: 30px;
+		line-height: 1.1;
+		overflow-wrap: anywhere;
+	}
+
+	.tile-sub {
+		font-size: 13px;
+		color: var(--ink-2);
+		overflow-wrap: anywhere;
+	}
+
+	.jumps {
 		display: flex;
-		flex-direction: column;
+		flex-wrap: wrap;
 		gap: 8px;
-	}
-
-	.lin-step {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 8px;
-	}
-
-	.lin-arrow {
-		color: var(--control);
-		margin-left: 8px;
-	}
-
-	.lin-pill {
-		font-size: 14px;
-		font-weight: 600;
-		padding: 5px 12px;
-		border-radius: 8px;
-		background: var(--fill);
-		text-decoration: none;
-	}
-
-	.lin-pill.current {
-		background: var(--ink);
-		color: var(--card);
-	}
-
-	.lin-meta {
-		font-size: 13px;
-		color: var(--muted);
-	}
-
-	.own-root-row {
-		display: flex;
-		align-items: center;
-		gap: 10px;
-	}
-
-	.minority-box {
-		border-top: 1px solid var(--fill);
-		padding-top: 10px;
-		display: flex;
-		flex-direction: column;
-		gap: 4px;
-	}
-
-	.minority-line {
-		font-size: 13px;
-		color: var(--muted);
-	}
-
-	.subs-block {
-		border-top: 1px solid var(--fill);
-		padding-top: 16px;
-		display: flex;
-		flex-direction: column;
-		gap: 12px;
-	}
-
-	.subs-header {
-		display: flex;
-		align-items: baseline;
-		justify-content: space-between;
-		gap: 12px;
-	}
-
-	.subs-count {
-		font-size: 12px;
-		font-weight: 600;
-		color: var(--muted);
-		font-variant-numeric: tabular-nums;
-	}
-
-	.subs-filter {
-		width: 100%;
-		max-width: 340px;
-		height: 40px;
-		padding: 0 12px;
-		border-radius: 10px;
-		border: 1.5px solid var(--line);
-		background: var(--paper);
-		font-size: 14px;
-		color: var(--ink);
-	}
-
-	.subs-filter:focus {
-		border-color: var(--ink);
-	}
-
-	.subs-empty {
-		font-size: 13px;
-		color: var(--muted);
-	}
-
-	.subs-pills {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 7px;
-	}
-
-	.sub-pill {
-		display: inline-flex;
-		align-items: center;
-		gap: 6px;
-		font-size: 13px;
-		font-weight: 500;
-		padding: 6px 12px;
-		border-radius: 999px;
-		border: 1px solid var(--line);
-		background: var(--paper);
-		text-decoration: none;
-		transition: background-color 120ms ease, border-color 120ms ease;
-	}
-
-	.sub-pill:hover {
-		background: var(--selected-soft);
-		border-color: var(--ink);
-		color: var(--ink);
-	}
-
-	.sub-kind {
-		font-size: 10px;
-		font-weight: 700;
-		letter-spacing: 0.4px;
-		text-transform: uppercase;
-		padding: 1px 6px;
-		border-radius: 999px;
-		background: var(--olive-soft);
-		color: var(--olive-ink);
-	}
-
-	.subs-actions {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 10px;
 		padding-top: 4px;
 	}
 
-	.subs-more-btn {
+	.jumps a {
+		min-height: 36px;
+		padding: 0 14px;
+		border-radius: 999px;
+		background: var(--fill);
 		display: inline-flex;
 		align-items: center;
-		gap: 6px;
-		min-height: 44px;
-		padding: 0 18px;
-		border-radius: 999px;
-		border: 1.5px solid var(--ink);
-		background: var(--card);
-		color: var(--ink);
-		font-size: 14px;
-		font-weight: 600;
-		box-shadow: 2px 2px 0 var(--mustard);
-		transition: background-color 120ms ease, transform 100ms ease;
+		font-size: 13px;
+		font-weight: 500;
+		text-decoration: none;
 	}
 
-	.subs-more-btn:hover:not(:disabled) {
+	.jumps a:hover {
+		background: var(--selected-soft);
+		color: var(--ink);
+	}
+
+	/* Sections */
+	.sec {
+		display: flex;
+		flex-direction: column;
+		gap: 16px;
+		scroll-margin-top: 16px;
+	}
+
+	.sec-head {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 8px;
+	}
+
+	.sec-h2 {
+		font-size: 30px;
+	}
+
+	.card-box {
+		background: var(--card);
+		border: 2px solid var(--ink);
+		border-radius: 16px;
+		padding: 20px;
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+		box-shadow: 4px 4px 0 var(--mustard);
+		min-width: 0;
+	}
+
+	.card-head {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 8px;
+		margin-bottom: 8px;
+	}
+
+	.card-head h3 {
+		font-size: 17px;
+		font-weight: 600;
+	}
+
+	/* Companies in the group */
+	.units-scroll {
+		max-height: 340px;
+		overflow-y: auto;
+		overscroll-behavior: contain;
+		margin: 0 -20px;
+		padding: 0 20px;
+		border-top: 1px solid var(--fill);
+		border-bottom: 1px solid var(--fill);
+	}
+
+	.units-grid {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr));
+		column-gap: 40px;
+		row-gap: 2px;
+		padding: 6px 0;
+	}
+
+	.unit {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) 120px 32px;
+		align-items: center;
+		gap: 12px;
+		min-height: 52px;
+		padding: 6px 10px;
+		margin: 0 -10px;
+		border: none;
+		border-radius: 10px;
+		background: transparent;
+		text-align: left;
+		color: var(--ink);
+	}
+
+	.unit:hover {
+		background: var(--paper);
+	}
+
+	.unit.on {
 		background: var(--selected-soft);
 	}
 
-	.subs-more-btn:active:not(:disabled) {
+	.unit-text {
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+	}
+
+	.unit-name {
+		font-size: 15px;
+		font-weight: 600;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	.unit-meta {
+		font-size: 12px;
+		color: var(--muted);
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	.unit-bar {
+		height: 12px;
+		border-radius: 6px;
+		background: var(--fill);
+		display: flex;
+	}
+
+	.unit-bar span {
+		border-radius: 6px;
+		background: var(--orange);
+	}
+
+	.unit-n {
+		font-size: 15px;
+		font-weight: 600;
+		text-align: right;
+		font-variant-numeric: tabular-nums;
+	}
+
+	.units-line {
+		margin-top: 8px;
+		font-size: 12px;
+		color: var(--muted);
+	}
+
+	/* Record by issue */
+	.issue-grid {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+		gap: 16px;
+	}
+
+	.issue-card {
+		background: var(--card);
+		border: 2px solid var(--ink);
+		border-radius: 16px;
+		box-shadow: 4px 4px 0 var(--mustard);
+		padding: 18px;
+		display: flex;
+		flex-direction: column;
+		gap: 12px;
+		text-align: left;
+		color: var(--ink);
+		min-width: 0;
+		transition: transform 100ms ease;
+	}
+
+	.issue-card:hover {
+		background: var(--paper);
+	}
+
+	.issue-card:active {
 		transform: translate(1px, 1px);
 	}
 
-	.subs-more-btn:disabled {
-		opacity: 0.6;
-		cursor: wait;
-	}
-
-	.subs-collapse-btn {
-		min-height: 44px;
-		padding: 0 12px;
-		border: none;
-		background: transparent;
-		color: var(--muted);
-		font-size: 13px;
-		font-weight: 600;
-		text-decoration: underline;
-	}
-
-	.subs-collapse-btn:hover {
-		color: var(--ink);
-	}
-
-	/* Incidents */
-	.filter-bar {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 8px;
-		align-items: center;
-	}
-
-	.issue-dropdown {
-		position: relative;
-	}
-
-	.issue-trigger {
-		height: 44px;
-		padding: 0 14px;
-		border-radius: 999px;
-		border: 1.5px solid var(--control);
-		background: var(--card);
-		color: var(--ink);
-		font-size: 13px;
-		font-weight: 600;
-		display: inline-flex;
-		align-items: center;
-		gap: 6px;
-		max-width: 280px;
-	}
-
-	.issue-trigger:hover {
-		border-color: var(--ink);
+	.issue-card.on {
 		background: var(--selected-soft);
+		box-shadow: 4px 4px 0 var(--orange);
 	}
 
-	.issue-trigger.active {
-		background: var(--ink);
-		color: var(--card);
-		border-color: var(--ink);
+	.ic-top {
+		display: flex;
+		align-items: flex-start;
+		justify-content: space-between;
+		gap: 12px;
+		width: 100%;
 	}
 
-	.issue-trigger.active .issue-prefix {
-		color: var(--line);
+	.ic-name-block {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		min-width: 0;
 	}
 
-	.issue-prefix {
-		color: var(--muted);
-		font-weight: 500;
+	.ic-name {
+		font-size: 17px;
+		font-weight: 600;
+	}
+
+	.ic-count {
+		font-size: 13px;
+		color: var(--ink-2);
+	}
+
+	.ic-score-block {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-end;
+		gap: 2px;
 		flex: none;
 	}
 
-	.issue-val {
+	.ic-score {
+		font-size: 28px;
+		line-height: 1;
+	}
+
+	.ic-verdict {
+		font-size: 12px;
+		font-weight: 600;
+	}
+
+	.ic-bars {
+		display: flex;
+		align-items: flex-end;
+		gap: 4px;
+		height: 40px;
+		width: 100%;
+		border-bottom: 1.5px solid var(--ink);
+	}
+
+	.ic-bar {
+		flex: 1;
+		background: var(--orange-2);
+		border-radius: 3px 3px 0 0;
+	}
+
+	.ic-bar.zero {
+		background: var(--line);
+	}
+
+	.ic-axis {
+		display: flex;
+		justify-content: space-between;
+		gap: 8px;
+		width: 100%;
+		font-size: 11px;
+		color: var(--muted);
+	}
+
+	.clean-line,
+	.empty-note {
+		padding: 14px 18px;
+		border-radius: 14px;
+		border: 1.5px dashed var(--control);
+		font-size: 14px;
+		line-height: 1.5;
+	}
+
+	/* Incidents */
+	.inc-head-right {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 14px;
+	}
+
+	.result-line {
+		font-size: 14px;
+		color: var(--ink-2);
+	}
+
+	.collapse-btn {
+		min-height: 40px;
+		padding: 0 14px;
+		border-radius: 999px;
+		border: 2px solid var(--ink);
+		background: var(--card);
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		font-size: 13px;
+		font-weight: 600;
+		color: var(--ink);
+	}
+
+	.collapse-btn:hover {
+		background: var(--selected-soft);
+	}
+
+	.inc-body {
+		display: flex;
+		flex-direction: column;
+		gap: 16px;
+	}
+
+	.controls {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px;
+	}
+
+	.filter-chip {
+		min-height: 44px;
+		padding: 0 14px;
+		border-radius: 999px;
+		font-size: 13px;
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		border: 2px solid var(--ink);
+		background: var(--ink);
+		color: var(--card);
+		font-weight: 600;
+		max-width: 100%;
+	}
+
+	.filter-chip:hover {
+		background: var(--ink-2);
+	}
+
+	.seg {
+		display: inline-flex;
+		border: 1.5px solid var(--control);
+		border-radius: 999px;
+		padding: 3px;
+	}
+
+	.seg button {
+		min-height: 38px;
+		padding: 0 14px;
+		border-radius: 999px;
+		border: none;
+		background: transparent;
+		color: var(--ink);
+		font-size: 13px;
+		font-weight: 500;
+	}
+
+	.seg button:hover:not(.on) {
+		background: var(--fill);
+	}
+
+	.seg button.on {
+		background: var(--ink);
+		color: var(--card);
+	}
+
+	.inc-box {
+		background: var(--card);
+		border: 2px solid var(--ink);
+		border-radius: 16px;
+		box-shadow: 4px 4px 0 var(--mustard);
+		max-height: 720px;
+		overflow-y: auto;
+		overscroll-behavior: contain;
+		position: relative;
+	}
+
+	.year-head {
+		position: sticky;
+		top: 0;
+		z-index: 1;
+		width: 100%;
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		min-height: 48px;
+		padding: 0 20px;
+		border: none;
+		border-top: 1px solid var(--line);
+		background: var(--fill);
+		color: var(--ink);
+		text-align: left;
+	}
+
+	.year-block:first-child .year-head {
+		border-top: none;
+	}
+
+	.year-num {
+		font-size: 18px;
+	}
+
+	.year-count {
+		font-size: 13px;
+		color: var(--ink-2);
+	}
+
+	.pen-head {
+		position: sticky;
+		top: 0;
+		z-index: 1;
+		padding: 12px 20px;
+		background: var(--fill);
+		font-size: 13px;
+		font-weight: 600;
+		color: var(--ink-2);
+	}
+
+	.inc-list {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+	}
+
+	.inc-row {
+		display: grid;
+		grid-template-columns: 64px minmax(0, 1fr) auto;
+		gap: 16px;
+		align-items: start;
+		padding: 14px 20px;
+		border-top: 1px solid var(--fill);
+	}
+
+	.inc-row.similar {
+		background: rgba(247, 227, 181, 0.35);
+	}
+
+	.inc-month {
+		font-size: 13px;
+		color: var(--muted);
+		padding-top: 2px;
+	}
+
+	.inc-mid {
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+		min-width: 0;
+	}
+
+	.inc-title-line {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px;
+	}
+
+	.issue-tag {
+		font-size: 11px;
+		font-weight: 700;
+		letter-spacing: 0.4px;
+		text-transform: uppercase;
+		padding: 3px 8px;
+		border-radius: 6px;
+		background: var(--selected-soft);
+		color: var(--ink-2);
+	}
+
+	.inc-title {
+		font-size: 15px;
+		font-weight: 600;
+		overflow-wrap: anywhere;
+	}
+
+	.inc-detail {
+		font-size: 13px;
+		color: var(--ink-2);
+		line-height: 1.5;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
 
-	.chev {
-		flex: none;
-		transition: transform 150ms ease;
+	.inc-detail.open {
+		white-space: normal;
+		overflow-wrap: anywhere;
 	}
 
-	.chev.open {
-		transform: rotate(180deg);
+	.raw-title {
+		display: block;
+		margin-top: 6px;
+		font-size: 12px;
+		color: var(--muted);
+		font-family: var(--font-mono);
 	}
 
-	.issue-popover {
-		position: absolute;
-		left: 0;
-		top: calc(100% + 6px);
-		z-index: 30;
-		min-width: 260px;
-		max-width: min(320px, calc(100vw - 32px));
-		max-height: 340px;
-		overflow-y: auto;
-		background: var(--card);
-		border: 2px solid var(--ink);
-		border-radius: 14px;
-		box-shadow: 4px 4px 0 var(--ink);
-		padding: 6px;
+	.inc-meta {
 		display: flex;
-		flex-direction: column;
-		gap: 2px;
-	}
-
-	.issue-group-label {
-		padding: 8px 10px 4px;
-		font-size: 11px;
-		font-weight: 700;
-		letter-spacing: 0.6px;
-		text-transform: uppercase;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 6px 14px;
+		font-size: 13px;
 		color: var(--muted);
 	}
 
-	.issue-opt {
-		min-height: 38px;
-		padding: 6px 10px;
-		border: none;
-		border-radius: 8px;
-		background: transparent;
-		color: var(--ink);
-		font-size: 14px;
-		font-weight: 500;
-		text-align: left;
-		display: flex;
-		align-items: center;
-		gap: 8px;
-	}
-
-	.issue-opt:hover {
-		background: var(--selected-soft);
-	}
-
-	.issue-opt.selected {
-		background: var(--selected-soft);
-		font-weight: 600;
-	}
-
-	.opt-check {
-		width: 16px;
-		font-size: 13px;
-		font-weight: 700;
-		color: var(--orange);
-		flex: none;
-		text-align: center;
-	}
-
-	.filter-pill {
-		height: 44px;
-		padding: 0 14px;
+	.who-chip {
+		min-height: 28px;
+		padding: 0 10px;
 		border-radius: 999px;
-		border: 1.5px solid var(--control);
-		background: var(--card);
+		border: 1px solid var(--control);
+		background: transparent;
+		font-size: 12px;
 		color: var(--ink);
-		font-size: 13px;
-		font-weight: 600;
+		max-width: 100%;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 
-	.filter-pill.active {
-		background: var(--ink);
-		color: var(--card);
+	.who-chip:hover,
+	.who-chip.on {
+		background: var(--selected-soft);
 		border-color: var(--ink);
 	}
 
-	.table-wrap {
-		overflow-x: auto;
+	.src-link {
+		font-weight: 600;
+		padding: 4px 0;
 	}
 
-	.empty-inc {
-		padding: 24px;
-		font-size: 14px;
-		color: var(--muted);
-	}
-
-	table {
-		width: 100%;
-		border-collapse: collapse;
-		font-size: 14px;
-		min-width: 600px;
-	}
-
-	thead tr {
-		text-align: left;
-		color: var(--muted);
+	.text-btn {
+		border: none;
+		background: none;
+		padding: 4px 0;
 		font-size: 12px;
+		font-weight: 600;
+		color: var(--ink-2);
+		text-decoration: underline;
 	}
 
-	th,
-	td {
-		padding: 12px 14px;
-		vertical-align: top;
-	}
-
-	tbody tr {
-		border-top: 1px solid var(--fill);
-	}
-
-	.num {
-		text-align: right;
-		white-space: nowrap;
-	}
-
-	.inc-date {
-		white-space: nowrap;
-		color: var(--muted);
-	}
-
-	.inc-title {
-		font-weight: 500;
-	}
-
-	.inc-sub {
+	.similar-btn {
+		min-height: 28px;
+		padding: 0 10px;
+		border-radius: 999px;
+		border: 1.5px dashed var(--control);
+		background: transparent;
 		font-size: 12px;
-		color: var(--muted);
-		margin-top: 2px;
+		font-weight: 600;
+		color: var(--ink);
 	}
 
-	/* Sidebar */
-	.side-card {
-		padding: 20px;
+	.similar-btn:hover {
+		background: var(--selected-soft);
+	}
+
+	.inc-right {
 		display: flex;
 		flex-direction: column;
-		gap: 12px;
+		align-items: flex-end;
+		gap: 6px;
+		text-align: right;
 	}
 
-	.side-h2 {
-		font-size: 20px;
+	.status {
+		font-size: 12px;
+		font-weight: 600;
+		padding: 3px 10px;
+		border-radius: 999px;
+		white-space: nowrap;
 	}
 
-	.side-sub {
+	.st-found {
+		background: var(--rust-soft);
+		color: var(--rust);
+	}
+
+	.st-settled {
+		background: var(--orange-soft);
+		color: var(--orange);
+	}
+
+	.st-charged {
+		background: var(--fill);
+		color: var(--ink-2);
+	}
+
+	.st-alleged {
+		background: #efe6d2;
+		color: var(--ink-2);
+	}
+
+	.st-closed {
+		background: transparent;
+		border: 1px solid var(--line);
+		color: var(--muted);
+	}
+
+	.inc-pen {
+		font-size: 15px;
+		font-weight: 600;
+		white-space: nowrap;
+	}
+
+	.inc-empty,
+	.inc-loading {
+		padding: 28px 20px;
+		font-size: 15px;
+		color: var(--ink-2);
+	}
+
+	.inc-loading {
+		padding: 14px 20px;
 		font-size: 13px;
 		color: var(--muted);
 	}
 
-	.score-rows {
-		display: flex;
-		flex-direction: column;
+	.sentinel {
+		height: 1px;
 	}
 
-	.score-row {
+	.scroll-note {
+		font-size: 13px;
+		color: var(--muted);
+		text-align: center;
+		min-height: 1em;
+	}
+
+	/* Politics and context */
+	.pol-grid {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr));
+		gap: 20px;
+		align-items: stretch;
+		scroll-margin-top: 16px;
+	}
+
+	.pol-card {
+		gap: 14px;
+	}
+
+	.card-h2 {
+		font-size: 24px;
+	}
+
+	.party-bar {
 		display: flex;
-		align-items: center;
+		height: 16px;
+		border-radius: 8px;
+		overflow: hidden;
+		border: 1.5px solid var(--ink);
+	}
+
+	.party-bar .rep {
+		background: var(--control);
+	}
+
+	.party-bar .dem {
+		background: var(--mustard-soft);
+		border-left: 2px solid var(--card);
+	}
+
+	.party-bar .oth {
+		background: var(--fill);
+		border-left: 2px solid var(--card);
+	}
+
+	.party-legend {
+		display: flex;
+		flex-wrap: wrap;
 		justify-content: space-between;
-		gap: 8px;
+		gap: 4px 12px;
+		font-size: 14px;
+	}
+
+	.lobby-line {
+		font-size: 14px;
+		padding-top: 10px;
+		border-top: 1px solid var(--fill);
+	}
+
+	.card-link {
+		font-size: 14px;
+		font-weight: 600;
+		padding: 6px 0;
+		margin-top: auto;
+	}
+
+	.kv {
+		display: flex;
+		justify-content: space-between;
+		gap: 12px;
+		font-size: 14px;
 		padding: 8px 0;
 		border-top: 1px solid var(--fill);
 	}
 
-	.score-name {
-		font-size: 14px;
+	.card-foot {
+		margin-top: auto;
 	}
 
-	.score-num {
-		font-size: 14px;
-		font-weight: 700;
-		font-variant-numeric: tabular-nums;
-	}
-
-	.pol-bar-block {
+	.cert-block {
 		display: flex;
 		flex-direction: column;
 		gap: 4px;
+		padding-top: 8px;
 	}
 
-	.pol-bar-row {
+	/* Footer */
+	.co-foot {
 		display: flex;
-		justify-content: space-between;
+		flex-wrap: wrap;
+		gap: 8px 24px;
 		font-size: 14px;
+		padding-top: 16px;
+		border-top: 2px solid var(--ink);
 	}
 
-	.pol-track {
-		height: 10px;
-		border-radius: 5px;
-		background: var(--fill);
-		overflow: hidden;
-	}
-
-	.pol-fill {
-		height: 100%;
-		border-radius: 5px;
-		background: var(--muted);
-	}
-
-	.lobby-note {
-		font-size: 13px;
-		color: var(--muted);
-	}
-
-	.corrected-note {
-		font-size: 13px;
-		color: var(--muted);
-	}
-
-	.report-err-link {
-		align-self: flex-start;
+	.foot-link {
+		padding: 8px 0;
 		background: none;
 		border: none;
-		padding: 6px 0;
 		font-size: 14px;
-		font-weight: 600;
 		color: var(--ink);
 		text-decoration: underline;
+		text-decoration-thickness: 1.5px;
+		text-underline-offset: 3px;
 	}
 
-	.report-err-link:hover {
+	.foot-link:hover {
 		color: var(--orange);
+	}
+
+	.foot-muted {
+		padding: 8px 0;
+		color: var(--muted);
+	}
+
+	/* Small screens, down to 390px */
+	@media (max-width: 560px) {
+		.co-main {
+			gap: 32px;
+		}
+
+		.unit {
+			grid-template-columns: minmax(0, 1fr) 56px 32px;
+			gap: 8px;
+		}
+
+		.inc-row {
+			grid-template-columns: 44px minmax(0, 1fr);
+			gap: 10px;
+			padding: 14px 14px;
+		}
+
+		.inc-right {
+			grid-column: 2;
+			flex-direction: row;
+			align-items: center;
+			justify-content: flex-start;
+			gap: 10px;
+		}
+
+		.year-head {
+			padding: 0 14px;
+		}
+
+		.sec-h2 {
+			font-size: 26px;
+		}
+
+		.tile-value {
+			font-size: 26px;
+		}
 	}
 </style>

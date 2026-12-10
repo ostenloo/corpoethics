@@ -2,41 +2,22 @@ import { error } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import { createServerApi } from '$lib/server/api';
 
-const VALID_STATUSES = new Set([
-	'allegation',
-	'charged',
-	'settled',
-	'adjudicated',
-	'admitted',
-	'dismissed',
-	'overturned'
-]);
+// Company explorer (spec v3, "Company page"). The incident list's filters live in the
+// query string so a filtered view can be shared or reloaded:
+//   ?issue=<code>&company=<uuid>&window=10y|all&sort=newest|penalty
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const load: PageServerLoad = async ({ params, url, fetch }) => {
 	const api = createServerApi(fetch);
 	const id = params.id;
 
-	const scopeParam = url.searchParams.get('scope') === 'own' ? 'own' : 'group';
-	const issueParam = (url.searchParams.get('issue') || '').trim() || undefined;
-	const rawStatus = (url.searchParams.get('status') || '').trim();
-	const statusParam = VALID_STATUSES.has(rawStatus)
-		? (rawStatus as
-				| 'allegation'
-				| 'charged'
-				| 'settled'
-				| 'adjudicated'
-				| 'admitted'
-				| 'dismissed'
-				| 'overturned')
-		: undefined;
-	const sinceParam = (url.searchParams.get('since') || '').trim() || undefined;
-	const incCursor = (url.searchParams.get('cursor') || '').trim() || undefined;
-	const subCursor = (url.searchParams.get('sub_cursor') || '').trim() || undefined;
+	const issue = (url.searchParams.get('issue') || '').trim();
+	const rawCompany = (url.searchParams.get('company') || '').trim();
+	const company = UUID_RE.test(rawCompany) ? rawCompany : '';
+	const window: '10y' | 'all' = url.searchParams.get('window') === 'all' ? 'all' : '10y';
+	const sort: 'newest' | 'penalty' = url.searchParams.get('sort') === 'penalty' ? 'penalty' : 'newest';
 
-	const entityRes = await api.GET('/v1/entities/{id}', {
-		params: { path: { id } }
-	});
-
+	const entityRes = await api.GET('/v1/entities/{id}', { params: { path: { id } } });
 	if (entityRes.response?.status === 404 || entityRes.response?.status === 400) {
 		throw error(404, 'Entity not found.');
 	}
@@ -44,30 +25,45 @@ export const load: PageServerLoad = async ({ params, url, fetch }) => {
 		throw error(502, entityRes.error?.detail || 'Could not load this entity.');
 	}
 
-	const [lineageRes, subsRes, incidentsRes, scoresRes, politicalRes, issuesRes] = await Promise.all(
-		[
+	const incidentQuery = {
+		scope: 'group' as const,
+		window,
+		sort,
+		limit: 20,
+		...(issue ? { issue } : {}),
+		...(company ? { company } : {})
+	};
+
+	const [lineageRes, explorerRes, incidentsRes, scoresRes, politicalRes, issuesRes] =
+		await Promise.all([
 			api.GET('/v1/entities/{id}/lineage', { params: { path: { id } } }),
-			api.GET('/v1/entities/{id}/subsidiaries', {
-				params: { path: { id }, query: { limit: 25, cursor: subCursor } }
-			}),
+			api.GET('/v1/entities/{id}/explorer', { params: { path: { id } } }),
 			api.GET('/v1/entities/{id}/incidents', {
-				params: {
-					path: { id },
-					query: {
-						scope: scopeParam,
-						issue: issueParam,
-						status: statusParam,
-						since: sinceParam,
-						cursor: incCursor,
-						limit: 25
-					}
-				}
+				params: { path: { id }, query: incidentQuery }
 			}),
 			api.GET('/v1/entities/{id}/scores', { params: { path: { id } } }),
 			api.GET('/v1/entities/{id}/political', { params: { path: { id } } }),
 			api.GET('/v1/issues')
-		]
-	);
+		]);
+
+	// A stale company filter (no longer in the group) falls back to the whole group
+	// rather than failing the page.
+	let incidents = incidentsRes.data;
+	let companyFilter = company;
+	if (!incidents && company) {
+		companyFilter = '';
+		const retry = await api.GET('/v1/entities/{id}/incidents', {
+			params: {
+				path: { id },
+				query: { scope: 'group', window, sort, limit: 20, ...(issue ? { issue } : {}) }
+			}
+		});
+		incidents = retry.data;
+	}
+
+	if (!explorerRes.data) {
+		throw error(502, explorerRes.error?.detail || 'Could not load this company’s record.');
+	}
 
 	return {
 		entity: entityRes.data.entity,
@@ -78,19 +74,16 @@ export const load: PageServerLoad = async ({ params, url, fetch }) => {
 		lineage: lineageRes.data?.lineage ?? [],
 		minorityOwners: lineageRes.data?.minority_owners ?? [],
 		hasConflict: lineageRes.data?.has_conflict ?? false,
-		subsidiaries: subsRes.data?.subsidiaries ?? [],
-		subNextCursor: subsRes.data?.next_cursor ?? null,
-		incidents: incidentsRes.data?.incidents ?? [],
-		incNextCursor: incidentsRes.data?.next_cursor ?? null,
-		scores: scoresRes.data?.group_scores ?? [],
+		explorer: explorerRes.data,
+		incidents: incidents?.incidents ?? [],
+		incNextCursor: incidents?.next_cursor ?? null,
+		incTotal: incidents?.total ?? 0,
+		incTotalAll: incidents?.total_all ?? 0,
+		yearCounts: incidents?.year_counts ?? [],
 		ownScores: scoresRes.data?.own_scores ?? [],
+		groupScores: scoresRes.data?.group_scores ?? [],
 		political: politicalRes.data?.summary ?? null,
 		issues: issuesRes.data?.issues ?? [],
-		filters: {
-			scope: scopeParam,
-			issue: issueParam ?? '',
-			status: statusParam ?? '',
-			since: sinceParam ?? ''
-		}
+		filters: { issue, company: companyFilter, window, sort }
 	};
 };

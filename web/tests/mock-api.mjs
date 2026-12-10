@@ -474,30 +474,129 @@ const server = http.createServer(async (req, res) => {
 		if (sub === '/subsidiaries') {
 			return send(res, 200, env({ entity_id: id, depth: 1, subsidiaries: [], next_cursor: null }));
 		}
+		if (sub === '/explorer') {
+			return send(
+				res,
+				200,
+				env({
+					entity_id: id,
+					ultimate_parent_id: ent.ultimate_parent_id,
+					since: '2017-01-01',
+					years: [2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026],
+					stats: {
+						incidents_10y: 3,
+						incidents_all: 3,
+						penalties_usd: 4200000,
+						penalized_incidents: 1,
+						most_common: {
+							issue: 'env.pollution',
+							count: 3,
+							top_company: { id: '33333333-3333-4333-8333-333333333333', name: 'Ridgeway Logistics', count: 2, share: 0.67 }
+						},
+						most_recent: {
+							id: '99999999-9999-4999-8999-999999999991',
+							announced_on: '2026-08-01',
+							title: 'Cleanup order at a fuel station',
+							raw_title: 'EPA enforcement: RIDGEWAY TRUCK STOP AOC',
+							issues: ['env.pollution'],
+							company: { id: '33333333-3333-4333-8333-333333333333', name: 'Ridgeway Logistics' }
+						}
+					},
+					companies: [
+						{ id: '33333333-3333-4333-8333-333333333333', name: 'Ridgeway Logistics', kind: 'company', is_self: false, depth: 1, parent_id: id, parent_name: ent.name, description: 'truck stops and rail', industry_code: null, brand_count: 12, acquired_on: null, incidents_10y: 2 },
+						{ id, name: ent.name, kind: 'company', is_self: true, depth: 0, parent_id: null, parent_name: null, description: null, industry_code: null, brand_count: 214, acquired_on: null, incidents_10y: 1 }
+					],
+					company_count: 2,
+					subsidiary_count: 1,
+					brand_count: 214,
+					issues: [{ issue: 'env.pollution', years: [0, 0, 0, 0, 0, 0, 0, 1, 0, 2], count_10y: 3, count_all: 3 }],
+					data_updated: '2026-12-08T00:00:00Z'
+				})
+			);
+		}
 		if (sub === '/incidents') {
+			const ridgeway = { id: '33333333-3333-4333-8333-333333333333', name: 'Ridgeway Logistics' };
+			const all = [
+				{
+					id: '99999999-9999-4999-8999-999999999991',
+					title: 'EPA enforcement: RIDGEWAY TRUCK STOP AOC',
+					plain_title: 'Cleanup order at a fuel station',
+					raw_title: 'EPA enforcement: RIDGEWAY TRUCK STOP AOC',
+					incident_type: 'epa.cleanup',
+					group_key: ridgeway.id + '|env.pollution|epa.cleanup',
+					group_entity: ridgeway,
+					summary: 'EPA ordered cleanup of leaking fuel tanks.',
+					status: 'adjudicated',
+					severity: 2,
+					announced_on: '2026-08-01',
+					penalty_usd: null,
+					agency: 'EPA',
+					source: 'echo',
+					issues: ['env.pollution'],
+					evidence: [{ url: 'https://echo.epa.gov/example1', quote: 'EPA', quote_verified: true }],
+					points: { total: 1, severity_points: 2, status_multiplier: 1, recency_factor: 1, rollup_weight: 0.8 }
+				},
+				{
+					id: '99999999-9999-4999-8999-999999999992',
+					title: 'EPA enforcement: RIDGEWAY RAIL YARD AOC',
+					plain_title: 'Cleanup order at a rail yard',
+					raw_title: 'EPA enforcement: RIDGEWAY RAIL YARD AOC',
+					incident_type: 'epa.cleanup',
+					group_key: ridgeway.id + '|env.pollution|epa.cleanup',
+					group_entity: ridgeway,
+					summary: 'Soil contamination from fuel storage.',
+					status: 'charged',
+					severity: 2,
+					announced_on: '2026-02-01',
+					penalty_usd: null,
+					agency: 'EPA',
+					source: 'echo',
+					issues: ['env.pollution'],
+					evidence: [{ url: 'https://echo.epa.gov/example2', quote: 'EPA', quote_verified: true }],
+					points: { total: 1, severity_points: 2, status_multiplier: 1, recency_factor: 1, rollup_weight: 0.8 }
+				},
+				{
+					id: '99999999-9999-4999-8999-999999999999',
+					title: 'EPA enforcement: HALVARD FOODS WWTP',
+					plain_title: 'Water pollution violation at a food plant',
+					raw_title: 'EPA enforcement: HALVARD FOODS WWTP',
+					incident_type: 'epa.water',
+					group_key: id + '|env.pollution|epa.water',
+					group_entity: { id, name: ent.name },
+					summary: 'EPA enforcement action',
+					status: 'settled',
+					severity: 3,
+					announced_on: '2024-03-01',
+					penalty_usd: 4200000,
+					agency: 'EPA',
+					source: 'echo',
+					issues: ['env.pollution'],
+					evidence: [{ url: 'https://echo.epa.gov/example', quote: 'EPA', quote_verified: true }],
+					points: { total: 4, severity_points: 6, status_multiplier: 0.75, recency_factor: 0.85, rollup_weight: 1 }
+				}
+			];
+			const company = u.searchParams.get('company');
+			let list = company ? all.filter((i) => i.group_entity.id === company) : all;
+			if (u.searchParams.get('sort') === 'penalty') {
+				list = [...list].sort((a, b) => (b.penalty_usd || 0) - (a.penalty_usd || 0));
+			}
+			const years = {};
+			for (const i of list) years[i.announced_on.slice(0, 4)] = (years[i.announced_on.slice(0, 4)] || 0) + 1;
 			return send(
 				res,
 				200,
 				env({
 					entity_id: id,
 					scope: 'group',
-					incidents: [
-						{
-							id: '99999999-9999-4999-8999-999999999999',
-							title: 'Wastewater discharge violations at 3 plants',
-							summary: 'EPA enforcement action',
-							status: 'settled',
-							severity: 3,
-							announced_on: '2024-03-01',
-							penalty_usd: 4200000,
-							agency: 'EPA',
-							source: 'echo',
-							issues: ['env.pollution'],
-							evidence: [{ url: 'https://echo.epa.gov/example', quote: 'EPA', quote_verified: true }],
-							points: { total: 4, severity_points: 6, status_multiplier: 0.75, recency_factor: 0.85, rollup_weight: 1 }
-						}
-					],
-					next_cursor: null
+					window: u.searchParams.get('window') || 'all',
+					sort: u.searchParams.get('sort') || 'newest',
+					incidents: list,
+					next_cursor: null,
+					total: list.length,
+					total_all: all.length,
+					year_counts: Object.entries(years)
+						.map(([year, count]) => ({ year: Number(year), count }))
+						.sort((a, b) => b.year - a.year)
 				})
 			);
 		}
@@ -511,6 +610,7 @@ const server = http.createServer(async (req, res) => {
 					own_scores: [],
 					group_scores: [
 						{ issue: 'env.pollution', score: 31, coverage: 'good', incident_count: 4 },
+						{ issue: 'consumer.product_safety', score: 82, coverage: 'good', incident_count: 0 },
 						{ issue: 'animals.welfare', score: null, coverage: 'none', incident_count: 0 }
 					]
 				})

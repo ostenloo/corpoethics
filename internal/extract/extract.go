@@ -197,6 +197,7 @@ func ValidateAndConvert(
 				issues = append(issues, code)
 			}
 		}
+		issues = ReconcileIssues(ex.Title, ex.Summary, issues)
 		if len(issues) == 0 {
 			rejected = append(rejected, Rejection{Index: i, Title: ex.Title, Reason: "no_valid_issues"})
 			continue

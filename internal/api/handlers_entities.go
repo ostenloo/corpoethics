@@ -266,6 +266,26 @@ func (s *Server) handleIncidents(w http.ResponseWriter, r *http.Request) {
 		}
 		filter.Since = &t
 	}
+	// The company explorer's parameters (spec v3): a ten-year window, a penalty sort and
+	// a filter to one company in the group. Any of them switches to the explorer path,
+	// which pages by offset and reports totals; without them the response is unchanged.
+	window, sortBy, company := q.Get("window"), q.Get("sort"), q.Get("company")
+	if company == "" {
+		company = q.Get("entity_id")
+	}
+	if window != "" && window != "10y" && window != "all" {
+		badRequest(w, r, "window must be 10y or all")
+		return
+	}
+	if sortBy != "" && sortBy != "newest" && sortBy != "penalty" {
+		badRequest(w, r, "sort must be newest or penalty")
+		return
+	}
+	if window != "" || sortBy != "" || company != "" {
+		s.explorerIncidents(w, r, id, scope, limit, filter, window, sortBy, company)
+		return
+	}
+
 	if cursor := q.Get("cursor"); cursor != "" {
 		var c db.IncidentCursor
 		if err := decodeCursor(cursor, &c); err != nil {
@@ -315,6 +335,16 @@ func (s *Server) handleIncidents(w http.ResponseWriter, r *http.Request) {
 		used[in.SourceName] = true
 		dto := s.incidentDTO(in, weights, asOf)
 		s.applyIncidentCorrections(dto, in, weights, asOf, corrs[in.ID])
+		var who *uuid.UUID
+		for _, p := range in.Parties {
+			if p.EntityID != nil {
+				if _, ok := weights[*p.EntityID]; ok {
+					who = p.EntityID
+					break
+				}
+			}
+		}
+		addPlainFields(dto, in, who, "")
 		out = append(out, dto)
 	}
 

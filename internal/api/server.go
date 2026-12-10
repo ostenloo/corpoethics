@@ -101,6 +101,7 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/lineage", s.handleLineage)
 			r.Get("/subsidiaries", s.handleSubsidiaries)
 			r.Get("/incidents", s.handleIncidents)
+			r.Get("/explorer", s.handleExplorer)
 			r.Get("/scores", s.handleScores)
 			r.Get("/political", s.handlePolitical)
 			r.Get("/alternatives", s.handleAlternatives)

@@ -166,13 +166,47 @@ test.describe('Corpoethics v3 quiz, report, map & redesign', () => {
 		await expect(page.getByText('Length: medium quiz.')).toBeVisible();
 
 		// Report appears under Your reports in header, and inline rename works
-		await page.getByRole('button', { name: /Your reports/i }).click();
-		await page.getByRole('button', { name: /^Rename /i }).click();
-		const renameBox = page.getByLabel('Report label');
-		await expect(renameBox).toBeVisible();
-		await renameBox.fill('My Weekly Groceries');
-		await page.getByRole('button', { name: 'Save', exact: true }).click();
-		await expect(page.getByRole('link', { name: /My Weekly Groceries/i })).toBeVisible();
+		const trigger = page.getByRole('button', { name: /Your reports/i });
+		await expect(trigger).toContainText('1');
+		await trigger.click();
+		const pop = page.getByRole('dialog', { name: 'Your reports' });
+		await expect(pop.getByText('Saved on this device')).toBeVisible();
+		await expect(pop.getByRole('link', { name: 'Take a new quiz' })).toBeVisible();
+		await pop.getByRole('button', { name: /^Rename /i }).click();
+		const renameBox = pop.getByLabel('Report name');
+		await expect(renameBox).toBeFocused();
+		// Escape cancels and keeps the old name
+		await renameBox.fill('Throwaway');
+		await renameBox.press('Escape');
+		await expect(pop.getByRole('link', { name: /Throwaway/i })).toHaveCount(0);
+		// An empty name keeps the old one
+		await pop.getByRole('button', { name: /^Rename /i }).click();
+		await pop.getByLabel('Report name').fill('   ');
+		await pop.getByRole('button', { name: 'Save name' }).click();
+		await expect(pop.getByRole('link').first()).not.toHaveText(/^\s*$/);
+		// Enter saves
+		await pop.getByRole('button', { name: /^Rename /i }).click();
+		await pop.getByLabel('Report name').fill('My Weekly Groceries');
+		await pop.getByLabel('Report name').press('Enter');
+		await expect(pop.getByRole('link', { name: /My Weekly Groceries/i })).toBeVisible();
+		// Remove asks inline first; "Keep it" leaves the entry alone
+		await pop.getByRole('button', { name: /^Remove My Weekly Groceries from this device/i }).click();
+		await expect(pop.getByText('Anyone with its link can still open it.')).toBeVisible();
+		await pop.getByRole('button', { name: 'Keep it' }).click();
+		await expect(pop.getByRole('link', { name: /My Weekly Groceries/i })).toBeVisible();
+		// Closing with Escape hands focus back to the trigger
+		await page.keyboard.press('Escape');
+		await expect(pop).toHaveCount(0);
+		await expect(trigger).toBeFocused();
+
+		// A saved report adds "Compare with my values" on company pages, which opens the
+		// report focused on that company
+		await page.goto('/e/22222222-2222-4222-8222-222222222222');
+		const compare = page.getByRole('link', { name: 'Compare with my values' });
+		await expect(compare).toHaveAttribute('href', new RegExp(`/r/${reportUrl.split('/').pop()}\\?company=22222222`));
+		await compare.click();
+		await expect(page.getByText(/is behind|lead back to/)).toBeVisible();
+		await page.goto(reportUrl);
 
 		// Share link in a fresh browser context (no edit_token) cannot edit or delete
 		const guestCtx = await browser.newContext();
@@ -219,10 +253,57 @@ test.describe('Corpoethics v3 quiz, report, map & redesign', () => {
 		expect(cardAfter!.height).toBe(cardBefore!.height);
 
 		await page.goto('/e/22222222-2222-4222-8222-222222222222');
-		await expect(page.getByRole('heading', { name: 'Halvard Group' })).toBeVisible();
-		await expect(page.getByRole('complementary').getByText('Pollution')).toBeVisible();
+		await expect(page.getByRole('heading', { name: 'Halvard Group', level: 1 })).toBeVisible();
+		await expect(page.getByText('Top of its ownership chain')).toBeVisible();
+		await expect(page.getByText('in the last 10 years, whole group')).toBeVisible();
+		await expect(page.getByText('3 incidents, mostly at Ridgeway Logistics')).toBeVisible();
+		// Compare only shows when this browser has a saved report
+		await expect(page.getByRole('link', { name: 'Compare with my values' })).toHaveCount(0);
+
+		// Record by issue: covered issues only; zero-incident covered issues in the dashed line
+		const record = page.locator('#record');
+		const pollutionCard = record.getByRole('button', { name: /Pollution/ });
+		await expect(pollutionCard).toBeVisible();
+		await expect(pollutionCard).toContainText('Worse than most');
+		await expect(record.locator('.clean-line')).toContainText('No incidents on record: product safety');
 		await expect(page.getByText(/Not enough data/i)).toHaveCount(0);
-		await expect(page.getByRole('complementary').getByText('Animal welfare')).toHaveCount(0);
+		await expect(record.getByText(/Animal welfare/i)).toHaveCount(0);
+
+		// Incidents: plain titles, similar rows collapse, year headers
+		const incidents = page.locator('#incidents');
+		await expect(incidents.getByText('3 of 3 shown')).toBeVisible();
+		await expect(incidents.getByText('Cleanup order at a fuel station')).toBeVisible();
+		await expect(incidents.getByText('Cleanup order at a rail yard')).toHaveCount(0);
+		await incidents.getByRole('button', { name: '+1 similar at Ridgeway Logistics' }).click();
+		await expect(incidents.getByText('Cleanup order at a rail yard')).toBeVisible();
+		await expect(incidents.getByRole('button', { name: /2026/ })).toHaveAttribute('aria-expanded', 'true');
+
+		// Collapse hides the list; picking an issue opens it again with a filter chip
+		const collapse = incidents.getByRole('button', { name: 'Collapse' });
+		await collapse.click();
+		await expect(incidents.getByRole('button', { name: 'Expand' })).toHaveAttribute('aria-expanded', 'false');
+		await pollutionCard.click();
+		await expect(pollutionCard).toHaveAttribute('aria-pressed', 'true');
+		await expect(incidents.getByRole('button', { name: 'Collapse' })).toBeVisible();
+		await expect(incidents.getByRole('button', { name: 'Remove filter Pollution' })).toBeVisible();
+		await pollutionCard.click();
+		await expect(pollutionCard).toHaveAttribute('aria-pressed', 'false');
+
+		// Company filter from the group list
+		await page.locator('#ownership').getByRole('button', { name: /Ridgeway Logistics/ }).click();
+		await expect(incidents.getByText('2 of 3 shown · filtered')).toBeVisible();
+		await expect(incidents.getByRole('button', { name: 'Remove filter Ridgeway Logistics' })).toBeVisible();
+		await expect(page).toHaveURL(/company=33333333/);
+
+		// Biggest penalty drops the year headers
+		await incidents.getByRole('radio', { name: 'Biggest penalty' }).click();
+		await expect(incidents.getByText('Largest penalties first')).toBeVisible();
+
+		// Small screens: no horizontal overflow at 390px
+		await page.setViewportSize({ width: 390, height: 844 });
+		const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+		expect(overflow).toBeLessThanOrEqual(0);
+		await page.setViewportSize({ width: 1280, height: 900 });
 
 		await page.goto('/about');
 		await expect(page.getByText('We only score what we can show.')).toBeVisible();

@@ -323,11 +323,33 @@ paths:
         - name: scope
           in: query
           schema: { type: string, enum: [own, group], default: group }
+        - name: window
+          in: query
+          description: |
+            Company explorer (spec v3). `10y` keeps incidents announced since January 1
+            of the ninth year before this one; `all` keeps every year. Passing `window`,
+            `sort` or `company` switches to offset paging and adds `total`, `total_all`
+            and `year_counts` to the response.
+          schema: { type: string, enum: ["10y", all] }
+        - name: sort
+          in: query
+          description: "`newest` (the default) or `penalty`, largest penalty first."
+          schema: { type: string, enum: [newest, penalty] }
+        - name: company
+          in: query
+          description: |
+            Only incidents at this company in the group (with the brands that roll into
+            it). Must be the entity itself or one it controls. `entity_id` is an alias.
+          schema: { type: string, format: uuid }
+        - name: entity_id
+          in: query
+          description: Alias of `company`.
+          schema: { type: string, format: uuid }
         - { $ref: "#/components/parameters/Limit" }
         - { $ref: "#/components/parameters/Cursor" }
       responses:
         "200":
-          description: Incidents, newest first
+          description: Incidents, newest first unless `sort=penalty`
           content:
             application/json:
               schema:
@@ -338,11 +360,74 @@ paths:
                     properties:
                       entity_id: { type: string, format: uuid }
                       scope: { type: string, enum: [own, group] }
+                      window: { type: string, enum: ["10y", all] }
+                      sort: { type: string, enum: [newest, penalty] }
+                      since: { type: string, format: date }
+                      company: { type: string, format: uuid }
                       incidents:
                         type: array
                         items: { $ref: "#/components/schemas/Incident" }
                       next_cursor: { type: [string, "null"] }
+                      total:
+                        type: integer
+                        description: Incidents matching every filter (explorer mode).
+                      total_all:
+                        type: integer
+                        description: Incidents in the same scope and window, ignoring the issue, status and company filters.
+                      year_counts:
+                        type: array
+                        description: Matching incidents per year, newest first.
+                        items: { $ref: "#/components/schemas/YearCount" }
         "400": { $ref: "#/components/responses/BadRequest" }
+
+  /v1/entities/{id}/explorer:
+    get:
+      tags: [entities]
+      summary: Company page summary
+      description: |
+        Everything the company page (spec v3, "Company explorer") shows above the
+        incident list, in one call: the four summary tiles, every company in the group
+        with its incidents in the last ten years, and incidents per issue per year.
+        The group is this entity and the entities it controls; a brand's incidents
+        count toward its nearest company. `as_of` is when the last source run finished.
+      operationId: getExplorer
+      parameters:
+        - { $ref: "#/components/parameters/EntityID" }
+      responses:
+        "200":
+          description: Explorer summary
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    required: [entity_id, since, years, stats, companies, issues]
+                    properties:
+                      entity_id: { type: string, format: uuid }
+                      ultimate_parent_id: { type: string, format: uuid }
+                      since:
+                        type: string
+                        format: date
+                        description: First day of the ten-year window.
+                      years:
+                        type: array
+                        description: The ten calendar years the issue charts cover, oldest first.
+                        items: { type: integer }
+                      stats: { $ref: "#/components/schemas/ExplorerStats" }
+                      companies:
+                        type: array
+                        description: The entity and every company it controls, most incidents first.
+                        items: { $ref: "#/components/schemas/GroupCompany" }
+                      company_count: { type: integer }
+                      subsidiary_count: { type: integer }
+                      brand_count: { type: integer }
+                      issues:
+                        type: array
+                        description: Issues with at least one incident, most incidents in ten years first.
+                        items: { $ref: "#/components/schemas/IssueHistogram" }
+                      data_updated: { type: [string, "null"], format: date-time }
+        "404": { $ref: "#/components/responses/NotFound" }
 
   /v1/entities/{id}/scores:
     get:
@@ -1156,6 +1241,80 @@ components:
         effective_stake: { type: [number, "null"] }
         acquired_on: { type: [string, "null"], format: date }
 
+    YearCount:
+      type: object
+      required: [year, count]
+      properties:
+        year: { type: integer }
+        count: { type: integer }
+
+    ExplorerStats:
+      type: object
+      required: [incidents_10y, incidents_all, penalties_usd, penalized_incidents]
+      properties:
+        incidents_10y: { type: integer }
+        incidents_all: { type: integer }
+        penalties_usd:
+          type: number
+          description: Fines, damages and back wages on record across the group, all years.
+        penalized_incidents: { type: integer }
+        most_common:
+          type: [object, "null"]
+          required: [issue, count]
+          properties:
+            issue: { type: string }
+            count: { type: integer, description: Incidents under the issue in ten years. }
+            top_company:
+              type: object
+              required: [id, name, count, share]
+              properties:
+                id: { type: string, format: uuid }
+                name: { type: string }
+                count: { type: integer }
+                share: { type: number }
+        most_recent:
+          type: [object, "null"]
+          required: [id, announced_on, title, raw_title, company]
+          properties:
+            id: { type: string, format: uuid }
+            announced_on: { type: string, format: date }
+            title: { type: string, description: Plain-language title. }
+            raw_title: { type: string }
+            issues: { type: array, items: { type: string } }
+            company: { $ref: "#/components/schemas/EntityRef" }
+
+    GroupCompany:
+      type: object
+      required: [id, name, kind, is_self, depth, brand_count, incidents_10y]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        kind: { type: string }
+        is_self: { type: boolean }
+        depth: { type: integer }
+        parent_id: { type: [string, "null"], format: uuid }
+        parent_name: { type: [string, "null"] }
+        description: { type: [string, "null"] }
+        industry_code: { type: [string, "null"] }
+        brand_count: { type: integer }
+        acquired_on:
+          type: [string, "null"]
+          format: date-time
+          description: From sources that state an acquisition date (Wikidata, GLEIF) only.
+        incidents_10y: { type: integer }
+
+    IssueHistogram:
+      type: object
+      required: [issue, years, count_10y, count_all]
+      properties:
+        issue: { type: string }
+        years:
+          type: array
+          description: Incidents per year, aligned with the response's `years`.
+          items: { type: integer }
+        count_10y: { type: integer }
+        count_all: { type: integer }
+
     Evidence:
       type: object
       required: [url, quote, quote_verified]
@@ -1218,6 +1377,21 @@ components:
           type: array
           minItems: 1
           items: { $ref: "#/components/schemas/Evidence" }
+        plain_title:
+          type: string
+          description: Short plain-language title rewritten from the source title by template.
+        raw_title:
+          type: string
+          description: The title as the source gave it (same as `title`).
+        incident_type:
+          type: string
+          description: Kind of record, such as `epa.cleanup` or `whd.back_wages`.
+        group_key:
+          type: string
+          description: Company, primary issue and incident type; rows sharing it collapse together on the company page.
+        group_entity:
+          $ref: "#/components/schemas/EntityRef"
+          description: The company in the group the incident happened at (explorer mode).
         points:
           type: object
           description: How this incident's contribution was computed.
