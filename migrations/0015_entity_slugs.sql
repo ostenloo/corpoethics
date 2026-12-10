@@ -67,6 +67,12 @@ WHERE e.id = r.id AND r.rn = 1;
 
 CREATE UNIQUE INDEX entities_slug_idx ON entities (slug);
 
+-- slug and its index are both brand new in this transaction, so the planner has no
+-- statistics for the column. Pass 2 probes it once per colliding row; without stats
+-- that lookup can be planned as a sequential scan over the whole table, which turns
+-- a sub-second loop into a table-locking stall. Costs milliseconds, prevents that.
+ANALYZE entities;
+
 -- Backfill pass 2: disambiguate colliding names with -2, -3, ... skipping any slug
 -- already taken by an entity whose own name ended in that number.
 -- +goose StatementBegin
