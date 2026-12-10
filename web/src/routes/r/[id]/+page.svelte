@@ -105,12 +105,32 @@
 	async function copyShareLink() {
 		if (!browser) return;
 		const url = `${window.location.origin}/r/${profileId}`;
+		let ok = false;
 		try {
-			await navigator.clipboard.writeText(url);
+			if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+				await navigator.clipboard.writeText(url);
+				ok = true;
+			}
+		} catch {
+			ok = false;
+		}
+		if (!ok) {
+			try {
+				const ta = document.createElement('textarea');
+				ta.value = url;
+				ta.style.position = 'fixed';
+				ta.style.opacity = '0';
+				document.body.appendChild(ta);
+				ta.select();
+				ok = document.execCommand('copy');
+				document.body.removeChild(ta);
+			} catch {
+				ok = false;
+			}
+		}
+		if (ok) {
 			copiedShare = true;
 			setTimeout(() => (copiedShare = false), 2000);
-		} catch {
-			// ignore
 		}
 	}
 

@@ -75,6 +75,15 @@
 	let submitting = $state(false);
 	let submitError = $state('');
 
+	let itemSeq = 0;
+	function makeItemId(): string {
+		if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+			return crypto.randomUUID();
+		}
+		itemSeq += 1;
+		return `item-${Date.now()}-${itemSeq}-${Math.random().toString(36).slice(2, 8)}`;
+	}
+
 	// Step 5 (Done) state
 	let createdProfileId = $state('');
 	let createdEditToken = $state('');
@@ -328,7 +337,7 @@
 						}
 					}
 					loadedItems.push({
-						id: crypto.randomUUID(),
+						id: makeItemId(),
 						raw_input: raw,
 						entity_id: it.entity_id ?? null,
 						name,
@@ -496,7 +505,7 @@
 			items = items.filter((it) => it.entity_id !== cand.entity_id);
 			return;
 		}
-		const newId = crypto.randomUUID();
+		const newId = makeItemId();
 		items = [
 			...items,
 			{
@@ -538,7 +547,7 @@
 		items = [
 			...items,
 			{
-				id: crypto.randomUUID(),
+				id: makeItemId(),
 				raw_input: raw,
 				entity_id: null,
 				name: raw,
@@ -713,8 +722,30 @@
 
 	async function copyText(text: string, which: 'share' | 'edit') {
 		if (!browser || !text) return;
+		let ok = false;
 		try {
-			await navigator.clipboard.writeText(text);
+			if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+				await navigator.clipboard.writeText(text);
+				ok = true;
+			}
+		} catch {
+			ok = false;
+		}
+		if (!ok) {
+			try {
+				const ta = document.createElement('textarea');
+				ta.value = text;
+				ta.style.position = 'fixed';
+				ta.style.opacity = '0';
+				document.body.appendChild(ta);
+				ta.select();
+				ok = document.execCommand('copy');
+				document.body.removeChild(ta);
+			} catch {
+				ok = false;
+			}
+		}
+		if (ok) {
 			if (which === 'share') {
 				copiedShare = true;
 				setTimeout(() => (copiedShare = false), 2000);
@@ -722,8 +753,6 @@
 				copiedEdit = true;
 				setTimeout(() => (copiedEdit = false), 2000);
 			}
-		} catch {
-			// fallback ignored
 		}
 	}
 
