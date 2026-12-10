@@ -165,8 +165,14 @@ test.describe('Corpoethics v3 quiz, report, map & redesign', () => {
 		await expect(page).toHaveURL(reportUrl);
 		await expect(page.getByText('Length: medium quiz.')).toBeVisible();
 
-		// Report appears under Your reports in header
-		await expect(page.getByRole('button', { name: /Your reports/i })).toBeVisible();
+		// Report appears under Your reports in header, and inline rename works
+		await page.getByRole('button', { name: /Your reports/i }).click();
+		await page.getByRole('button', { name: /^Rename /i }).click();
+		const renameBox = page.getByLabel('Report label');
+		await expect(renameBox).toBeVisible();
+		await renameBox.fill('My Weekly Groceries');
+		await page.getByRole('button', { name: 'Save', exact: true }).click();
+		await expect(page.getByRole('link', { name: /My Weekly Groceries/i })).toBeVisible();
 
 		// Share link in a fresh browser context (no edit_token) cannot edit or delete
 		const guestCtx = await browser.newContext();

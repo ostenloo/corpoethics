@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { page } from '$app/stores';
 	import {
 		forgetSavedReport,
@@ -13,21 +13,26 @@
 	let editingId = $state<string | null>(null);
 	let editingLabel = $state('');
 	let menuWrap = $state<HTMLDivElement | null>(null);
+	let renameInput = $state<HTMLInputElement | null>(null);
 
 	onMount(() => {
 		const unsub = subscribeSavedReports((list) => {
 			reports = list;
 		});
 		const onDocClick = (e: MouseEvent) => {
-			if (menuOpen && menuWrap && !menuWrap.contains(e.target as Node)) {
-				menuOpen = false;
-				editingId = null;
-			}
+			if (!menuOpen || !menuWrap) return;
+			const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
+			if (path.includes(menuWrap) || menuWrap.contains(e.target as Node)) return;
+			menuOpen = false;
+			editingId = null;
 		};
 		const onKey = (e: KeyboardEvent) => {
 			if (e.key === 'Escape' && menuOpen) {
-				menuOpen = false;
-				editingId = null;
+				if (editingId) {
+					editingId = null;
+				} else {
+					menuOpen = false;
+				}
 			}
 		};
 		document.addEventListener('click', onDocClick);
@@ -39,9 +44,13 @@
 		};
 	});
 
-	function startRename(r: SavedReport) {
+	async function startRename(e: MouseEvent, r: SavedReport) {
+		e.stopPropagation();
 		editingId = r.id;
 		editingLabel = r.label;
+		await tick();
+		renameInput?.focus();
+		renameInput?.select();
 	}
 
 	function commitRename(id: string) {
@@ -49,6 +58,11 @@
 			renameSavedReport(id, editingLabel);
 		}
 		editingId = null;
+	}
+
+	function handleForget(e: MouseEvent, id: string) {
+		e.stopPropagation();
+		forgetSavedReport(id);
 	}
 
 	function modeBadge(m: string): string {
@@ -110,7 +124,11 @@
 					</button>
 
 					{#if menuOpen}
-						<div class="reports-popover card-ink-shadow" role="region" aria-label="Saved reports on this device">
+						<div
+							class="reports-popover card-ink-shadow"
+							role="region"
+							aria-label="Saved reports on this device"
+						>
 							<div class="pop-head">
 								<span class="eyebrow-muted">Saved on this device</span>
 							</div>
@@ -126,40 +144,67 @@
 												}}
 											>
 												<input
+													bind:this={renameInput}
 													type="text"
 													bind:value={editingLabel}
 													aria-label="Report label"
 													maxlength="60"
 													class="rename-input"
 												/>
-												<button type="submit" class="mini-btn">Save</button>
+												<button type="submit" class="save-btn">Save</button>
+												<button
+													type="button"
+													class="icon-btn"
+													aria-label="Cancel rename"
+													title="Cancel"
+													onclick={(e) => {
+														e.stopPropagation();
+														editingId = null;
+													}}
+												>
+													<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+														<path d="M6 6l12 12M18 6L6 18" />
+													</svg>
+												</button>
 											</form>
 										{:else}
-											<a
-												href="/r/{r.id}"
-												class="pop-link"
-												onclick={() => (menuOpen = false)}
-											>
-												<span class="pop-label">{r.label}</span>
-												<span class="pop-meta">{modeBadge(r.mode)}</span>
-											</a>
-											<div class="pop-actions">
-												<button
-													type="button"
-													class="mini-btn"
-													aria-label="Rename {r.label}"
-													onclick={() => startRename(r)}
+											<div class="pop-row">
+												<a
+													href="/r/{r.id}"
+													class="pop-link"
+													onclick={() => (menuOpen = false)}
 												>
-													Rename
-												</button>
-												<button
-													type="button"
-													class="mini-btn mini-danger"
-													aria-label="Forget {r.label} from this device"
-													onclick={() => forgetSavedReport(r.id)}
-												>
-													Forget
-												</button>
+													<span class="pop-label">{r.label}</span>
+													<span class="pop-meta">{modeBadge(r.mode)}</span>
+												</a>
+												<div class="pop-actions">
+													<button
+														type="button"
+														class="icon-btn"
+														aria-label="Rename {r.label}"
+														title="Rename"
+														onclick={(e) => startRename(e, r)}
+													>
+														<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+															<path d="M12 20h9" />
+															<path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5z" />
+														</svg>
+													</button>
+													<button
+														type="button"
+														class="icon-btn icon-danger"
+														aria-label="Forget {r.label} from this device"
+														title="Forget from this device"
+														onclick={(e) => handleForget(e, r.id)}
+													>
+														<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+															<path d="M3 6h18" />
+															<path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2" />
+															<path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+															<path d="M10 11v6M14 11v6" />
+														</svg>
+													</button>
+												</div>
 											</div>
 										{/if}
 									</li>
@@ -292,22 +337,31 @@
 	}
 
 	.pop-item {
-		display: flex;
-		flex-direction: column;
-		gap: 6px;
 		padding: 8px 10px;
 		border-radius: 12px;
 		background: var(--paper);
 		border: 1px solid var(--line);
 	}
 
-	.pop-link {
+	.pop-row {
 		display: flex;
-		align-items: baseline;
-		justify-content: space-between;
+		align-items: center;
 		gap: 8px;
+	}
+
+	.pop-link {
+		flex: 1;
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
 		text-decoration: none;
 		color: var(--ink);
+		padding: 2px 0;
+	}
+
+	.pop-link:hover .pop-label {
+		color: var(--orange);
 	}
 
 	.pop-label {
@@ -322,47 +376,73 @@
 		font-size: 11px;
 		font-weight: 600;
 		color: var(--muted);
-		flex: none;
 	}
 
 	.pop-actions {
 		display: flex;
-		gap: 8px;
+		align-items: center;
+		gap: 4px;
+		flex: none;
 	}
 
-	.mini-btn {
-		padding: 4px 10px;
-		min-height: 30px;
+	.icon-btn {
+		width: 34px;
+		height: 34px;
 		border-radius: 999px;
-		border: 1px solid var(--control);
-		background: var(--card);
-		color: var(--ink);
-		font-size: 12px;
-		font-weight: 600;
+		border: 1px solid transparent;
+		background: transparent;
+		color: var(--ink-2);
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		padding: 0;
+		transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
 	}
 
-	.mini-btn:hover {
+	.icon-btn:hover {
 		background: var(--selected-soft);
+		border-color: var(--control);
+		color: var(--ink);
 	}
 
-	.mini-danger {
-		color: var(--rust);
+	.icon-danger:hover {
+		background: var(--rust-soft);
 		border-color: var(--rust);
+		color: var(--rust);
 	}
 
 	.rename-form {
 		display: flex;
+		align-items: center;
 		gap: 6px;
 	}
 
 	.rename-input {
 		flex: 1;
 		min-width: 0;
-		padding: 5px 10px;
+		height: 34px;
+		padding: 0 10px;
 		border-radius: 8px;
 		border: 1.5px solid var(--ink);
 		background: var(--card);
 		font-size: 13px;
+	}
+
+	.save-btn {
+		height: 34px;
+		padding: 0 12px;
+		border-radius: 999px;
+		border: 1.5px solid var(--ink);
+		background: var(--ink);
+		color: var(--card);
+		font-size: 12px;
+		font-weight: 600;
+		flex: none;
+	}
+
+	.save-btn:hover {
+		background: var(--orange);
+		border-color: var(--orange);
 	}
 
 	.quiz-cta {
