@@ -21,6 +21,7 @@ type GroupIncidentFilter struct {
 type GroupIncident struct {
 	Incident
 	GroupEntityID   uuid.UUID
+	GroupEntitySlug string
 	GroupEntityName string
 }
 
@@ -54,7 +55,7 @@ func (d *DB) GroupIncidents(ctx context.Context, entityIDs []uuid.UUID, f GroupI
 			&in.SeverityBasis, &in.OccurredFrom, &in.OccurredTo, &in.AnnouncedOn,
 			&in.PenaltyUSD, &in.AffectedCount, &in.Agency, &in.Jurisdiction, &in.Country,
 			&in.Extraction, &in.Confidence, &sv, &in.Via, &in.SourceName,
-			&g.GroupEntityID, &g.GroupEntityName); err != nil {
+			&g.GroupEntityID, &g.GroupEntitySlug, &g.GroupEntityName); err != nil {
 			return nil, err
 		}
 		in.SourceVerified = &sv
@@ -197,6 +198,7 @@ func (d *DB) GroupPenaltyTotal(ctx context.Context, entityIDs []uuid.UUID) (floa
 // GroupMember is one controlled descendant of an entity.
 type GroupMember struct {
 	ID           uuid.UUID
+	Slug         string
 	Name         string
 	Kind         string
 	Description  *string
@@ -216,7 +218,7 @@ func (d *DB) GroupMembers(ctx context.Context, id uuid.UUID) ([]GroupMember, err
 	var out []GroupMember
 	for rows.Next() {
 		var m GroupMember
-		if err := rows.Scan(&m.ID, &m.Name, &m.Kind, &m.Description, &m.IndustryCode,
+		if err := rows.Scan(&m.ID, &m.Slug, &m.Name, &m.Kind, &m.Description, &m.IndustryCode,
 			&m.Depth, &m.AcquiredOn, &m.ParentID); err != nil {
 			return nil, err
 		}

@@ -1,4 +1,4 @@
-import { error } from '@sveltejs/kit';
+import { error, redirect } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import { createServerApi } from '$lib/server/api';
 
@@ -25,6 +25,12 @@ export const load: PageServerLoad = async ({ params, url, fetch }) => {
 		throw error(502, entityRes.error?.detail || 'Could not load this entity.');
 	}
 
+	const entity = entityRes.data.entity;
+	if (entity.slug && id !== entity.slug) {
+		throw redirect(301, `/e/${entity.slug}${url.search}`);
+	}
+	const entityId = entity.id;
+
 	const incidentQuery = {
 		scope: 'group' as const,
 		window,
@@ -36,13 +42,13 @@ export const load: PageServerLoad = async ({ params, url, fetch }) => {
 
 	const [lineageRes, explorerRes, incidentsRes, scoresRes, politicalRes, issuesRes] =
 		await Promise.all([
-			api.GET('/v1/entities/{id}/lineage', { params: { path: { id } } }),
-			api.GET('/v1/entities/{id}/explorer', { params: { path: { id } } }),
+			api.GET('/v1/entities/{id}/lineage', { params: { path: { id: entityId } } }),
+			api.GET('/v1/entities/{id}/explorer', { params: { path: { id: entityId } } }),
 			api.GET('/v1/entities/{id}/incidents', {
-				params: { path: { id }, query: incidentQuery }
+				params: { path: { id: entityId }, query: incidentQuery }
 			}),
-			api.GET('/v1/entities/{id}/scores', { params: { path: { id } } }),
-			api.GET('/v1/entities/{id}/political', { params: { path: { id } } }),
+			api.GET('/v1/entities/{id}/scores', { params: { path: { id: entityId } } }),
+			api.GET('/v1/entities/{id}/political', { params: { path: { id: entityId } } }),
 			api.GET('/v1/issues')
 		]);
 
@@ -54,7 +60,7 @@ export const load: PageServerLoad = async ({ params, url, fetch }) => {
 		companyFilter = '';
 		const retry = await api.GET('/v1/entities/{id}/incidents', {
 			params: {
-				path: { id },
+				path: { id: entityId },
 				query: { scope: 'group', window, sort, limit: 20, ...(issue ? { issue } : {}) }
 			}
 		});
@@ -66,11 +72,11 @@ export const load: PageServerLoad = async ({ params, url, fetch }) => {
 	}
 
 	return {
-		entity: entityRes.data.entity,
+		entity,
 		identifiers: entityRes.data.identifiers ?? {},
 		categories: entityRes.data.categories ?? [],
 		positiveSignals: entityRes.data.positive_signals ?? [],
-		ultimateParentId: entityRes.data.ultimate_parent_id ?? id,
+		ultimateParentId: entityRes.data.ultimate_parent_id ?? entityId,
 		lineage: lineageRes.data?.lineage ?? [],
 		minorityOwners: lineageRes.data?.minority_owners ?? [],
 		hasConflict: lineageRes.data?.has_conflict ?? false,

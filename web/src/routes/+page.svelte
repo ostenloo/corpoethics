@@ -10,6 +10,7 @@
 
 	interface SearchHit {
 		entity_id: string;
+		slug?: string;
 		name: string;
 		kind: string;
 		country?: string | null;
@@ -64,7 +65,7 @@
 
 	const tryBrands = $derived.by(() => {
 		if (chains.length > 0) {
-			return chains.slice(0, 4).map((c) => ({ label: c.brand_name, id: c.brand_id }));
+			return chains.slice(0, 4).map((c) => ({ label: c.brand_name, id: c.brand_slug || c.brand_id }));
 		}
 		return [
 			{ label: 'Walmart', id: null },
@@ -159,6 +160,7 @@
 				});
 				hits = (res.data?.results ?? []).map((r) => ({
 					entity_id: r.entity_id,
+					slug: r.slug,
 					name: r.name,
 					kind: r.kind,
 					country: r.country
@@ -268,7 +270,7 @@
 					<div role="listbox" aria-label="Search suggestions" class="search-dropdown">
 						{#each hits as h (h.entity_id)}
 							<a
-								href="/e/{h.entity_id}"
+								href="/e/{h.slug || h.entity_id}"
 								role="option"
 								aria-selected="false"
 								class="drop-row"
@@ -343,7 +345,7 @@
 										style="animation-delay: {j * 150}ms"
 									>
 										<a
-											href="/e/{rung.entity_id}"
+											href="/e/{rung.slug || rung.entity_id}"
 											tabindex={isActive ? undefined : -1}
 											class="rung-card"
 											class:ultimate={j === ch.chain.length - 1}
@@ -380,7 +382,7 @@
 										on {ch.parent_name}
 									</span>
 									<a
-										href="/e/{ch.parent_id}"
+										href="/e/{ch.parent_slug || ch.parent_id}"
 										tabindex={isActive ? undefined : -1}
 										class="record-link"
 									>

@@ -73,7 +73,7 @@
 
 	const compareHref = $derived(
 		latestReport
-			? `/r/${latestReport.id}?company=${entity.id}&company_name=${encodeURIComponent(entity.name)}`
+			? `/r/${latestReport.id}?company=${entity.id}&company_name=${encodeURIComponent(entity.name)}${entity.slug ? `&company_slug=${encodeURIComponent(entity.slug)}` : ''}`
 			: ''
 	);
 
@@ -514,7 +514,7 @@
 					{#each chainTopDown as step, i (step.id + '-' + step.depth)}
 						<li>
 							<a
-								href="/e/{step.id}"
+								href="/e/{step.slug || step.id}"
 								title={[
 									step.relation.replace('_', ' '),
 									step.stake_pct != null ? `${Math.round(step.stake_pct)}%` : '',
@@ -536,7 +536,7 @@
 			{#each data.minorityOwners as m (m.id)}
 				<span aria-hidden="true">·</span>
 				<span>
-					Partly owned by <a href="/e/{m.id}">{m.name}</a>
+					Partly owned by <a href="/e/{m.slug || m.id}">{m.name}</a>
 					({m.stake_pct != null ? `${Math.round(m.stake_pct)}%, ` : ''}not counted)
 				</span>
 			{/each}

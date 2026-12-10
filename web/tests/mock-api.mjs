@@ -6,6 +6,7 @@ const PORT = 4188;
 const ENTITIES = {
 	'11111111-1111-4111-8111-111111111111': {
 		id: '11111111-1111-4111-8111-111111111111',
+		slug: 'morningside-coffee',
 		kind: 'brand',
 		name: 'Morningside Coffee',
 		country: 'US',
@@ -14,6 +15,7 @@ const ENTITIES = {
 			{
 				depth: 1,
 				id: '22222222-2222-4222-8222-222222222222',
+				slug: 'halvard-group',
 				name: 'Halvard Group',
 				kind: 'company',
 				relation: 'brand_of',
@@ -25,6 +27,7 @@ const ENTITIES = {
 	},
 	'22222222-2222-4222-8222-222222222222': {
 		id: '22222222-2222-4222-8222-222222222222',
+		slug: 'halvard-group',
 		kind: 'company',
 		name: 'Halvard Group',
 		country: 'US',
@@ -36,6 +39,7 @@ const ENTITIES = {
 	},
 	'33333333-3333-4333-8333-333333333333': {
 		id: '33333333-3333-4333-8333-333333333333',
+		slug: 'field-and-fern-roasters',
 		kind: 'company',
 		name: 'Field & Fern Roasters',
 		country: 'US',
@@ -44,6 +48,7 @@ const ENTITIES = {
 	},
 	'44444444-4444-4444-8444-444444444444': {
 		id: '44444444-4444-4444-8444-444444444444',
+		slug: 'lumen-x2',
 		kind: 'brand',
 		name: 'Lumen X2',
 		country: 'US',
@@ -52,6 +57,7 @@ const ENTITIES = {
 			{
 				depth: 1,
 				id: '55555555-5555-4555-8555-555555555555',
+				slug: 'lumen-devices',
 				name: 'Lumen Devices',
 				kind: 'company',
 				relation: 'product_of',
@@ -63,6 +69,7 @@ const ENTITIES = {
 	},
 	'55555555-5555-4555-8555-555555555555': {
 		id: '55555555-5555-4555-8555-555555555555',
+		slug: 'lumen-devices',
 		kind: 'company',
 		name: 'Lumen Devices',
 		country: 'US',
@@ -71,6 +78,7 @@ const ENTITIES = {
 	},
 	'66666666-6666-4666-8666-666666666666': {
 		id: '66666666-6666-4666-8666-666666666666',
+		slug: 'northwind-mobile',
 		kind: 'company',
 		name: 'Northwind Mobile',
 		country: 'US',
@@ -78,6 +86,11 @@ const ENTITIES = {
 		lineage: []
 	}
 };
+
+function findEntity(idOrSlug) {
+	if (ENTITIES[idOrSlug]) return ENTITIES[idOrSlug];
+	return Object.values(ENTITIES).find((e) => e.slug === idOrSlug) || null;
+}
 
 const QUIZ_VALUES = [
 	{ id: 'product_safety', issue_code: 'consumer.product_safety', text: '…sells unsafe food, drugs, cars or other products?', lists: ['short', 'medium', 'long'] },
@@ -156,8 +169,8 @@ function buildReport(prof) {
 				usage: it.usage || 'weekly',
 				category: 'Coffee',
 				lineage: [
-					{ entity_id: ent.id, name: ent.name, kind: ent.kind },
-					{ entity_id: '22222222-2222-4222-8222-222222222222', name: 'Halvard Group', kind: 'company', relation: 'brand_of' }
+					{ entity_id: ent.id, slug: ent.slug, name: ent.name, kind: ent.kind },
+					{ entity_id: '22222222-2222-4222-8222-222222222222', slug: 'halvard-group', name: 'Halvard Group', kind: 'company', relation: 'brand_of' }
 				],
 				incidents: [
 					{
@@ -175,6 +188,7 @@ function buildReport(prof) {
 				],
 				owner: {
 					entity_id: '22222222-2222-4222-8222-222222222222',
+					slug: 'halvard-group',
 					name: 'Halvard Group',
 					values: 41,
 					closeness: hasPol ? 14 : null,
@@ -185,6 +199,7 @@ function buildReport(prof) {
 				candidates: [
 					{
 						entity_id: '33333333-3333-4333-8333-333333333333',
+						slug: 'field-and-fern-roasters',
 						name: 'Field & Fern Roasters',
 						values: 87,
 						closeness: hasPol ? 83 : null,
@@ -201,12 +216,13 @@ function buildReport(prof) {
 				usage: it.usage || 'weekly',
 				category: 'Phone',
 				lineage: [
-					{ entity_id: ent.id, name: ent.name, kind: ent.kind },
-					{ entity_id: '55555555-5555-4555-8555-555555555555', name: 'Lumen Devices', kind: 'company', relation: 'product_of' }
+					{ entity_id: ent.id, slug: ent.slug, name: ent.name, kind: ent.kind },
+					{ entity_id: '55555555-5555-4555-8555-555555555555', slug: 'lumen-devices', name: 'Lumen Devices', kind: 'company', relation: 'product_of' }
 				],
 				incidents: [],
 				owner: {
 					entity_id: '55555555-5555-4555-8555-555555555555',
+					slug: 'lumen-devices',
 					name: 'Lumen Devices',
 					values: 63,
 					closeness: hasPol ? 79 : null,
@@ -217,6 +233,7 @@ function buildReport(prof) {
 				candidates: [
 					{
 						entity_id: '66666666-6666-4666-8666-666666666666',
+						slug: 'northwind-mobile',
 						name: 'Northwind Mobile',
 						values: 72,
 						closeness: hasPol ? 63 : null,
@@ -249,11 +266,13 @@ function buildReport(prof) {
 				category: pr.category,
 				kind: gain >= 5 ? 'swap' : 'keep',
 				owner_id: pr.owner.entity_id,
+				owner_slug: pr.owner.slug,
 				owner_name: pr.owner.name,
 				owner_fit: oFit,
 				owner_values: pr.owner.values,
 				owner_closeness: pr.owner.closeness,
 				best: best.entity_id,
+				best_slug: best.slug,
 				best_name: best.name,
 				best_fit: bFit,
 				best_values: best.values,
@@ -324,6 +343,7 @@ function buildMap(prof) {
 	for (const p of rep.products) {
 		mapCompanies.push({
 			entity_id: p.owner.entity_id,
+			slug: p.owner.slug,
 			name: p.owner.name,
 			kind: 'owner',
 			product: p.label,
@@ -336,6 +356,7 @@ function buildMap(prof) {
 		for (const c of p.candidates) {
 			mapCompanies.push({
 				entity_id: c.entity_id,
+				slug: c.slug,
 				name: c.name,
 				kind: 'alternative',
 				product: p.label,
@@ -381,26 +402,30 @@ const server = http.createServer(async (req, res) => {
 				chains: [
 					{
 						brand_id: '11111111-1111-4111-8111-111111111111',
+						brand_slug: 'morningside-coffee',
 						brand_name: 'Morningside Coffee',
 						parent_id: '22222222-2222-4222-8222-222222222222',
+						parent_slug: 'halvard-group',
 						parent_name: 'Halvard Group',
 						incident_count: 11,
 						chain: [
-							{ entity_id: '11111111-1111-4111-8111-111111111111', name: 'Morningside Coffee', role: 'Brand', link: 'brand of' },
-							{ entity_id: '22222222-2222-4222-8222-222222222222', name: 'Halvard Group', role: 'Parent company' }
+							{ entity_id: '11111111-1111-4111-8111-111111111111', slug: 'morningside-coffee', name: 'Morningside Coffee', role: 'Brand', link: 'brand of' },
+							{ entity_id: '22222222-2222-4222-8222-222222222222', slug: 'halvard-group', name: 'Halvard Group', role: 'Parent company' }
 						]
 					},
 					{
 						brand_id: '44444444-4444-4444-8444-444444444444',
+						brand_slug: 'lumen-x2',
 						brand_name: 'Lumen X2',
 						parent_id: '55555555-5555-4555-8555-555555555555',
+						parent_slug: 'lumen-devices',
 						parent_name: 'Lumen Devices',
 						incident_count: 6,
 						chain: [
-							{ entity_id: '44444444-4444-4444-8444-444444444444', name: 'Lumen X2', role: 'Brand', link: 'made by' },
-							{ entity_id: '33333333-3333-4333-8333-333333333333', name: 'Lumen Mobile', role: 'Subsidiary', link: 'owned by' },
-							{ entity_id: '66666666-6666-4666-8666-666666666666', name: 'Lumen Holdings', role: 'Subsidiary', link: 'owned by' },
-							{ entity_id: '55555555-5555-4555-8555-555555555555', name: 'Lumen Devices', role: 'Parent company' }
+							{ entity_id: '44444444-4444-4444-8444-444444444444', slug: 'lumen-x2', name: 'Lumen X2', role: 'Brand', link: 'made by' },
+							{ entity_id: '33333333-3333-4333-8333-333333333333', slug: 'field-and-fern-roasters', name: 'Lumen Mobile', role: 'Subsidiary', link: 'owned by' },
+							{ entity_id: '66666666-6666-4666-8666-666666666666', slug: 'northwind-mobile', name: 'Lumen Holdings', role: 'Subsidiary', link: 'owned by' },
+							{ entity_id: '55555555-5555-4555-8555-555555555555', slug: 'lumen-devices', name: 'Lumen Devices', role: 'Parent company' }
 						]
 					}
 				]
@@ -454,17 +479,18 @@ const server = http.createServer(async (req, res) => {
 		const q = (u.searchParams.get('q') || '').toLowerCase();
 		const results = Object.values(ENTITIES)
 			.filter((e) => !q || e.name.toLowerCase().includes(q) || q === 'coffee' || q === 'phones')
-			.map((e) => ({ entity_id: e.id, kind: e.kind, name: e.name, country: e.country, match_confidence: 1 }));
+			.map((e) => ({ entity_id: e.id, slug: e.slug, kind: e.kind, name: e.name, country: e.country, match_confidence: 1 }));
 		return send(res, 200, env({ query: q, normalized: q, results }));
 	}
 
-	// Entities
-	const entMatch = p.match(/^\/v1\/entities\/([0-9a-f-]+)(\/.*)?$/);
+	// Entities (UUID or slug)
+	const entMatch = p.match(/^\/v1\/entities\/([a-z0-9-]+)(\/.*)?$/);
 	if (req.method === 'GET' && entMatch) {
-		const id = entMatch[1];
+		const rawId = entMatch[1];
 		const sub = entMatch[2] || '';
-		const ent = ENTITIES[id];
+		const ent = findEntity(rawId);
 		if (!ent) return problem(res, 404, 'Not found', 'no such entity');
+		const id = ent.id;
 		if (sub === '') {
 			return send(res, 200, env({ entity: ent, identifiers: {}, categories: [], positive_signals: [], ultimate_parent_id: ent.ultimate_parent_id }));
 		}

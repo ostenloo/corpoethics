@@ -443,7 +443,7 @@
 						>
 							<span class="display rank-num" class:active={isSel}>{idx + 1}</span>
 							<a
-								href="/e/{c.entity_id}"
+								href="/e/{c.slug || c.entity_id}"
 								class="rank-name"
 								onfocus={() => (activeId = c.entity_id)}
 								onblur={() => (activeId = null)}
@@ -468,7 +468,7 @@
 					{#each unplacedList as c (c.entity_id + '-unplaced')}
 						<li class="rank-row unplaced">
 							<span class="display rank-num">—</span>
-							<a href="/e/{c.entity_id}" class="rank-name">{c.name}</a>
+							<a href="/e/{c.slug || c.entity_id}" class="rank-name">{c.name}</a>
 							<span class="dist-pill">—</span>
 							<span class="rank-sub">
 								<span class="sub-text">Not enough political money to place</span>

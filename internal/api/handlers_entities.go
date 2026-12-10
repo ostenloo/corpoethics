@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -14,12 +15,50 @@ import (
 	"github.com/ostenloo/corpoethics/internal/score"
 )
 
-// entityID reads and validates the {id} path parameter.
-func entityID(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
+var slugRe = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
+
+func validSlug(s string) bool {
+	return len(s) > 0 && len(s) <= 120 && slugRe.MatchString(s)
+}
+
+// resolveEntity reads the {id} path parameter (either a UUID or a URL slug) and loads
+// the entity in one round trip.
+func (s *Server) resolveEntity(w http.ResponseWriter, r *http.Request) (db.Entity, bool) {
 	raw := chi.URLParam(r, "id")
-	id, err := uuid.Parse(raw)
+	if id, err := uuid.Parse(raw); err == nil {
+		e, err := s.db.GetEntity(r.Context(), id)
+		if err != nil {
+			s.serverError(w, r, err)
+			return db.Entity{}, false
+		}
+		return e, true
+	}
+	if !validSlug(raw) {
+		badRequest(w, r, "id must be a UUID or slug")
+		return db.Entity{}, false
+	}
+	e, err := s.db.GetEntityBySlug(r.Context(), raw)
 	if err != nil {
-		badRequest(w, r, "id must be a UUID")
+		s.serverError(w, r, err)
+		return db.Entity{}, false
+	}
+	return e, true
+}
+
+// resolveEntityID reads the {id} path parameter (either a UUID or a URL slug) and
+// returns the entity's UUID.
+func (s *Server) resolveEntityID(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
+	raw := chi.URLParam(r, "id")
+	if id, err := uuid.Parse(raw); err == nil {
+		return id, true
+	}
+	if !validSlug(raw) {
+		badRequest(w, r, "id must be a UUID or slug")
+		return uuid.Nil, false
+	}
+	id, err := s.db.EntityIDBySlug(r.Context(), raw)
+	if err != nil {
+		s.serverError(w, r, err)
 		return uuid.Nil, false
 	}
 	return id, true
@@ -28,17 +67,13 @@ func entityID(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
 // handleEntity serves the entity card (GET /v1/entities/{id}): identifiers, size,
 // country, categories and positive signals.
 func (s *Server) handleEntity(w http.ResponseWriter, r *http.Request) {
-	id, ok := entityID(w, r)
+	entity, ok := s.resolveEntity(w, r)
 	if !ok {
 		return
 	}
+	id := entity.ID
 	ctx := r.Context()
 
-	entity, err := s.db.GetEntity(ctx, id)
-	if err != nil {
-		s.serverError(w, r, err)
-		return
-	}
 	identifiers, err := s.db.IdentifiersForEntity(ctx, id)
 	if err != nil {
 		s.serverError(w, r, err)
@@ -83,7 +118,7 @@ func (s *Server) handleEntity(w http.ResponseWriter, r *http.Request) {
 // entityDTO is the public shape of an entity.
 func entityDTO(e db.Entity) map[string]any {
 	return map[string]any{
-		"id": e.ID, "kind": e.Kind, "name": e.Name,
+		"id": e.ID, "slug": e.Slug, "kind": e.Kind, "name": e.Name,
 		"wikidata_qid": e.WikidataQID, "country": e.Country, "website": e.Website,
 		"description": e.Description, "revenue_usd": e.RevenueUSD,
 		"revenue_year": e.RevenueYear, "employees": e.Employees,
@@ -111,16 +146,13 @@ func sourcesForEntity(identifiers map[string][]string) []string {
 // (GET /v1/entities/{id}/lineage), with minority owners listed separately and a
 // conflict flag per rung (5.2).
 func (s *Server) handleLineage(w http.ResponseWriter, r *http.Request) {
-	id, ok := entityID(w, r)
+	entity, ok := s.resolveEntity(w, r)
 	if !ok {
 		return
 	}
+	id := entity.ID
 	ctx := r.Context()
 
-	if _, err := s.db.GetEntity(ctx, id); err != nil {
-		s.serverError(w, r, err)
-		return
-	}
 	chain, err := s.db.Lineage(ctx, id, s.scoring.Rollup.MaxDepth)
 	if err != nil {
 		s.serverError(w, r, err)
@@ -164,7 +196,7 @@ func anyConflict(chain []db.LineageStep) bool {
 // handleSubsidiaries pages the descendants of an entity
 // (GET /v1/entities/{id}/subsidiaries?depth=).
 func (s *Server) handleSubsidiaries(w http.ResponseWriter, r *http.Request) {
-	id, ok := entityID(w, r)
+	id, ok := s.resolveEntityID(w, r)
 	if !ok {
 		return
 	}
@@ -222,7 +254,7 @@ func (s *Server) handleSubsidiaries(w http.ResponseWriter, r *http.Request) {
 // handleIncidents serves incidents with evidence, parties and the points breakdown
 // (GET /v1/entities/{id}/incidents?issue=&status=&since=&scope=own|group).
 func (s *Server) handleIncidents(w http.ResponseWriter, r *http.Request) {
-	id, ok := entityID(w, r)
+	id, ok := s.resolveEntityID(w, r)
 	if !ok {
 		return
 	}
@@ -344,7 +376,7 @@ func (s *Server) handleIncidents(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		addPlainFields(dto, in, who, "")
+		addPlainFields(dto, in, who, "", "")
 		out = append(out, dto)
 	}
 
@@ -440,16 +472,13 @@ func (s *Server) scopeEntities(ctx context.Context, id uuid.UUID, scope string) 
 // handleScores serves per-issue scores and, with ?profile=, the personal score
 // (GET /v1/entities/{id}/scores?profile=).
 func (s *Server) handleScores(w http.ResponseWriter, r *http.Request) {
-	id, ok := entityID(w, r)
+	entity, ok := s.resolveEntity(w, r)
 	if !ok {
 		return
 	}
+	id := entity.ID
 	ctx := r.Context()
 
-	if _, err := s.db.GetEntity(ctx, id); err != nil {
-		s.serverError(w, r, err)
-		return
-	}
 	ultimate, err := s.db.UltimateParent(ctx, id)
 	if err != nil {
 		s.serverError(w, r, err)
@@ -509,7 +538,7 @@ func (s *Server) handleScores(w http.ResponseWriter, r *http.Request) {
 // (GET /v1/entities/{id}/political). It reports amounts; it never scores a direction
 // unless a profile states one (6.7).
 func (s *Server) handlePolitical(w http.ResponseWriter, r *http.Request) {
-	id, ok := entityID(w, r)
+	id, ok := s.resolveEntityID(w, r)
 	if !ok {
 		return
 	}

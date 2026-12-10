@@ -120,6 +120,7 @@ func (d *DB) uuidList(ctx context.Context, query string, args ...any) ([]uuid.UU
 type LineageStep struct {
 	Depth    int        `json:"depth"`
 	ID       uuid.UUID  `json:"id"`
+	Slug     string     `json:"slug"`
 	Name     string     `json:"name"`
 	Kind     string     `json:"kind"`
 	Relation string     `json:"relation"`
@@ -140,7 +141,7 @@ func (d *DB) Lineage(ctx context.Context, id uuid.UUID, maxDepth int) ([]Lineage
 	out := []LineageStep{}
 	for rows.Next() {
 		var s LineageStep
-		if err := rows.Scan(&s.Depth, &s.ID, &s.Name, &s.Kind, &s.Relation, &s.StakePct,
+		if err := rows.Scan(&s.Depth, &s.ID, &s.Slug, &s.Name, &s.Kind, &s.Relation, &s.StakePct,
 			&s.Since, &s.Sources, &s.Conflict); err != nil {
 			return nil, err
 		}
@@ -159,7 +160,7 @@ func (d *DB) MinorityOwners(ctx context.Context, id uuid.UUID) ([]LineageStep, e
 	out := []LineageStep{}
 	for rows.Next() {
 		s := LineageStep{Minority: true}
-		if err := rows.Scan(&s.ID, &s.Name, &s.Kind, &s.Relation, &s.StakePct, &s.Since, &s.Sources); err != nil {
+		if err := rows.Scan(&s.ID, &s.Slug, &s.Name, &s.Kind, &s.Relation, &s.StakePct, &s.Since, &s.Sources); err != nil {
 			return nil, err
 		}
 		out = append(out, s)
@@ -178,6 +179,7 @@ func (d *DB) UltimateParent(ctx context.Context, id uuid.UUID) (uuid.UUID, error
 // Descendant is a controlled entity below an ancestor.
 type Descendant struct {
 	ID             uuid.UUID  `json:"id"`
+	Slug           string     `json:"slug,omitempty"`
 	Name           string     `json:"name,omitempty"`
 	Kind           string     `json:"kind,omitempty"`
 	Depth          int        `json:"depth"`
@@ -195,7 +197,7 @@ func (d *DB) Subsidiaries(ctx context.Context, id uuid.UUID, maxDepth int, after
 	out := []Descendant{}
 	for rows.Next() {
 		var s Descendant
-		if err := rows.Scan(&s.ID, &s.Name, &s.Kind, &s.Depth, &s.EffectiveStake, &s.AcquiredOn); err != nil {
+		if err := rows.Scan(&s.ID, &s.Slug, &s.Name, &s.Kind, &s.Depth, &s.EffectiveStake, &s.AcquiredOn); err != nil {
 			return nil, err
 		}
 		out = append(out, s)

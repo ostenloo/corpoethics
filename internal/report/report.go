@@ -66,6 +66,7 @@ func BalanceSteps(mode string, userHasPos bool) []int {
 // CompanyInput holds precomputed facts for one owner or candidate alternative.
 type CompanyInput struct {
 	EntityID    uuid.UUID
+	Slug        string
 	Name        string
 	ValuesScore *float64 // spec v1 §6.7 personal score (0..100), nil when no weighted issue has coverage
 	Economy     *float64 // company_political_positions economy (-100..100)
@@ -89,6 +90,7 @@ type IncidentChip struct {
 // LineageNode is one rung in a product's ownership chain.
 type LineageNode struct {
 	EntityID uuid.UUID `json:"entity_id"`
+	Slug     string    `json:"slug,omitempty"`
 	Name     string    `json:"name"`
 	Kind     string    `json:"kind"`
 	Relation string    `json:"relation,omitempty"`
@@ -131,6 +133,7 @@ type ComputeInput struct {
 // CompanyScore is the per-company values + politics snapshot in the report payload.
 type CompanyScore struct {
 	EntityID  uuid.UUID `json:"entity_id"`
+	Slug      string    `json:"slug,omitempty"`
 	Name      string    `json:"name"`
 	Values    *int      `json:"values"`
 	Closeness *int      `json:"closeness"`
@@ -141,14 +144,14 @@ type CompanyScore struct {
 
 // ProductReport is one matched product in the report payload.
 type ProductReport struct {
-	ItemID       string         `json:"item_id"`
-	Label        string         `json:"label"`
-	Usage        string         `json:"usage"`
-	Category     string         `json:"category,omitempty"`
-	Lineage      []LineageNode  `json:"lineage"`
-	Incidents    []IncidentChip `json:"incidents"`
-	Owner        CompanyScore   `json:"owner"`
-	Candidates   []CompanyScore `json:"candidates"`
+	ItemID     string         `json:"item_id"`
+	Label      string         `json:"label"`
+	Usage      string         `json:"usage"`
+	Category   string         `json:"category,omitempty"`
+	Lineage    []LineageNode  `json:"lineage"`
+	Incidents  []IncidentChip `json:"incidents"`
+	Owner      CompanyScore   `json:"owner"`
+	Candidates []CompanyScore `json:"candidates"`
 }
 
 // IssueBar is one entry in "Your values vs. your stuff".
@@ -161,6 +164,7 @@ type IssueBar struct {
 // ParentConcentration is one entry in parent concentration.
 type ParentConcentration struct {
 	EntityID uuid.UUID `json:"entity_id"`
+	Slug     string    `json:"slug,omitempty"`
 	Name     string    `json:"name"`
 	Share    float64   `json:"share"`
 }
@@ -175,6 +179,7 @@ type OverallScores struct {
 // OtherAlt is a secondary alternative listed beneath the best swap.
 type OtherAlt struct {
 	EntityID  uuid.UUID `json:"entity_id"`
+	Slug      string    `json:"slug,omitempty"`
 	Name      string    `json:"name"`
 	Fit       *int      `json:"fit"`
 	Values    *int      `json:"values"`
@@ -189,11 +194,13 @@ type SwapCard struct {
 	Category     string     `json:"category,omitempty"`
 	Kind         string     `json:"kind"` // "swap" | "keep" | "none"
 	OwnerID      uuid.UUID  `json:"owner_id"`
+	OwnerSlug    string     `json:"owner_slug,omitempty"`
 	OwnerName    string     `json:"owner_name"`
 	OwnerFit     *int       `json:"owner_fit"`
 	OwnerValues  *int       `json:"owner_values"`
 	OwnerClose   *int       `json:"owner_closeness"`
 	BestID       *uuid.UUID `json:"best,omitempty"`
+	BestSlug     string     `json:"best_slug,omitempty"`
 	BestName     string     `json:"best_name,omitempty"`
 	BestFit      *int       `json:"best_fit,omitempty"`
 	BestValues   *int       `json:"best_values,omitempty"`
@@ -240,15 +247,16 @@ type MapProduct struct {
 
 // MapCompany is one dot (or unplaced company) on the alignment map.
 type MapCompany struct {
-	EntityID  uuid.UUID `json:"entity_id"`
-	Name      string    `json:"name"`
-	Kind      string    `json:"kind"` // "owner" | "alternative"
-	Product   string    `json:"product"`
-	Economy   *float64  `json:"economy"`
-	Choices   *float64  `json:"choices"`
-	Distance  *int      `json:"distance"`
-	Values    *int      `json:"values"`
-	Placed    bool      `json:"placed"`
+	EntityID uuid.UUID `json:"entity_id"`
+	Slug     string    `json:"slug,omitempty"`
+	Name     string    `json:"name"`
+	Kind     string    `json:"kind"` // "owner" | "alternative"
+	Product  string    `json:"product"`
+	Economy  *float64  `json:"economy"`
+	Choices  *float64  `json:"choices"`
+	Distance *int      `json:"distance"`
+	Values   *int      `json:"values"`
+	Placed   bool      `json:"placed"`
 }
 
 // MapPayload is returned by GET /v1/profiles/{id}/map.
@@ -441,6 +449,7 @@ func toMapCompany(c CompanyScore, kind, product string) MapCompany {
 	placed := c.Economy != nil || c.Choices != nil
 	return MapCompany{
 		EntityID: c.EntityID,
+		Slug:     c.Slug,
 		Name:     c.Name,
 		Kind:     kind,
 		Product:  product,
@@ -455,6 +464,7 @@ func toMapCompany(c CompanyScore, kind, product string) MapCompany {
 func buildCompanyScore(c CompanyInput, you db.PoliticalPosition) CompanyScore {
 	cs := CompanyScore{
 		EntityID: c.EntityID,
+		Slug:     c.Slug,
 		Name:     c.Name,
 		Economy:  c.Economy,
 		Choices:  c.Choices,
@@ -531,6 +541,7 @@ func computeBalanceStep(
 			Category:    pr.Category,
 			Kind:        "none",
 			OwnerID:     pr.Owner.EntityID,
+			OwnerSlug:   pr.Owner.Slug,
 			OwnerName:   pr.Owner.Name,
 			OwnerFit:    ownerFit,
 			OwnerValues: pr.Owner.Values,
@@ -566,6 +577,7 @@ func computeBalanceStep(
 			best := ranked[0]
 			bid := best.c.EntityID
 			card.BestID = &bid
+			card.BestSlug = best.c.Slug
 			card.BestName = best.c.Name
 			card.BestFit = best.fit
 			card.BestValues = best.c.Values
@@ -583,6 +595,7 @@ func computeBalanceStep(
 			for _, o := range ranked[1:] {
 				card.Others = append(card.Others, OtherAlt{
 					EntityID:  o.c.EntityID,
+					Slug:      o.c.Slug,
 					Name:      o.c.Name,
 					Fit:       o.fit,
 					Values:    o.c.Values,
@@ -766,6 +779,7 @@ func computeIssueBarsAndGap(products []ProductInput, weights map[string]float64,
 func computeParentConcentration(products []ProductInput) []ParentConcentration {
 	type pAcc struct {
 		id   uuid.UUID
+		slug string
 		name string
 		w    float64
 	}
@@ -776,7 +790,7 @@ func computeParentConcentration(products []ProductInput) []ParentConcentration {
 		sumW += uw
 		a := totals[pr.Owner.EntityID]
 		if a == nil {
-			a = &pAcc{id: pr.Owner.EntityID, name: pr.Owner.Name}
+			a = &pAcc{id: pr.Owner.EntityID, slug: pr.Owner.Slug, name: pr.Owner.Name}
 			totals[pr.Owner.EntityID] = a
 		}
 		a.w += uw
@@ -788,6 +802,7 @@ func computeParentConcentration(products []ProductInput) []ParentConcentration {
 	for _, a := range totals {
 		out = append(out, ParentConcentration{
 			EntityID: a.id,
+			Slug:     a.slug,
 			Name:     a.name,
 			Share:    math.Round((a.w/sumW)*100) / 100,
 		})

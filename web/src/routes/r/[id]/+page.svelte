@@ -40,17 +40,25 @@
 	// "Compare with my values" on a company page links here with ?company=<id>
 	// (spec v3): the report opens focused on the products that company is behind.
 	const focusCompany = $derived($page.url.searchParams.get('company') || '');
-	const focusName = $derived.by(() => {
-		if (!focusCompany) return '';
+	const focusNode = $derived.by(() => {
+		if (!focusCompany) return null;
 		for (const p of report.products) {
-			const hit = p.lineage.find((n) => n.entity_id === focusCompany);
-			if (hit) return hit.name;
+			const hit = p.lineage.find((n) => n.entity_id === focusCompany || n.slug === focusCompany);
+			if (hit) return hit;
 		}
-		return $page.url.searchParams.get('company_name') || 'this company';
+		return null;
 	});
+	const focusName = $derived(
+		focusNode?.name || $page.url.searchParams.get('company_name') || 'this company'
+	);
+	const focusHref = $derived(
+		focusNode?.slug || $page.url.searchParams.get('company_slug') || focusCompany
+	);
 	const shownProducts = $derived(
 		focusCompany
-			? report.products.filter((p) => p.lineage.some((n) => n.entity_id === focusCompany))
+			? report.products.filter((p) =>
+					p.lineage.some((n) => n.entity_id === focusCompany || n.slug === focusCompany)
+				)
 			: report.products
 	);
 
@@ -344,7 +352,7 @@
 										<span class="dot-owner" aria-hidden="true"></span>
 										Now
 									</span>
-									<a href="/e/{sw.owner_id}" class="co-name">{sw.owner_name}</a>
+									<a href="/e/{sw.owner_slug || sw.owner_id}" class="co-name">{sw.owner_name}</a>
 									<span class="display fit-big">{sw.owner_fit != null ? sw.owner_fit : '—'}</span>
 									<span class="parts-sub">
 										{partsLabel(sw.owner_values, sw.owner_closeness, sw.fit_basis)}
@@ -362,7 +370,7 @@
 										<span class="dot-owner" aria-hidden="true"></span>
 										Now
 									</span>
-									<a href="/e/{sw.owner_id}" class="co-name">{sw.owner_name}</a>
+									<a href="/e/{sw.owner_slug || sw.owner_id}" class="co-name">{sw.owner_name}</a>
 									<span class="display fit-big">{sw.owner_fit != null ? sw.owner_fit : '—'}</span>
 									<span class="parts-sub">
 										{partsLabel(sw.owner_values, sw.owner_closeness, sw.fit_basis)}
@@ -390,7 +398,7 @@
 										{better ? 'Best swap' : 'Best alternative'}
 									</span>
 									{#if sw.best}
-										<a href="/e/{sw.best}" class="co-name">{sw.best_name}</a>
+										<a href="/e/{sw.best_slug || sw.best}" class="co-name">{sw.best_name}</a>
 									{:else}
 										<span class="co-name">{sw.best_name}</span>
 									{/if}
@@ -419,7 +427,7 @@
 									Also:
 									{#each sw.others as other, j (other.entity_id)}
 										{j > 0 ? ', ' : ' '}
-										<a href="/e/{other.entity_id}">{other.name}</a> ({other.fit ?? '—'})
+										<a href="/e/{other.slug || other.entity_id}">{other.name}</a> ({other.fit ?? '—'})
 									{/each}
 								</div>
 							{/if}
@@ -471,7 +479,7 @@
 					</span>
 				{/if}
 				<span class="focus-links">
-					<a href="/e/{focusCompany}">Back to {focusName}</a>
+					<a href="/e/{focusHref}">Back to {focusName}</a>
 					<a href="/r/{profileId}" data-sveltekit-noscroll>Show all products</a>
 				</span>
 			</div>
@@ -487,7 +495,7 @@
 					<div class="chain-row" aria-label="Ownership chain for {prod.label}">
 						{#each prod.lineage as node, i (node.entity_id + '-' + i)}
 							<div class="chain-node">
-								<a href="/e/{node.entity_id}" class="chain-pill">{node.name}</a>
+								<a href="/e/{node.slug || node.entity_id}" class="chain-pill">{node.name}</a>
 								{#if i < prod.lineage.length - 1}
 									<svg
 										width="14"

@@ -41,13 +41,22 @@ UPDATE entities SET
 WHERE id = $1;
 
 -- name: GetEntity
-SELECT id, kind::text, name, wikidata_qid, country, website, description,
+SELECT id, slug, kind::text, name, wikidata_qid, country, website, description,
        revenue_usd, revenue_year, employees, employees_year, is_public,
        dissolved_on, industry_code, updated_at
 FROM entities WHERE id = $1;
 
+-- name: GetEntityBySlug
+SELECT id, slug, kind::text, name, wikidata_qid, country, website, description,
+       revenue_usd, revenue_year, employees, employees_year, is_public,
+       dissolved_on, industry_code, updated_at
+FROM entities WHERE slug = $1;
+
+-- name: EntityIDBySlug
+SELECT id FROM entities WHERE slug = $1;
+
 -- name: GetEntities
-SELECT id, kind::text, name, wikidata_qid, country, website, description,
+SELECT id, slug, kind::text, name, wikidata_qid, country, website, description,
        revenue_usd, revenue_year, employees, employees_year, is_public,
        dissolved_on, industry_code, updated_at
 FROM entities WHERE id = ANY($1::uuid[]);
@@ -77,26 +86,26 @@ SELECT alias FROM entity_aliases WHERE entity_id = $1 ORDER BY alias;
 -- parties; funds, governments and people are identified in the graph but never scored.
 -- Stock tickers (alias_type = 'ticker') stay searchable in SearchEntities but are
 -- excluded from party resolution so short tickers like YCL never hijack legal names.
-SELECT e.id, e.kind::text, e.name, e.country, e.industry_code,
+SELECT e.id, e.slug, e.kind::text, e.name, e.country, e.industry_code,
        max(a.alias_type) AS alias_type
 FROM entity_aliases a
 JOIN entities e ON e.id = a.entity_id
 WHERE a.norm = $1
   AND a.alias_type <> 'ticker'
   AND e.kind IN ('company','brand','product')
-GROUP BY e.id, e.kind, e.name, e.country, e.industry_code;
+GROUP BY e.id, e.slug, e.kind, e.name, e.country, e.industry_code;
 
 -- name: FuzzyAliasCandidates
 -- pg_trgm similarity on norm (5.3 tier 3). The % operator uses the GIN index;
 -- similarity() then scores the survivors.
-SELECT e.id, e.kind::text, e.name, e.country, e.industry_code,
+SELECT e.id, e.slug, e.kind::text, e.name, e.country, e.industry_code,
        max(similarity(a.norm, $1)) AS score
 FROM entity_aliases a
 JOIN entities e ON e.id = a.entity_id
 WHERE a.norm % $1
   AND a.alias_type <> 'ticker'
   AND e.kind IN ('company','brand','product')
-GROUP BY e.id, e.kind, e.name, e.country, e.industry_code
+GROUP BY e.id, e.slug, e.kind, e.name, e.country, e.industry_code
 HAVING max(similarity(a.norm, $1)) >= $2
 ORDER BY score DESC, e.name
 LIMIT $3;
@@ -105,13 +114,13 @@ LIMIT $3;
 -- Typeahead and user product input (5.6): exact alias first, entities connected in
 -- the ownership graph and backed by Wikidata before orphan stubs, then brands and
 -- products before companies, then trigram.
-SELECT e.id, e.kind::text, e.name, e.country,
+SELECT e.id, e.slug, e.kind::text, e.name, e.country,
        max(CASE WHEN a.norm = $1 THEN 1.0 ELSE similarity(a.norm, $1) END)::real AS score
 FROM entity_aliases a
 JOIN entities e ON e.id = a.entity_id
 WHERE (a.norm = $1 OR a.norm % $1)
   AND ($2::text IS NULL OR e.kind::text = $2)
-GROUP BY e.id, e.kind, e.name, e.country, e.wikidata_qid
+GROUP BY e.id, e.slug, e.kind, e.name, e.country, e.wikidata_qid
 ORDER BY score DESC,
          EXISTS (SELECT 1 FROM ownership_closure c WHERE c.descendant_id = e.id OR c.ancestor_id = e.id) DESC,
          (e.wikidata_qid IS NOT NULL) DESC,
@@ -127,7 +136,7 @@ ON CONFLICT (gtin) DO UPDATE SET
   name      = coalesce(EXCLUDED.name, product_codes.name);
 
 -- name: ProductByGTIN
-SELECT p.gtin, p.name, p.entity_id, e.kind::text, e.name
+SELECT p.gtin, p.name, p.entity_id, e.slug, e.kind::text, e.name
 FROM product_codes p LEFT JOIN entities e ON e.id = p.entity_id
 WHERE p.gtin = $1;
 

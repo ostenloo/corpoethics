@@ -675,6 +675,7 @@ export interface components {
         Candidate: {
             /** Format: uuid */
             entity_id: string;
+            slug?: string;
             kind: string;
             name: string;
             country?: string | null;
@@ -685,12 +686,14 @@ export interface components {
         EntityRef: {
             /** Format: uuid */
             id?: string;
+            slug?: string | null;
             name?: string | null;
             kind?: string | null;
         };
         Entity: {
             /** Format: uuid */
             id: string;
+            slug: string;
             /** @enum {string} */
             kind: "company" | "brand" | "product" | "fund" | "government" | "person";
             name: string;
@@ -713,6 +716,7 @@ export interface components {
             depth: number;
             /** Format: uuid */
             id: string;
+            slug?: string;
             name: string;
             kind?: string;
             /** @enum {string} */
@@ -728,6 +732,7 @@ export interface components {
         Descendant: {
             /** Format: uuid */
             id: string;
+            slug?: string;
             name?: string;
             kind?: string;
             depth: number;
@@ -752,6 +757,7 @@ export interface components {
                 top_company?: {
                     /** Format: uuid */
                     id: string;
+                    slug?: string;
                     name: string;
                     count: number;
                     share: number;
@@ -772,6 +778,7 @@ export interface components {
         GroupCompany: {
             /** Format: uuid */
             id: string;
+            slug?: string;
             name: string;
             kind: string;
             is_self: boolean;
@@ -1060,6 +1067,7 @@ export interface components {
         FeaturedChainStep: {
             /** Format: uuid */
             entity_id: string;
+            slug?: string;
             name: string;
             role: string;
             link?: string;
@@ -1067,9 +1075,11 @@ export interface components {
         FeaturedChain: {
             /** Format: uuid */
             brand_id: string;
+            brand_slug?: string;
             brand_name: string;
             /** Format: uuid */
             parent_id: string;
+            parent_slug?: string;
             parent_name: string;
             incident_count: number;
             chain: components["schemas"]["FeaturedChainStep"][];
@@ -1093,6 +1103,7 @@ export interface components {
         ReportLineageNode: {
             /** Format: uuid */
             entity_id: string;
+            slug?: string;
             name: string;
             kind: string;
             relation?: string;
@@ -1101,6 +1112,7 @@ export interface components {
         CompanyScore: {
             /** Format: uuid */
             entity_id: string;
+            slug?: string;
             name: string;
             values?: number | null;
             closeness?: number | null;
@@ -1131,6 +1143,7 @@ export interface components {
         OtherAlt: {
             /** Format: uuid */
             entity_id: string;
+            slug?: string;
             name: string;
             fit?: number | null;
             values?: number | null;
@@ -1145,12 +1158,14 @@ export interface components {
             kind: "swap" | "keep" | "none";
             /** Format: uuid */
             owner_id: string;
+            owner_slug?: string;
             owner_name: string;
             owner_fit?: number | null;
             owner_values?: number | null;
             owner_closeness?: number | null;
             /** Format: uuid */
             best?: string | null;
+            best_slug?: string;
             best_name?: string;
             best_fit?: number | null;
             best_values?: number | null;
@@ -1203,6 +1218,7 @@ export interface components {
             companies: {
                 /** Format: uuid */
                 entity_id: string;
+                slug?: string;
                 name: string;
                 /** @enum {string} */
                 kind: "owner" | "alternative";
@@ -1272,6 +1288,7 @@ export interface components {
         ParentShare: {
             /** Format: uuid */
             entity_id: string;
+            slug?: string;
             name: string;
             /** @description Usage-weighted share of the user's products under this ultimate parent. */
             share: number;
@@ -1381,6 +1398,7 @@ export interface components {
         };
     };
     parameters: {
+        /** @description Entity UUID or URL slug. */
         EntityID: string;
         ProfileID: string;
         /** @description Secret edit token returned once when the profile was created. */
@@ -1606,6 +1624,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description Entity UUID or URL slug. */
                 id: components["parameters"]["EntityID"];
             };
             cookie?: never;
@@ -1639,6 +1658,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description Entity UUID or URL slug. */
                 id: components["parameters"]["EntityID"];
             };
             cookie?: never;
@@ -1675,6 +1695,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description Entity UUID or URL slug. */
                 id: components["parameters"]["EntityID"];
             };
             cookie?: never;
@@ -1728,6 +1749,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description Entity UUID or URL slug. */
                 id: components["parameters"]["EntityID"];
             };
             cookie?: never;
@@ -1772,6 +1794,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                /** @description Entity UUID or URL slug. */
                 id: components["parameters"]["EntityID"];
             };
             cookie?: never;
@@ -1819,6 +1842,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description Entity UUID or URL slug. */
                 id: components["parameters"]["EntityID"];
             };
             cookie?: never;
@@ -1853,6 +1877,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description Entity UUID or URL slug. */
                 id: components["parameters"]["EntityID"];
             };
             cookie?: never;
@@ -1885,6 +1910,7 @@ export interface operations {
             };
             header?: never;
             path: {
+                /** @description Entity UUID or URL slug. */
                 id: components["parameters"]["EntityID"];
             };
             cookie?: never;

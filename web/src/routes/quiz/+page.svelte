@@ -405,6 +405,38 @@
 		if (browser) window.scrollTo({ top: 0, behavior: 'smooth' });
 	}
 
+	function canJumpToStep(target: Step): boolean {
+		if (step === 'done' || target === 'done' || target === step) return false;
+		if (editMode) return true;
+		const needsValues = mode === 'values' || mode === 'both';
+		const needsPolitics = mode === 'politics' || mode === 'both';
+		switch (target) {
+			case 'values':
+				return needsValues;
+			case 'politics':
+				return needsPolitics && (!needsValues || valuesComplete);
+			case 'stuff':
+				return (!needsValues || valuesComplete) && (!needsPolitics || politicsComplete);
+			case 'check':
+				return (
+					(!needsValues || valuesComplete) &&
+					(!needsPolitics || politicsComplete) &&
+					items.length > 0
+				);
+			default:
+				return false;
+		}
+	}
+
+	async function jumpToStep(target: Step) {
+		if (!canJumpToStep(target)) return;
+		if (target === 'check') {
+			await goNextFromStuff();
+			return;
+		}
+		goStep(target);
+	}
+
 	function goNextFromValues() {
 		if (!valuesComplete) return;
 		goStep(mode === 'both' ? 'politics' : 'stuff');
@@ -893,19 +925,24 @@
 			style="grid-template-columns: repeat({visibleSteps.length}, minmax(0, 1fr))"
 		>
 			{#each visibleSteps as s, i (s.id)}
-				<li aria-current={i === currentStepIndex ? 'step' : undefined} class="step-item">
-					<div
-						class="step-line"
-						class:active={i === currentStepIndex}
-						class:done={i < currentStepIndex || step === 'done'}
-					></div>
-					<span
-						class="step-label"
-						class:active={i === currentStepIndex}
-						class:done={i < currentStepIndex || step === 'done'}
+				{@const isCurrent = i === currentStepIndex}
+				{@const isDone = i < currentStepIndex || step === 'done'}
+				{@const clickable = canJumpToStep(s.id)}
+				<li class="step-item">
+					<button
+						type="button"
+						class="step-btn"
+						class:current={isCurrent}
+						class:clickable
+						aria-current={isCurrent ? 'step' : undefined}
+						disabled={!clickable && !isCurrent}
+						onclick={() => jumpToStep(s.id)}
 					>
-						{i + 1}. {s.label}
-					</span>
+						<span class="step-line" class:active={isCurrent} class:done={isDone}></span>
+						<span class="step-label" class:active={isCurrent} class:done={isDone}>
+							{i + 1}. {s.label}
+						</span>
+					</button>
 				</li>
 			{/each}
 		</ol>
@@ -1688,14 +1725,35 @@
 
 	.step-item {
 		display: flex;
+		min-width: 0;
+	}
+
+	.step-btn {
+		width: 100%;
+		padding: 6px 0;
+		margin: -6px 0;
+		border: none;
+		border-radius: 6px;
+		background: transparent;
+		display: flex;
 		flex-direction: column;
+		align-items: stretch;
 		gap: 8px;
+		text-align: left;
+		cursor: default;
+	}
+
+	.step-btn.clickable {
+		cursor: pointer;
 	}
 
 	.step-line {
+		display: block;
 		height: 4px;
 		border-radius: 2px;
 		background: var(--line);
+		transition: background 140ms, transform 140ms;
+		transform-origin: center;
 	}
 
 	.step-line.done {
@@ -1711,6 +1769,7 @@
 		line-height: 1.3;
 		font-weight: 500;
 		color: var(--muted);
+		transition: color 140ms;
 	}
 
 	.step-label.done,
@@ -1720,6 +1779,15 @@
 
 	.step-label.active {
 		font-weight: 600;
+	}
+
+	.step-btn.clickable:hover .step-line {
+		background: var(--orange);
+		transform: scaleY(1.5);
+	}
+
+	.step-btn.clickable:hover .step-label {
+		color: var(--orange);
 	}
 
 	/* Step headers */

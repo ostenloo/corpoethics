@@ -18,6 +18,9 @@ test.describe('Corpoethics v3 quiz, report, map & redesign', () => {
 
 		const contBtn = page.getByRole('button', { name: 'Continue' });
 		await expect(contBtn).toBeDisabled();
+		const stepBar = page.locator('ol[aria-label="Quiz steps"]');
+		await expect(stepBar.getByRole('button', { name: '2. Your stuff' })).toBeDisabled();
+		await expect(stepBar.getByRole('button', { name: '3. Check' })).toBeDisabled();
 
 		// Answer first 3 questions, reload, verify preserved
 		const rows = page.locator('fieldset.q-row');
@@ -41,7 +44,12 @@ test.describe('Corpoethics v3 quiz, report, map & redesign', () => {
 		await expect(page.getByRole('heading', { name: 'What do you use?' })).toBeVisible();
 		await page.getByLabel('Add a brand or product').fill('Morningside');
 		await page.getByRole('button', { name: /Add Morningside Coffee/i }).click();
-		await page.getByRole('button', { name: 'Check my list' }).click();
+
+		// Navigate via the quiz progress bars: back to Values, then forward to Check
+		await stepBar.getByRole('button', { name: '1. Values' }).click();
+		await expect(page.getByRole('heading', { name: /How much does it matter/i })).toBeVisible();
+		await expect(stepBar.getByRole('button', { name: '4. Report' })).toBeDisabled();
+		await stepBar.getByRole('button', { name: '3. Check' }).click();
 
 		await expect(page.getByRole('heading', { name: 'Does this look right?' })).toBeVisible();
 		await page.getByRole('button', { name: 'See my report' }).click();
@@ -253,6 +261,7 @@ test.describe('Corpoethics v3 quiz, report, map & redesign', () => {
 		expect(cardAfter!.height).toBe(cardBefore!.height);
 
 		await page.goto('/e/22222222-2222-4222-8222-222222222222');
+		await expect(page).toHaveURL(/\/e\/halvard-group$/);
 		await expect(page.getByRole('heading', { name: 'Halvard Group', level: 1 })).toBeVisible();
 		await expect(page.getByText('Top of its ownership chain')).toBeVisible();
 		await expect(page.getByText('in the last 10 years, whole group')).toBeVisible();

@@ -73,6 +73,7 @@ func RebuildFeaturedChains(ctx context.Context, d *db.DB, maxDepth, limit int, g
 		steps := make([]db.FeaturedChainStep, 0, len(lineage)+1)
 		steps = append(steps, db.FeaturedChainStep{
 			EntityID: c.BrandID,
+			Slug:     c.BrandSlug,
 			Name:     c.BrandName,
 			Role:     "Brand",
 			Link:     linkLabel(lineage[0].Relation),
@@ -88,6 +89,7 @@ func RebuildFeaturedChains(ctx context.Context, d *db.DB, maxDepth, limit int, g
 			}
 			steps = append(steps, db.FeaturedChainStep{
 				EntityID: st.ID,
+				Slug:     st.Slug,
 				Name:     st.Name,
 				Role:     role,
 				Link:     link,
@@ -96,8 +98,10 @@ func RebuildFeaturedChains(ctx context.Context, d *db.DB, maxDepth, limit int, g
 		top := lineage[len(lineage)-1]
 		out = append(out, db.FeaturedChain{
 			BrandID:       c.BrandID,
+			BrandSlug:     c.BrandSlug,
 			BrandName:     c.BrandName,
 			ParentID:      top.ID,
+			ParentSlug:    top.Slug,
 			ParentName:    top.Name,
 			IncidentCount: c.IncidentCount,
 			Chain:         steps,

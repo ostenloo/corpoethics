@@ -24,7 +24,7 @@ WITH hits AS (
 SELECT i.id, i.title, i.summary, i.status::text, i.severity, i.severity_basis,
        i.occurred_from, i.occurred_to, i.announced_on, i.penalty_usd, i.affected_count,
        i.agency, i.jurisdiction, i.country, i.extraction, i.confidence,
-       i.source_verified, i.via, s.name AS source_name, h.group_entity, e.name
+       i.source_verified, i.via, s.name AS source_name, h.group_entity, e.slug, e.name
 FROM hits h
 JOIN incidents i ON i.id = h.id
 JOIN sources s   ON s.id = i.source_id
@@ -93,7 +93,7 @@ WHERE i.merged_into IS NULL
 -- The acquisition date comes only from sources that state one (Wikidata start time,
 -- GLEIF relationship start): an SEC EX-21 edge carries its filing date, which says
 -- when the subsidiary was listed, not when it was bought.
-SELECT c.descendant_id, e.name, e.kind::text, e.description, e.industry_code,
+SELECT c.descendant_id, e.slug, e.name, e.kind::text, e.description, e.industry_code,
        c.depth,
        (SELECT min(oe.valid_from) FROM ownership_edges oe
         JOIN sources s ON s.id = oe.source_id AND s.name IN ('wikidata', 'gleif')

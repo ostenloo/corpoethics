@@ -1040,7 +1040,8 @@ components:
       name: id
       in: path
       required: true
-      schema: { type: string, format: uuid }
+      description: Entity UUID or URL slug.
+      schema: { type: string }
     ProfileID:
       name: id
       in: path
@@ -1177,6 +1178,7 @@ components:
       required: [entity_id, kind, name, match_confidence]
       properties:
         entity_id: { type: string, format: uuid }
+        slug: { type: string }
         kind: { type: string }
         name: { type: string }
         country: { type: [string, "null"] }
@@ -1188,14 +1190,16 @@ components:
       type: object
       properties:
         id: { type: string, format: uuid }
+        slug: { type: [string, "null"] }
         name: { type: [string, "null"] }
         kind: { type: [string, "null"] }
 
     Entity:
       type: object
-      required: [id, kind, name]
+      required: [id, slug, kind, name]
       properties:
         id: { type: string, format: uuid }
+        slug: { type: string }
         kind: { type: string, enum: [company, brand, product, fund, government, person] }
         name: { type: string }
         wikidata_qid: { type: [string, "null"] }
@@ -1217,6 +1221,7 @@ components:
       properties:
         depth: { type: integer }
         id: { type: string, format: uuid }
+        slug: { type: string }
         name: { type: string }
         kind: { type: string }
         relation: { type: string, enum: [subsidiary, brand_of, product_of, stake] }
@@ -1235,6 +1240,7 @@ components:
       required: [id, depth]
       properties:
         id: { type: string, format: uuid }
+        slug: { type: string }
         name: { type: string }
         kind: { type: string }
         depth: { type: integer }
@@ -1269,6 +1275,7 @@ components:
               required: [id, name, count, share]
               properties:
                 id: { type: string, format: uuid }
+                slug: { type: string }
                 name: { type: string }
                 count: { type: integer }
                 share: { type: number }
@@ -1288,6 +1295,7 @@ components:
       required: [id, name, kind, is_self, depth, brand_count, incidents_10y]
       properties:
         id: { type: string, format: uuid }
+        slug: { type: string }
         name: { type: string }
         kind: { type: string }
         is_self: { type: boolean }
@@ -1686,6 +1694,7 @@ components:
       required: [entity_id, name, role]
       properties:
         entity_id: { type: string, format: uuid }
+        slug: { type: string }
         name: { type: string }
         role: { type: string }
         link: { type: string }
@@ -1695,8 +1704,10 @@ components:
       required: [brand_id, brand_name, parent_id, parent_name, incident_count, chain]
       properties:
         brand_id: { type: string, format: uuid }
+        brand_slug: { type: string }
         brand_name: { type: string }
         parent_id: { type: string, format: uuid }
+        parent_slug: { type: string }
         parent_name: { type: string }
         incident_count: { type: integer }
         chain:
@@ -1735,6 +1746,7 @@ components:
       required: [entity_id, name, kind]
       properties:
         entity_id: { type: string, format: uuid }
+        slug: { type: string }
         name: { type: string }
         kind: { type: string }
         relation: { type: string }
@@ -1745,6 +1757,7 @@ components:
       required: [entity_id, name]
       properties:
         entity_id: { type: string, format: uuid }
+        slug: { type: string }
         name: { type: string }
         values: { type: [integer, "null"] }
         closeness: { type: [integer, "null"] }
@@ -1791,6 +1804,7 @@ components:
       required: [entity_id, name]
       properties:
         entity_id: { type: string, format: uuid }
+        slug: { type: string }
         name: { type: string }
         fit: { type: [integer, "null"] }
         values: { type: [integer, "null"] }
@@ -1806,11 +1820,13 @@ components:
         category: { type: string }
         kind: { type: string, enum: [swap, keep, none] }
         owner_id: { type: string, format: uuid }
+        owner_slug: { type: string }
         owner_name: { type: string }
         owner_fit: { type: [integer, "null"] }
         owner_values: { type: [integer, "null"] }
         owner_closeness: { type: [integer, "null"] }
         best: { type: [string, "null"], format: uuid }
+        best_slug: { type: string }
         best_name: { type: string }
         best_fit: { type: [integer, "null"] }
         best_values: { type: [integer, "null"] }
@@ -1906,6 +1922,7 @@ components:
                 required: [entity_id, name, kind, product, placed]
                 properties:
                   entity_id: { type: string, format: uuid }
+                  slug: { type: string }
                   name: { type: string }
                   kind: { type: string, enum: [owner, alternative] }
                   product: { type: string }
@@ -1987,6 +2004,7 @@ components:
       required: [entity_id, name, share]
       properties:
         entity_id: { type: string, format: uuid }
+        slug: { type: string }
         name: { type: string }
         share:
           type: number

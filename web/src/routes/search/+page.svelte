@@ -72,7 +72,7 @@
 	{:else if data.results.length > 0}
 		<div class="card-shadow results-list">
 			{#each data.results as r (r.entity_id)}
-				<a href="/e/{r.entity_id}" class="res-row">
+				<a href="/e/{r.slug || r.entity_id}" class="res-row">
 					<span class="chip {r.kind === 'brand' || r.kind === 'product' ? 'chip-olive' : 'chip-ink'}">
 						{formatKind(r.kind)}
 					</span>

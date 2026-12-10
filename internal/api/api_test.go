@@ -351,7 +351,8 @@ func TestErrorsAreProblemJSON(t *testing.T) {
 		path string
 		code int
 	}{
-		{"/v1/entities/not-a-uuid", http.StatusBadRequest},
+		{"/v1/entities/BAD_SLUG!", http.StatusBadRequest},
+		{"/v1/entities/no-such-slug", http.StatusNotFound},
 		{"/v1/entities/" + uuid.New().String(), http.StatusNotFound},
 		{"/v1/search", http.StatusBadRequest},
 		{"/v1/nonexistent", http.StatusNotFound},
@@ -1146,6 +1147,41 @@ func TestQuizEndpointFiltersToGoodCoverage(t *testing.T) {
 		if q["issue_code"] == "consumer.privacy_data" || q["issue_code"] == "animals.welfare" {
 			t.Errorf("uncovered issue %v appeared in /v1/quiz", q["issue_code"])
 		}
+	}
+}
+
+func TestEntitySlugRoutes(t *testing.T) {
+	h := newHarness(t)
+
+	code, body, _ := h.get("/v1/entities/big-snacks-inc")
+	if code != http.StatusOK {
+		t.Fatalf("GET /v1/entities/big-snacks-inc = %d: %v", code, body)
+	}
+	ent, _ := body["entity"].(map[string]any)
+	if ent["id"] != h.ids["Big Snacks Inc."].String() || ent["slug"] != "big-snacks-inc" {
+		t.Fatalf("entity = %v, want Big Snacks Inc. with slug big-snacks-inc", ent)
+	}
+
+	// Subroutes accept slugs as well as UUIDs.
+	for _, sub := range []string{"/lineage", "/subsidiaries", "/incidents", "/explorer", "/scores", "/political"} {
+		c, b, _ := h.get("/v1/entities/big-snacks-inc" + sub)
+		if c != http.StatusOK {
+			t.Errorf("GET /v1/entities/big-snacks-inc%s = %d: %v", sub, c, b)
+		}
+	}
+
+	// Search candidates carry slug.
+	code, sbody, _ := h.get("/v1/search?q=crunchos")
+	if code != http.StatusOK {
+		t.Fatalf("search = %d: %v", code, sbody)
+	}
+	results, _ := sbody["results"].([]any)
+	if len(results) == 0 {
+		t.Fatalf("search returned no results")
+	}
+	first, _ := results[0].(map[string]any)
+	if first["slug"] != "crunchos" {
+		t.Errorf("search candidate slug = %v, want crunchos", first["slug"])
 	}
 }
 

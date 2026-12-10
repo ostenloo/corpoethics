@@ -75,8 +75,14 @@ func TestExplorerSummary(t *testing.T) {
 		}
 	}
 
-	if code, _, _ := h.get("/v1/entities/not-a-uuid/explorer"); code != http.StatusBadRequest {
+	if code, _, _ := h.get("/v1/entities/big-snacks-inc/explorer"); code != http.StatusOK {
+		t.Errorf("slug explorer = %d, want 200", code)
+	}
+	if code, _, _ := h.get("/v1/entities/BAD_SLUG!/explorer"); code != http.StatusBadRequest {
 		t.Errorf("bad id = %d, want 400", code)
+	}
+	if code, _, _ := h.get("/v1/entities/no-such-slug/explorer"); code != http.StatusNotFound {
+		t.Errorf("missing slug = %d, want 404", code)
 	}
 }
 

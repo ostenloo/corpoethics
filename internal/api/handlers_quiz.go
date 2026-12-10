@@ -1,7 +1,10 @@
 package api
 
 import (
+	"context"
 	"net/http"
+
+	"github.com/google/uuid"
 
 	"github.com/ostenloo/corpoethics/internal/db"
 	"github.com/ostenloo/corpoethics/internal/seed"
@@ -112,8 +115,54 @@ func (s *Server) handleFeaturedChains(w http.ResponseWriter, r *http.Request) {
 	}
 	if chains == nil {
 		chains = []db.FeaturedChain{}
+	} else {
+		s.hydrateFeaturedChainSlugs(ctx, chains)
 	}
 	s.respond(w, r, http.StatusOK, nil, nil, map[string]any{
 		"chains": chains,
 	})
+}
+
+// hydrateFeaturedChainSlugs fills in slugs on cached featured_chains snapshots created
+// before entity slugs existed, so links stay canonical even before the next rebuild.
+func (s *Server) hydrateFeaturedChainSlugs(ctx context.Context, chains []db.FeaturedChain) {
+	missing := map[uuid.UUID]bool{}
+	for _, ch := range chains {
+		if ch.BrandSlug == "" {
+			missing[ch.BrandID] = true
+		}
+		if ch.ParentSlug == "" {
+			missing[ch.ParentID] = true
+		}
+		for _, st := range ch.Chain {
+			if st.Slug == "" {
+				missing[st.EntityID] = true
+			}
+		}
+	}
+	if len(missing) == 0 {
+		return
+	}
+	ids := make([]uuid.UUID, 0, len(missing))
+	for id := range missing {
+		ids = append(ids, id)
+	}
+	ents, err := s.db.GetEntities(ctx, ids)
+	if err != nil {
+		s.log.Warn("could not hydrate featured chain slugs", "err", err)
+		return
+	}
+	for i := range chains {
+		if chains[i].BrandSlug == "" {
+			chains[i].BrandSlug = ents[chains[i].BrandID].Slug
+		}
+		if chains[i].ParentSlug == "" {
+			chains[i].ParentSlug = ents[chains[i].ParentID].Slug
+		}
+		for j := range chains[i].Chain {
+			if chains[i].Chain[j].Slug == "" {
+				chains[i].Chain[j].Slug = ents[chains[i].Chain[j].EntityID].Slug
+			}
+		}
+	}
 }

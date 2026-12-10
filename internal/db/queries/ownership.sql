@@ -172,14 +172,14 @@ WITH RECURSIVE up AS (
   ) p
   WHERE up.depth < $2
 )
-SELECT up.depth, up.parent_id, e.name, e.kind::text, up.relation, up.stake_pct,
+SELECT up.depth, up.parent_id, e.slug, e.name, e.kind::text, up.relation, up.stake_pct,
        up.valid_from, up.sources, up.conflict
 FROM up JOIN entities e ON e.id = up.parent_id
 ORDER BY up.depth;
 
 -- name: MinorityOwners
 -- Shown in the lineage as "partly owned by", never walked for roll-up (5.2).
-SELECT c.parent_id, e.name, e.kind::text, c.relation, c.stake_pct, c.valid_from, c.sources
+SELECT c.parent_id, e.slug, e.name, e.kind::text, c.relation, c.stake_pct, c.valid_from, c.sources
 FROM ownership_consensus c
 JOIN entities e ON e.id = c.parent_id
 WHERE c.child_id = $1 AND NOT c.controlling
@@ -194,7 +194,7 @@ SELECT coalesce(
   $1);
 
 -- name: Subsidiaries
-SELECT c.descendant_id, e.name, e.kind::text, c.depth, c.effective_stake, c.acquired_on
+SELECT c.descendant_id, e.slug, e.name, e.kind::text, c.depth, c.effective_stake, c.acquired_on
 FROM ownership_closure c
 JOIN entities e ON e.id = c.descendant_id
 WHERE c.ancestor_id = $1 AND c.depth <= $2

@@ -27,6 +27,7 @@ const (
 // Entity is a company, brand or product.
 type Entity struct {
 	ID            uuid.UUID
+	Slug          string
 	Kind          Kind
 	Name          string
 	WikidataQID   *string
@@ -85,7 +86,7 @@ func (d *DB) UpdateEntityFacts(ctx context.Context, e Entity) error {
 func scanEntity(row pgx.Row) (Entity, error) {
 	var e Entity
 	var kind string
-	err := row.Scan(&e.ID, &kind, &e.Name, &e.WikidataQID, &e.Country, &e.Website,
+	err := row.Scan(&e.ID, &e.Slug, &kind, &e.Name, &e.WikidataQID, &e.Country, &e.Website,
 		&e.Description, &e.RevenueUSD, &e.RevenueYear, &e.Employees, &e.EmployeesYear,
 		&e.IsPublic, &e.DissolvedOn, &e.IndustryCode, &e.UpdatedAt)
 	e.Kind = Kind(kind)
@@ -102,6 +103,25 @@ func (d *DB) GetEntity(ctx context.Context, id uuid.UUID) (Entity, error) {
 		return Entity{}, ErrNotFound
 	}
 	return e, err
+}
+
+// GetEntityBySlug loads one entity by its URL slug.
+func (d *DB) GetEntityBySlug(ctx context.Context, slug string) (Entity, error) {
+	e, err := scanEntity(d.Pool.QueryRow(ctx, d.q.get("GetEntityBySlug"), slug))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Entity{}, ErrNotFound
+	}
+	return e, err
+}
+
+// EntityIDBySlug resolves a URL slug to its entity UUID.
+func (d *DB) EntityIDBySlug(ctx context.Context, slug string) (uuid.UUID, error) {
+	var id uuid.UUID
+	err := d.Pool.QueryRow(ctx, d.q.get("EntityIDBySlug"), slug).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, ErrNotFound
+	}
+	return id, err
 }
 
 // GetEntities loads many entities in one round trip.
@@ -231,6 +251,7 @@ func (d *DB) AliasesForEntity(ctx context.Context, entityID uuid.UUID) ([]string
 // Candidate is a possible entity for a raw name, with the score that produced it.
 type Candidate struct {
 	ID           uuid.UUID `json:"entity_id"`
+	Slug         string    `json:"slug,omitempty"`
 	Kind         Kind      `json:"kind"`
 	Name         string    `json:"name"`
 	Country      *string   `json:"country,omitempty"`
@@ -251,7 +272,7 @@ func (d *DB) ExactAliasCandidates(ctx context.Context, norm string) ([]Candidate
 	for rows.Next() {
 		c := Candidate{Score: 1}
 		var kind string
-		if err := rows.Scan(&c.ID, &kind, &c.Name, &c.Country, &c.IndustryCode, &c.AliasType); err != nil {
+		if err := rows.Scan(&c.ID, &c.Slug, &kind, &c.Name, &c.Country, &c.IndustryCode, &c.AliasType); err != nil {
 			return nil, err
 		}
 		c.Kind = Kind(kind)
@@ -272,7 +293,7 @@ func (d *DB) FuzzyAliasCandidates(ctx context.Context, norm string, minScore flo
 	for rows.Next() {
 		var c Candidate
 		var kind string
-		if err := rows.Scan(&c.ID, &kind, &c.Name, &c.Country, &c.IndustryCode, &c.Score); err != nil {
+		if err := rows.Scan(&c.ID, &c.Slug, &kind, &c.Name, &c.Country, &c.IndustryCode, &c.Score); err != nil {
 			return nil, err
 		}
 		c.Kind = Kind(kind)
@@ -293,7 +314,7 @@ func (d *DB) SearchEntities(ctx context.Context, norm string, kind *string, limi
 		var c Candidate
 		var k string
 		var score float32
-		if err := rows.Scan(&c.ID, &k, &c.Name, &c.Country, &score); err != nil {
+		if err := rows.Scan(&c.ID, &c.Slug, &k, &c.Name, &c.Country, &score); err != nil {
 			return nil, err
 		}
 		c.Kind, c.Score = Kind(k), float64(score)
@@ -313,6 +334,7 @@ type ProductCode struct {
 	GTIN       string
 	Name       *string
 	EntityID   *uuid.UUID
+	EntitySlug *string
 	EntityKind *string
 	EntityName *string
 }
@@ -321,7 +343,7 @@ type ProductCode struct {
 func (d *DB) ProductByGTIN(ctx context.Context, gtin string) (ProductCode, error) {
 	var p ProductCode
 	err := d.Pool.QueryRow(ctx, d.q.get("ProductByGTIN"), gtin).
-		Scan(&p.GTIN, &p.Name, &p.EntityID, &p.EntityKind, &p.EntityName)
+		Scan(&p.GTIN, &p.Name, &p.EntityID, &p.EntitySlug, &p.EntityKind, &p.EntityName)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return p, ErrNotFound
 	}

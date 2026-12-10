@@ -92,3 +92,56 @@ func TestReviewQueueDeduplicates(t *testing.T) {
 		t.Errorf("open items = %d, want 1", len(open))
 	}
 }
+
+func TestEntitySlugs(t *testing.T) {
+	ctx := context.Background()
+	d := dbtest.New(t)
+
+	cases := []struct {
+		name string
+		want string
+	}{
+		{"Walmart", "walmart"},
+		{"McDonald's", "mcdonalds"},
+		{"Ben & Jerry's", "ben-and-jerrys"},
+		{"Nestlé", "nestle"},
+		{"Acme 2", "acme-2"},
+		{"Acme", "acme"},
+		{"Acme", "acme-3"}, // skips acme-2 which is already taken
+	}
+	for _, tc := range cases {
+		id, err := d.InsertEntity(ctx, db.Entity{Kind: db.KindCompany, Name: tc.name})
+		if err != nil {
+			t.Fatalf("insert %q: %v", tc.name, err)
+		}
+		got, err := d.GetEntity(ctx, id)
+		if err != nil {
+			t.Fatalf("get %q: %v", tc.name, err)
+		}
+		if got.Slug != tc.want {
+			t.Errorf("slug(%q) = %q, want %q", tc.name, got.Slug, tc.want)
+		}
+		bySlug, err := d.GetEntityBySlug(ctx, tc.want)
+		if err != nil || bySlug.ID != id {
+			t.Errorf("GetEntityBySlug(%q) = (%v, %v), want %v", tc.want, bySlug.ID, err, id)
+		}
+		idBySlug, err := d.EntityIDBySlug(ctx, tc.want)
+		if err != nil || idBySlug != id {
+			t.Errorf("EntityIDBySlug(%q) = (%v, %v), want %v", tc.want, idBySlug, err, id)
+		}
+	}
+
+	// Non-ASCII / punctuation-only names fall back cleanly to entity-<uuid prefix>.
+	symID, err := d.InsertEntity(ctx, db.Entity{Kind: db.KindCompany, Name: "株式会社"})
+	if err != nil {
+		t.Fatalf("insert non-ascii: %v", err)
+	}
+	symEnt, err := d.GetEntity(ctx, symID)
+	if err != nil {
+		t.Fatalf("get non-ascii: %v", err)
+	}
+	wantSym := "entity-" + symID.String()[:8]
+	if symEnt.Slug != wantSym {
+		t.Errorf("non-ascii slug = %q, want %q", symEnt.Slug, wantSym)
+	}
+}

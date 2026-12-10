@@ -136,7 +136,7 @@ func (s *Server) handleProductByGTIN(w http.ResponseWriter, r *http.Request) {
 	payload := map[string]any{"gtin": p.GTIN, "product_name": p.Name}
 	if p.EntityID != nil {
 		payload["entity"] = map[string]any{
-			"id": *p.EntityID, "name": p.EntityName, "kind": p.EntityKind,
+			"id": *p.EntityID, "slug": p.EntitySlug, "name": p.EntityName, "kind": p.EntityKind,
 		}
 	}
 	s.respond(w, r, http.StatusOK, nil, []string{"off"}, payload)

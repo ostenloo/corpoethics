@@ -115,8 +115,8 @@ ult AS (
   WHERE NOT EXISTS (SELECT 1 FROM ownership_closure up WHERE up.descendant_id = c.ancestor_id)
     AND c.depth >= 2
 )
-SELECT b.id AS brand_id, b.name AS brand_name,
-       p.id AS parent_id, p.name AS parent_name,
+SELECT b.id AS brand_id, b.slug AS brand_slug, b.name AS brand_name,
+       p.id AS parent_id, p.slug AS parent_slug, p.name AS parent_name,
        u.depth,
        coalesce(ps.brand_count, 0)::int AS parent_brands,
        pi.inc_count

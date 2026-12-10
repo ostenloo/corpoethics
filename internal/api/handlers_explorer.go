@@ -40,7 +40,7 @@ func plainTitle(in db.Incident) titles.Result {
 
 // addPlainFields adds the explorer's display fields to an incident DTO. groupEntity
 // is the company in the group the incident happened at, when known.
-func addPlainFields(dto map[string]any, in db.Incident, groupEntity *uuid.UUID, groupName string) {
+func addPlainFields(dto map[string]any, in db.Incident, groupEntity *uuid.UUID, groupSlug, groupName string) {
 	pt := plainTitle(in)
 	dto["plain_title"] = pt.Title
 	dto["raw_title"] = in.Title
@@ -53,7 +53,11 @@ func addPlainFields(dto map[string]any, in db.Incident, groupEntity *uuid.UUID, 
 	if groupEntity != nil {
 		who = groupEntity.String()
 		if groupName != "" {
-			dto["group_entity"] = map[string]any{"id": *groupEntity, "name": groupName}
+			ge := map[string]any{"id": *groupEntity, "name": groupName}
+			if groupSlug != "" {
+				ge["slug"] = groupSlug
+			}
+			dto["group_entity"] = ge
 		}
 	}
 	// Rows from the same company, issue and incident type collapse together.
@@ -63,6 +67,7 @@ func addPlainFields(dto map[string]any, in db.Incident, groupEntity *uuid.UUID, 
 // companyMember is one company row of "Companies in the group".
 type companyMember struct {
 	ID           uuid.UUID  `json:"id"`
+	Slug         string     `json:"slug,omitempty"`
 	Name         string     `json:"name"`
 	Kind         string     `json:"kind"`
 	IsSelf       bool       `json:"is_self"`
@@ -142,16 +147,12 @@ func (g *groupLayout) allIDs() []uuid.UUID {
 // (GET /v1/entities/{id}/explorer): the four summary tiles, the companies in the
 // group with ten-year incident counts, and per-issue incidents by year.
 func (s *Server) handleExplorer(w http.ResponseWriter, r *http.Request) {
-	id, ok := entityID(w, r)
+	self, ok := s.resolveEntity(w, r)
 	if !ok {
 		return
 	}
+	id := self.ID
 	ctx := r.Context()
-	self, err := s.db.GetEntity(ctx, id)
-	if err != nil {
-		s.serverError(w, r, err)
-		return
-	}
 	ultimate, err := s.db.UltimateParent(ctx, id)
 	if err != nil {
 		s.serverError(w, r, err)
@@ -267,9 +268,15 @@ func (s *Server) handleExplorer(w http.ResponseWriter, r *http.Request) {
 		}
 		return g.byID[id].Name
 	}
+	slugOf := func(id uuid.UUID) string {
+		if id == self.ID {
+			return self.Slug
+		}
+		return g.byID[id].Slug
+	}
 	companies := make([]companyMember, 0, len(companyIDs))
 	companies = append(companies, companyMember{
-		ID: self.ID, Name: self.Name, Kind: string(self.Kind), IsSelf: true,
+		ID: self.ID, Slug: self.Slug, Name: self.Name, Kind: string(self.Kind), IsSelf: true,
 		Description: self.Description, IndustryCode: self.IndustryCode,
 		BrandCount: brandCounts[self.ID], Incidents10y: rolled[self.ID],
 	})
@@ -280,7 +287,7 @@ func (s *Server) handleExplorer(w http.ResponseWriter, r *http.Request) {
 		}
 		subsidiaryCount++
 		c := companyMember{
-			ID: m.ID, Name: m.Name, Kind: m.Kind, Depth: m.Depth, ParentID: m.ParentID,
+			ID: m.ID, Slug: m.Slug, Name: m.Name, Kind: m.Kind, Depth: m.Depth, ParentID: m.ParentID,
 			Description: m.Description, IndustryCode: m.IndustryCode,
 			BrandCount: brandCounts[m.ID], AcquiredOn: m.AcquiredOn, Incidents10y: rolled[m.ID],
 		}
@@ -321,7 +328,7 @@ func (s *Server) handleExplorer(w http.ResponseWriter, r *http.Request) {
 		mostCommon = map[string]any{"issue": top.Issue, "count": top.Count10y}
 		if bestN > 0 {
 			mostCommon["top_company"] = map[string]any{
-				"id": best, "name": nameOf(best), "count": bestN,
+				"id": best, "slug": slugOf(best), "name": nameOf(best), "count": bestN,
 				"share": float64(bestN) / float64(top.Count10y),
 			}
 		}
@@ -340,7 +347,7 @@ func (s *Server) handleExplorer(w http.ResponseWriter, r *http.Request) {
 		mostRecent = map[string]any{
 			"id": in.ID, "announced_on": in.AnnouncedOn.Format("2006-01-02"),
 			"title": pt.Title, "raw_title": in.Title, "issues": orEmpty(in.Issues),
-			"company": map[string]any{"id": in.GroupEntityID, "name": in.GroupEntityName},
+			"company": map[string]any{"id": in.GroupEntityID, "slug": in.GroupEntitySlug, "name": in.GroupEntityName},
 		}
 	}
 
@@ -500,7 +507,7 @@ func (s *Server) explorerIncidents(w http.ResponseWriter, r *http.Request, id uu
 		dto := s.incidentDTO(in.Incident, weights, asOf)
 		s.applyIncidentCorrections(dto, in.Incident, weights, asOf, corrs[in.ID])
 		who := in.GroupEntityID
-		addPlainFields(dto, in.Incident, &who, in.GroupEntityName)
+		addPlainFields(dto, in.Incident, &who, in.GroupEntitySlug, in.GroupEntityName)
 		out = append(out, dto)
 	}
 

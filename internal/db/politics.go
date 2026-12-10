@@ -39,8 +39,10 @@ type ParentLawmakerFlow struct {
 // FeaturedChainCandidate is a candidate brand for GET /v1/featured_chains.
 type FeaturedChainCandidate struct {
 	BrandID       uuid.UUID
+	BrandSlug     string
 	BrandName     string
 	ParentID      uuid.UUID
+	ParentSlug    string
 	ParentName    string
 	Depth         int
 	ParentBrands  int
@@ -50,6 +52,7 @@ type FeaturedChainCandidate struct {
 // FeaturedChainStep is one rung in GET /v1/featured_chains.
 type FeaturedChainStep struct {
 	EntityID uuid.UUID `json:"entity_id"`
+	Slug     string    `json:"slug,omitempty"`
 	Name     string    `json:"name"`
 	Role     string    `json:"role"`
 	Link     string    `json:"link,omitempty"`
@@ -58,8 +61,10 @@ type FeaturedChainStep struct {
 // FeaturedChain is one entry served by GET /v1/featured_chains.
 type FeaturedChain struct {
 	BrandID       uuid.UUID           `json:"brand_id"`
+	BrandSlug     string              `json:"brand_slug,omitempty"`
 	BrandName     string              `json:"brand_name"`
 	ParentID      uuid.UUID           `json:"parent_id"`
+	ParentSlug    string              `json:"parent_slug,omitempty"`
 	ParentName    string              `json:"parent_name"`
 	IncidentCount int                 `json:"incident_count"`
 	Chain         []FeaturedChainStep `json:"chain"`
@@ -220,7 +225,7 @@ func (d *DB) CandidateFeaturedBrands(ctx context.Context, limit int) ([]Featured
 	var out []FeaturedChainCandidate
 	for rows.Next() {
 		var c FeaturedChainCandidate
-		if err := rows.Scan(&c.BrandID, &c.BrandName, &c.ParentID, &c.ParentName,
+		if err := rows.Scan(&c.BrandID, &c.BrandSlug, &c.BrandName, &c.ParentID, &c.ParentSlug, &c.ParentName,
 			&c.Depth, &c.ParentBrands, &c.IncidentCount); err != nil {
 			return nil, err
 		}

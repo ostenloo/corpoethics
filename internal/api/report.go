@@ -253,12 +253,14 @@ func (s *Server) computeReport(ctx context.Context, profile db.Profile) (report.
 		linNodes := make([]report.LineageNode, 0, len(lineage)+1)
 		linNodes = append(linNodes, report.LineageNode{
 			EntityID: ri.entity.ID,
+			Slug:     ri.entity.Slug,
 			Name:     ri.entity.Name,
 			Kind:     string(ri.entity.Kind),
 		})
 		for _, step := range lineage {
 			linNodes = append(linNodes, report.LineageNode{
 				EntityID: step.ID,
+				Slug:     step.Slug,
 				Name:     step.Name,
 				Kind:     step.Kind,
 				Relation: step.Relation,
@@ -311,8 +313,10 @@ func (s *Server) computeReport(ctx context.Context, profile db.Profile) (report.
 
 		ultEnt := allEntities[ri.ultimate]
 		ultName := ultEnt.Name
+		ultSlug := ultEnt.Slug
 		if ultName == "" {
 			ultName = ri.entity.Name
+			ultSlug = ri.entity.Slug
 		}
 
 		groupScores := scores[ri.ultimate]
@@ -331,6 +335,7 @@ func (s *Server) computeReport(ctx context.Context, profile db.Profile) (report.
 		ownerPos := polPositions[ri.ultimate]
 		ownerIn := report.CompanyInput{
 			EntityID:    ri.ultimate,
+			Slug:        ultSlug,
 			Name:        ultName,
 			ValuesScore: personal.Score,
 			Economy:     posPtr(ownerPos, "economy"),
@@ -383,6 +388,7 @@ func (s *Server) computeReport(ctx context.Context, profile db.Profile) (report.
 			pPos := polPositions[pUlt]
 			candInputs = append(candInputs, report.CompanyInput{
 				EntityID:    pUlt,
+				Slug:        pEnt.Slug,
 				Name:        pEnt.Name,
 				ValuesScore: pPersonal.Score,
 				Economy:     posPtr(pPos, "economy"),
@@ -457,20 +463,17 @@ func posPtr(m map[string]db.CompanyPoliticalPosition, axis string) *float64 {
 // handleAlternatives returns ranked category alternatives for one entity
 // (GET /v1/entities/{id}/alternatives). Kept for backwards compatibility.
 func (s *Server) handleAlternatives(w http.ResponseWriter, r *http.Request) {
-	id, ok := entityID(w, r)
+	entity, ok := s.resolveEntity(w, r)
 	if !ok {
 		return
 	}
+	id := entity.ID
 	weights, err := parseWeightsQuery(r.URL.Query().Get("weights"))
 	if err != nil {
 		badRequest(w, r, err.Error())
 		return
 	}
 	ctx := r.Context()
-	if _, err := s.db.GetEntity(ctx, id); err != nil {
-		s.serverError(w, r, err)
-		return
-	}
 	if len(weights) == 0 {
 		if pidStr := r.URL.Query().Get("profile_id"); pidStr != "" {
 			if pid, err := uuid.Parse(pidStr); err == nil {
@@ -568,6 +571,7 @@ func (s *Server) handleAlternatives(w http.ResponseWriter, r *http.Request) {
 		e := ents[u]
 		alts = append(alts, map[string]any{
 			"entity_id": u,
+			"slug":      e.Slug,
 			"name":      e.Name,
 			"kind":      e.Kind,
 			"score":     *ps.Score,
