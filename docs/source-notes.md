@@ -28,7 +28,7 @@ a live request yet, because it needs a credential we do not hold.
 | wikirate | blocked (403) | API key | Unauthenticated `.json` hits Cloudflare; use `data.wikirate.org/api` |
 | nhtsa | confirmed | none | Keyless REST API (`models` + `recallsByVehicle`); flat file retired |
 | hhs_ocr | portal-only | none | JSF PrimeFaces portal; export CSV (`HHS_OCR_CSV_PATH` / `HHS_OCR_CSV_URL`) |
-| lda | **unreachable** | unknown | Re-probed 2026-12-08: still returns 503 |
+| lda | confirmed | optional `LDA_API_KEY` | Migrated to `https://lda.gov/api/v1/filings/` (15 req/min keyless, 120 req/min w/ free key) |
 | bcorp | not probed | data.world account | Use Wikirate B Lab metric once key is configured |
 
 ---
@@ -502,14 +502,23 @@ Confirmed 2026-12-08 via MediaWiki `action=parse` (`https://en.wikipedia.org/w/a
 `Meta_Platforms`, `ExxonMobil`, `Wells_Fargo`, `Tyson_Foods`, `Walmart`, `Uber`,
 `Shell_plc`) queued 34 controversy sections with numbered external citation URLs.
 
+### lda (Federal Lobbying Disclosures — lda.gov) — public domain, quarterly
+
+Confirmed 2026-12-10: `lda.senate.gov` retired (503) and Congress migrated lobbying
+disclosure data to **`https://lda.gov/api/v1/filings/`** (>2M filings, keyless 200 OK).
+
+- Max `page_size=25`; supports `filing_year`, `filing_amount_reported_min`, and
+  `filing_dt_posted_after` (used for quarterly incremental refreshes).
+- Rate limits: 15 req/min anonymous (`0.23 req/s`), or 120 req/min (`1.8 req/s`) with a
+  free API key from `https://lda.gov/api/register/` (`LDA_API_KEY`).
+- Deduplicates amended filings by keeping only the latest `dt_posted` per
+  `(client, registrant, year, period)`, skips government clients, splits multi-issue
+  filing amounts evenly across distinct LDA general issue codes, and stores rows in
+  `political_flows` (`channel = 'lobbying'`).
+
 ## Broken or unreachable
 
-- **lda (Senate lobbying)** — `https://lda.senate.gov/api/v1/filings/` answers **503**
-  with and without an `Accept: application/json` header (re-probed 2026-12-08: still
-  `503`; `lda.clerk.house.gov` did not resolve DNS). Spec 8.4 lists LDA as the first
-  thing to cut, so it stays disabled. The consequence: `politics.lobbying` has no active
-  source in practice and returns `coverage: "none"`, even though `seed/issues.yaml` lists
-  `lda` against it. **Re-probe before trusting the lobbying numbers.**
+None currently enabled.
 
 ## Phase 2 deferred / licensed
 

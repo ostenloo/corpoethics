@@ -103,12 +103,12 @@ sources:
     phase: 1
   - name: lda
     license_id: public-domain
-    attribution: "U.S. Senate Office of Public Records, Lobbying Disclosure Act filings (public domain)"
-    homepage_url: https://lda.senate.gov
+    attribution: "U.S. Senate Office of Public Records & House Clerk, Lobbying Disclosure Act filings (lda.gov, public domain)"
+    homepage_url: https://lda.gov
     schedule_cron: "0 9 5 1,4,7,10 *"
     max_staleness: 120 days
-    phase: 1
-    enabled: false # adapter cut in v1 (spec 8.4; endpoint returning 503)
+    phase: 2
+    enabled: true
   - name: bcorp
     license_id: b-lab-terms
     attribution: "B Lab B Corp Impact Data, used with attribution"

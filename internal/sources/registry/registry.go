@@ -20,6 +20,7 @@ import (
 	"github.com/ostenloo/corpoethics/internal/sources/ghgrp"
 	"github.com/ostenloo/corpoethics/internal/sources/gleif"
 	"github.com/ostenloo/corpoethics/internal/sources/hhsocr"
+	"github.com/ostenloo/corpoethics/internal/sources/lda"
 	"github.com/ostenloo/corpoethics/internal/sources/nhtsa"
 	"github.com/ostenloo/corpoethics/internal/sources/nlrb"
 	"github.com/ostenloo/corpoethics/internal/sources/off"
@@ -61,6 +62,7 @@ var builders = []struct {
 	{"nhtsa", func(b *sources.Base, l *slog.Logger) sources.Source { return nhtsa.New(b, l) }, false},
 	{"cpr", func(b *sources.Base, l *slog.Logger) sources.Source { return cpr.New(b, l) }, false},
 	{"fec", func(b *sources.Base, l *slog.Logger) sources.Source { return fec.New(b, l) }, false},
+	{"lda", func(b *sources.Base, l *slog.Logger) sources.Source { return lda.New(b, l) }, false},
 	{"ghgrp", func(b *sources.Base, l *slog.Logger) sources.Source { return ghgrp.New(b, l) }, false},
 	{"opensanctions", func(b *sources.Base, l *slog.Logger) sources.Source { return opensanctions.New(b, l) }, false},
 	{"nlrb", func(b *sources.Base, l *slog.Logger) sources.Source { return nlrb.New(b, l) }, false},
