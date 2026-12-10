@@ -196,10 +196,21 @@ test.describe('Corpoethics v3 quiz, report, map & redesign', () => {
 	});
 
 	test('Home featured chain, Entity explorer omits uncovered issues, About, Sources, and no /admin', async ({ page }) => {
+		await page.setViewportSize({ width: 1280, height: 900 });
 		await page.goto('/');
-		await expect(page.getByRole('heading', { name: /Know who’s behind the brands you buy/i })).toBeVisible();
+		const heroH1 = page.getByRole('heading', { name: /Know who’s behind the brands you buy/i });
+		await expect(heroH1).toBeVisible();
 		await expect(page.getByText('Who really owns it?')).toBeVisible();
 		await expect(page.getByText('Morningside Coffee').first()).toBeVisible();
+
+		// Switching between 2-rung and 4-rung slides must not shift the headline or carousel height
+		const h1Before = await heroH1.boundingBox();
+		const cardBefore = await page.locator('.hero-carousel').boundingBox();
+		await page.getByRole('button', { name: 'Next company' }).click();
+		const h1After = await heroH1.boundingBox();
+		const cardAfter = await page.locator('.hero-carousel').boundingBox();
+		expect(h1After!.y).toBe(h1Before!.y);
+		expect(cardAfter!.height).toBe(cardBefore!.height);
 
 		await page.goto('/e/22222222-2222-4222-8222-222222222222');
 		await expect(page.getByRole('heading', { name: 'Halvard Group' })).toBeVisible();

@@ -264,7 +264,6 @@
 		</div>
 
 		{#if chains.length > 0}
-			{@const active = chains[activeIdx] ?? chains[0]}
 			<figure
 				aria-label="Example ownership chains"
 				aria-roledescription="carousel"
@@ -285,57 +284,71 @@
 
 					<div class="sr-only" aria-live="polite">{manualAnnouncement}</div>
 
-					{#key active.brand_id}
-						<div
-							role="group"
-							aria-roledescription="slide"
-							aria-label="{activeIdx + 1} of {chains.length}: {active.brand_name}"
-							class="slide-body"
-						>
-							{#each active.chain as rung, j (rung.entity_id + '-' + j)}
-								<div
-									class="rung-wrap ce-in"
-									style="animation-delay: {j * 150}ms"
-								>
-									<a
-										href="/e/{rung.entity_id}"
-										class="rung-card"
-										class:ultimate={j === active.chain.length - 1}
-									>
-										<span
-											class="display rung-dot"
-											style="background: {rungDotColor(j, active.chain.length)}"
-										>
-											{rung.name.charAt(0).toUpperCase()}
-										</span>
-										<span class="rung-text">
-											<span class="rung-role">{rung.role || rungRole(j, active.chain.length)}</span>
-											<span class="rung-name">{rung.name}</span>
-										</span>
-									</a>
-									{#if j < active.chain.length - 1}
-										<div class="rung-link">
-											<svg width="14" height="22" viewBox="0 0 14 22" fill="none" stroke="#3B2A1E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-												<path d="M7 1v19M2 15l5 5 5-5" />
-											</svg>
-											<span>{rung.link || relationWord()}</span>
-										</div>
-									{/if}
-								</div>
-							{/each}
-
+					<div class="slides-stage">
+						{#each chains as ch, slideIdx (ch.brand_id)}
+							{@const isActive = slideIdx === activeIdx}
 							<div
-								class="slide-foot ce-in"
-								style="animation-delay: {active.chain.length * 150}ms"
+								role="group"
+								aria-roledescription="slide"
+								aria-label="{slideIdx + 1} of {chains.length}: {ch.brand_name}"
+								aria-hidden={!isActive}
+								class="slide-body"
+								class:inactive={!isActive}
 							>
-								<span class="slide-note">
-									<strong>{active.incident_count} enforcement {active.incident_count === 1 ? 'case' : 'cases'}</strong>
-									on {active.parent_name}
-								</span>
-								<a href="/e/{active.parent_id}" class="record-link">See record →</a>
+								{#each ch.chain as rung, j (rung.entity_id + '-' + j)}
+									<div
+										class="rung-wrap"
+										class:ce-in={isActive}
+										style="animation-delay: {j * 150}ms"
+									>
+										<a
+											href="/e/{rung.entity_id}"
+											tabindex={isActive ? undefined : -1}
+											class="rung-card"
+											class:ultimate={j === ch.chain.length - 1}
+										>
+											<span
+												class="display rung-dot"
+												style="background: {rungDotColor(j, ch.chain.length)}"
+											>
+												{rung.name.charAt(0).toUpperCase()}
+											</span>
+											<span class="rung-text">
+												<span class="rung-role">{rung.role || rungRole(j, ch.chain.length)}</span>
+												<span class="rung-name">{rung.name}</span>
+											</span>
+										</a>
+										{#if j < ch.chain.length - 1}
+											<div class="rung-link">
+												<svg width="14" height="22" viewBox="0 0 14 22" fill="none" stroke="#3B2A1E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+													<path d="M7 1v19M2 15l5 5 5-5" />
+												</svg>
+												<span>{rung.link || relationWord()}</span>
+											</div>
+										{/if}
+									</div>
+								{/each}
+
+								<div
+									class="slide-foot"
+									class:ce-in={isActive}
+									style="animation-delay: {ch.chain.length * 150}ms"
+								>
+									<span class="slide-note">
+										<strong>{ch.incident_count} enforcement {ch.incident_count === 1 ? 'case' : 'cases'}</strong>
+										on {ch.parent_name}
+									</span>
+									<a
+										href="/e/{ch.parent_id}"
+										tabindex={isActive ? undefined : -1}
+										class="record-link"
+									>
+										See record →
+									</a>
+								</div>
 							</div>
-						</div>
-					{/key}
+						{/each}
+					</div>
 
 					{#if chains.length > 1}
 						<div class="carousel-controls">
@@ -478,7 +491,7 @@
 		display: flex;
 		flex-wrap: wrap;
 		gap: 48px;
-		align-items: center;
+		align-items: flex-start;
 	}
 
 	.hero.single-col .hero-left {
@@ -691,10 +704,22 @@
 		color: var(--muted);
 	}
 
+	.slides-stage {
+		display: grid;
+	}
+
 	.slide-body {
+		grid-area: 1 / 1;
 		display: flex;
 		flex-direction: column;
-		min-height: 340px;
+		min-height: 360px;
+		transition: opacity 250ms ease;
+	}
+
+	.slide-body.inactive {
+		opacity: 0;
+		visibility: hidden;
+		pointer-events: none;
 	}
 
 	.rung-wrap {

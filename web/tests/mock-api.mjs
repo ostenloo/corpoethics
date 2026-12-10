@@ -389,6 +389,19 @@ const server = http.createServer(async (req, res) => {
 							{ entity_id: '11111111-1111-4111-8111-111111111111', name: 'Morningside Coffee', role: 'Brand', link: 'brand of' },
 							{ entity_id: '22222222-2222-4222-8222-222222222222', name: 'Halvard Group', role: 'Parent company' }
 						]
+					},
+					{
+						brand_id: '44444444-4444-4444-8444-444444444444',
+						brand_name: 'Lumen X2',
+						parent_id: '55555555-5555-4555-8555-555555555555',
+						parent_name: 'Lumen Devices',
+						incident_count: 6,
+						chain: [
+							{ entity_id: '44444444-4444-4444-8444-444444444444', name: 'Lumen X2', role: 'Brand', link: 'made by' },
+							{ entity_id: '33333333-3333-4333-8333-333333333333', name: 'Lumen Mobile', role: 'Subsidiary', link: 'owned by' },
+							{ entity_id: '66666666-6666-4666-8666-666666666666', name: 'Lumen Holdings', role: 'Subsidiary', link: 'owned by' },
+							{ entity_id: '55555555-5555-4555-8555-555555555555', name: 'Lumen Devices', role: 'Parent company' }
+						]
 					}
 				]
 			})
