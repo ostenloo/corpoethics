@@ -16,10 +16,12 @@ import (
 
 // Seeds is everything in seed/.
 type Seeds struct {
-	Issues     []IssueGroup
-	Sources    []SourceSeed
-	Categories []CategorySeed
-	NAICS      map[string]NAICSEntry
+	Issues       []IssueGroup
+	Sources      []SourceSeed
+	Categories   []CategorySeed
+	NAICS        map[string]NAICSEntry
+	QuizValues   []QuizValueQuestion
+	QuizPolitics QuizPoliticsSeed
 }
 
 // IssueGroup is a top-level issue group and its issues.
@@ -103,6 +105,10 @@ func Load(dir string) (*Seeds, error) {
 	}
 	s.NAICS = naics.Industries
 
+	if err := s.loadQuiz(dir); err != nil {
+		return nil, err
+	}
+
 	return s, s.validate()
 }
 
@@ -152,6 +158,9 @@ func (s *Seeds) validate() error {
 				}
 			}
 		}
+	}
+	if err := s.validateQuiz(); err != nil {
+		return err
 	}
 	return nil
 }

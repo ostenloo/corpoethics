@@ -54,7 +54,7 @@
 				}
 				return;
 			}
-			successText = 'Thanks — your report is in the human review queue.';
+			successText = 'Thanks — your report is in the review queue.';
 			message = '';
 			email = '';
 		} catch {
@@ -68,7 +68,7 @@
 {#if open}
 	<div class="backdrop" role="presentation" onclick={onClose}>
 		<div
-			class="modal card"
+			class="modal card-ink-shadow"
 			role="dialog"
 			aria-modal="true"
 			aria-labelledby="report-error-title"
@@ -79,7 +79,7 @@
 			}}
 		>
 			<div class="modal-head">
-				<h2 id="report-error-title">Report an error</h2>
+				<h2 id="report-error-title" class="display">Report an error</h2>
 				<button type="button" class="close-btn" aria-label="Close" onclick={onClose}>×</button>
 			</div>
 			{#if targetLabel}
@@ -123,7 +123,7 @@
 					{/if}
 
 					<div class="actions">
-						<button type="button" class="btn btn-outline" onclick={onClose}>Cancel</button>
+						<button type="button" class="btn btn-secondary" onclick={onClose}>Cancel</button>
 						<button type="submit" class="btn btn-primary" disabled={submitting}>
 							{submitting ? 'Sending…' : 'Send report'}
 						</button>
@@ -138,7 +138,7 @@
 	.backdrop {
 		position: fixed;
 		inset: 0;
-		background: rgba(15, 17, 20, 0.55);
+		background: rgba(59, 42, 30, 0.55);
 		display: flex;
 		align-items: center;
 		justify-content: center;
@@ -163,22 +163,23 @@
 	}
 
 	.modal-head h2 {
-		font-size: 22px;
+		font-size: 24px;
 	}
 
 	.close-btn {
-		width: 36px;
-		height: 36px;
-		border: 1px solid var(--border);
-		border-radius: 8px;
-		background: transparent;
-		font-size: 20px;
+		width: 44px;
+		height: 44px;
+		border: 1.5px solid var(--control);
+		border-radius: 999px;
+		background: var(--card);
+		color: var(--ink);
+		font-size: 22px;
 		line-height: 1;
 	}
 
 	.target-note {
 		font-size: 14px;
-		color: var(--ink-muted);
+		color: var(--muted);
 	}
 
 	.form {
@@ -193,7 +194,7 @@
 		gap: 5px;
 		font-size: 13px;
 		font-weight: 600;
-		color: var(--ink-muted);
+		color: var(--muted);
 	}
 
 	select,
@@ -201,36 +202,36 @@
 	input {
 		width: 100%;
 		padding: 10px 12px;
-		border-radius: 10px;
-		border: 1px solid var(--border-strong);
-		background: var(--surface);
-		font-size: 14px;
+		border-radius: 12px;
+		border: 1.5px solid var(--control);
+		background: var(--paper);
+		font-size: 15px;
 		font-weight: 400;
 		color: var(--ink);
 	}
 
 	.alert-ok {
 		padding: 12px 14px;
-		border-radius: 10px;
-		background: var(--accent-soft);
-		color: var(--accent-ink);
+		border-radius: 12px;
+		background: var(--olive-soft);
+		color: var(--olive-ink);
 		font-size: 14px;
-		font-weight: 500;
+		font-weight: 600;
 	}
 
 	.alert-err {
 		padding: 10px 12px;
-		border-radius: 10px;
-		background: var(--danger-soft);
-		color: var(--danger-ink);
+		border-radius: 12px;
+		background: var(--rust-soft);
+		color: var(--rust);
 		font-size: 13px;
-		font-weight: 500;
+		font-weight: 600;
 	}
 
 	.actions {
 		display: flex;
 		justify-content: flex-end;
-		gap: 8px;
+		gap: 10px;
 		margin-top: 4px;
 	}
 </style>

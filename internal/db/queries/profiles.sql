@@ -1,17 +1,30 @@
 -- name: InsertProfile
-INSERT INTO profiles (issue_weights, political_prefs, dealbreakers)
-VALUES ($1, $2, $3) RETURNING id, created_at;
+INSERT INTO profiles (
+  issue_weights, political_prefs, dealbreakers,
+  mode, length, values_answers, politics_answers, political_position,
+  fit_politics_weight, edit_token_hash
+)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+RETURNING id, created_at, updated_at;
 
 -- name: GetProfile
-SELECT id, created_at, updated_at, issue_weights, political_prefs, dealbreakers
+SELECT id, created_at, updated_at, issue_weights, political_prefs, dealbreakers,
+       mode, length, values_answers, politics_answers, political_position,
+       fit_politics_weight, edit_token_hash
 FROM profiles WHERE id = $1;
 
 -- name: UpdateProfile
 UPDATE profiles SET
-  issue_weights   = coalesce($2, issue_weights),
-  political_prefs = coalesce($3, political_prefs),
-  dealbreakers    = coalesce($4, dealbreakers),
-  updated_at      = now()
+  issue_weights       = coalesce($2, issue_weights),
+  political_prefs     = coalesce($3, political_prefs),
+  dealbreakers        = coalesce($4, dealbreakers),
+  mode                = coalesce($5, mode),
+  length              = coalesce($6, length),
+  values_answers      = coalesce($7, values_answers),
+  politics_answers    = coalesce($8, politics_answers),
+  political_position  = coalesce($9, political_position),
+  fit_politics_weight = coalesce($10, fit_politics_weight),
+  updated_at          = now()
 WHERE id = $1;
 
 -- name: DeleteProfile
@@ -24,6 +37,9 @@ ON CONFLICT (profile_id, raw_input) DO UPDATE SET
   entity_id = EXCLUDED.entity_id,
   resolve_confidence = EXCLUDED.resolve_confidence,
   usage = coalesce(EXCLUDED.usage, profile_items.usage);
+
+-- name: DeleteAllProfileItems
+DELETE FROM profile_items WHERE profile_id = $1;
 
 -- name: ListProfileItems
 SELECT raw_input, entity_id, resolve_confidence, usage

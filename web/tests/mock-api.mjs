@@ -1,63 +1,130 @@
-// Minimal in-memory HTTP mock matching api/openapi.yaml for Playwright E2E tests.
 import http from 'node:http';
 import crypto from 'node:crypto';
 
-const PORT = Number(process.env.MOCK_API_PORT || 4188);
-const ADMIN_TOKEN = process.env.ADMIN_TOKEN || 'e2e-secret';
+const PORT = 4188;
 
-const ENTITY_COFFEE = '11111111-1111-4111-8111-111111111111';
-const ENTITY_PARENT = '22222222-2222-4222-8222-222222222222';
-const ENTITY_ALT = '33333333-3333-4333-8333-333333333333';
-const INCIDENT_1 = '44444444-4444-4444-8444-444444444444';
-
-const profiles = new Map();
-const reviewQueue = [
-	{
-		id: 1,
-		kind: 'party_match',
-		subject: {
-			incident_id: INCIDENT_1,
-			raw_name: 'HALVARD FOODS PROCESSING LLC DBA MORNINGSIDE ROASTERY',
-			norm: 'halvard foods processing dba morningside roastery',
-			source: 'OSHA inspection · Mar 2025',
-			country: 'US',
-			naics: '311920'
-		},
-		candidates: [
+const ENTITIES = {
+	'11111111-1111-4111-8111-111111111111': {
+		id: '11111111-1111-4111-8111-111111111111',
+		kind: 'brand',
+		name: 'Morningside Coffee',
+		country: 'US',
+		ultimate_parent_id: '22222222-2222-4222-8222-222222222222',
+		lineage: [
 			{
-				entity_id: ENTITY_PARENT,
+				depth: 1,
+				id: '22222222-2222-4222-8222-222222222222',
 				name: 'Halvard Group',
 				kind: 'company',
-				country: 'US',
-				match_confidence: 0.81
+				relation: 'brand_of',
+				since: '2011-01-01',
+				sources: ['sec'],
+				conflict: false
 			}
-		],
-		status: 'open',
-		created_at: '2026-12-08T00:00:00Z'
+		]
+	},
+	'22222222-2222-4222-8222-222222222222': {
+		id: '22222222-2222-4222-8222-222222222222',
+		kind: 'company',
+		name: 'Halvard Group',
+		country: 'US',
+		is_public: true,
+		revenue_usd: 12500000000,
+		revenue_year: 2025,
+		ultimate_parent_id: '22222222-2222-4222-8222-222222222222',
+		lineage: []
+	},
+	'33333333-3333-4333-8333-333333333333': {
+		id: '33333333-3333-4333-8333-333333333333',
+		kind: 'company',
+		name: 'Field & Fern Roasters',
+		country: 'US',
+		ultimate_parent_id: '33333333-3333-4333-8333-333333333333',
+		lineage: []
+	},
+	'44444444-4444-4444-8444-444444444444': {
+		id: '44444444-4444-4444-8444-444444444444',
+		kind: 'brand',
+		name: 'Lumen X2',
+		country: 'US',
+		ultimate_parent_id: '55555555-5555-4555-8555-555555555555',
+		lineage: [
+			{
+				depth: 1,
+				id: '55555555-5555-4555-8555-555555555555',
+				name: 'Lumen Devices',
+				kind: 'company',
+				relation: 'product_of',
+				since: '2018-01-01',
+				sources: ['wikidata'],
+				conflict: false
+			}
+		]
+	},
+	'55555555-5555-4555-8555-555555555555': {
+		id: '55555555-5555-4555-8555-555555555555',
+		kind: 'company',
+		name: 'Lumen Devices',
+		country: 'US',
+		ultimate_parent_id: '55555555-5555-4555-8555-555555555555',
+		lineage: []
+	},
+	'66666666-6666-4666-8666-666666666666': {
+		id: '66666666-6666-4666-8666-666666666666',
+		kind: 'company',
+		name: 'Northwind Mobile',
+		country: 'US',
+		ultimate_parent_id: '66666666-6666-4666-8666-666666666666',
+		lineage: []
 	}
-];
-let nextReviewId = 2;
-let decidedCount = 0;
+};
 
-function envWrap(payload) {
+const QUIZ_VALUES = [
+	{ id: 'product_safety', issue_code: 'consumer.product_safety', text: '…sells unsafe food, drugs, cars or other products?', lists: ['short', 'medium', 'long'] },
+	{ id: 'pollution', issue_code: 'env.pollution', text: '…pollutes the air or water, or mishandles hazardous waste?', lists: ['short', 'medium', 'long'] },
+	{ id: 'fraud', issue_code: 'consumer.fraud_deception', text: '…deceives or defrauds its customers?', lists: ['short', 'medium', 'long'] },
+	{ id: 'worker_safety', issue_code: 'labor.worker_safety', text: '…puts its workers in unsafe conditions?', lists: ['short', 'medium', 'long'] },
+	{ id: 'bribery', issue_code: 'gov.bribery_corruption', text: '…bribes officials or pays kickbacks?', lists: ['short', 'medium', 'long'] },
+	{ id: 'antitrust', issue_code: 'gov.antitrust', text: '…fixes prices or illegally shuts out competitors?', lists: ['medium', 'long'] },
+	{ id: 'sanctions', issue_code: 'hr.conflict_sanctions', text: '…breaks sanctions or deals with sanctioned regimes?', lists: ['medium', 'long'] },
+	{ id: 'tax', issue_code: 'gov.tax_avoidance', text: '…evades taxes or uses abusive tax schemes?', lists: ['medium', 'long'] },
+	{ id: 'securities', issue_code: 'gov.securities_fraud', text: '…cooks its books or misleads investors?', lists: ['long'] },
+	{ id: 'habitat', issue_code: 'env.deforestation_biodiversity', text: '…destroys forests or harms protected species?', lists: ['long'] }
+];
+
+const QUIZ_POLITICS = [
+	{ id: 'corp_tax', axis: 'economy', direction: 1, text: 'Corporate tax rates should stay low to encourage investment.', lists: ['short', 'medium', 'long'] },
+	{ id: 'min_wage', axis: 'economy', direction: -1, text: 'The federal minimum wage should be raised.', lists: ['short', 'medium', 'long'] },
+	{ id: 'health_private', axis: 'economy', direction: 1, text: 'Health insurance should be left mostly to the private market.', lists: ['short', 'medium', 'long'] },
+	{ id: 'abortion', axis: 'choices', direction: 1, text: 'Abortion should be legal in most cases.', lists: ['short', 'medium', 'long'] },
+	{ id: 'background', axis: 'choices', direction: -1, text: 'All gun purchases should require a background check.', lists: ['short', 'medium', 'long'] },
+	{ id: 'marijuana', axis: 'choices', direction: -1, text: 'Marijuana should stay illegal under federal law.', lists: ['short', 'medium', 'long'] },
+	{ id: 'drug_prices', axis: 'economy', direction: -1, text: 'The government should negotiate or cap prescription drug prices.', lists: ['medium', 'long'] },
+	{ id: 'dereg', axis: 'economy', direction: 1, text: 'Federal regulations on businesses should be reduced.', lists: ['medium', 'long'] }
+];
+
+const profiles = new Map();
+
+function env(data) {
 	return {
 		as_of: '2026-12-08T00:00:00Z',
-		scoring_version: '2026.12.1',
-		attribution: [
-			{ source: 'echo', license: 'Public Domain', text: 'EPA ECHO' },
-			{ source: 'wikidata', license: 'CC0-1.0', text: 'Wikidata' }
-		],
-		...payload
+		scoring_version: '2026.12.3',
+		attribution: [{ source: 'echo', license: 'Public domain', text: 'US EPA ECHO' }],
+		...data
 	};
 }
 
-function sendJSON(res, code, data) {
-	const raw = JSON.stringify(data);
-	res.writeHead(code, { 'Content-Type': 'application/json' });
+function send(res, status, body, contentType = 'application/json') {
+	const raw = body == null ? '' : JSON.stringify(body);
+	res.writeHead(status, { 'Content-Type': contentType });
 	res.end(raw);
 }
 
-function readBody(req) {
+function problem(res, status, title, detail) {
+	send(res, status, { type: 'about:blank', title, status, detail }, 'application/problem+json');
+}
+
+function readJson(req) {
 	return new Promise((resolve) => {
 		let buf = '';
 		req.on('data', (c) => (buf += c));
@@ -72,425 +139,454 @@ function readBody(req) {
 }
 
 function buildReport(prof) {
-	const weights = prof.issue_weights || {};
-	const hasAnimal = (weights['animals.welfare'] || 0) > 0;
-	const hasPollution = (weights['env.pollution'] || 0) > 0;
-	const isDealbreaker = (prof.dealbreakers || []).includes('env.pollution');
+	const mode = prof.mode || 'values';
+	const hasPol = mode !== 'values';
+	const me = hasPol ? { economy: -22, choices: 34, answered_economy: 3, answered_choices: 3 } : {};
 
-	const byIssue = [];
-	if (hasPollution) {
-		byIssue.push({ issue: 'env.pollution', weight: weights['env.pollution'], score: 34, uncovered_items: 0 });
-	}
-	if ((weights['labor.worker_safety'] || 0) > 0) {
-		byIssue.push({ issue: 'labor.worker_safety', weight: weights['labor.worker_safety'], score: 71, uncovered_items: 0 });
-	}
-	if (hasAnimal) {
-		byIssue.push({ issue: 'animals.welfare', weight: weights['animals.welfare'], score: null, uncovered_items: 1 });
-	}
-
-	const overallScore = hasPollution ? 58 : 74;
-	const band = overallScore >= 75 ? 'Aligned' : 'Mixed alignment';
-
-	return envWrap({
-		profile_id: prof.id,
-		summary: {
-			profile_type: hasPollution ? 'Earth Keeper' : 'Balanced',
-			alignment_band: band,
-			sentences: [
-				{
-					text: `Your products line up with your values on ${hasPollution ? 1 : 2} of the ${byIssue.length || 1} issues you care about.`,
-					refs: ['overall.issues_ok', 'overall.issues_total']
-				},
-				...(hasAnimal
-					? [
-							{
-								text: "We don't have enough data on animal welfare yet, so it isn't counted.",
-								refs: ['items[].by_issue']
-							}
-						]
-					: [])
-			],
-			politics_line: prof.political_prefs?.oppose_parties?.length
-				? {
-						text: 'In 2026, 62% of PAC money from your companies went to Republican candidates.',
-						refs: ['items[].political']
-					}
-				: null,
-			narrative_version: '2026.12.1'
-		},
-		best_swaps: [
-			{ product: 'Morningside Coffee', alternative: 'Field & Fern Roasters', score_gain: 9 }
-		],
-		overall: {
-			personal_score: overallScore,
-			usage_weighted: true,
-			uncovered_weight_share: hasAnimal ? 0.25 : 0,
-			dealbreaker_hits: isDealbreaker ? 1 : 0,
-			issues_ok: 1,
-			issues_total: byIssue.length || 1,
-			parent_concentration: [{ name: 'Halvard Group', share: 1 }],
-			by_issue: byIssue
-		},
-		items: (prof.items || []).map((it) => {
-			if (!it.entity_id) {
-				return { raw_input: it.raw_input, entity: null, unresolved: true };
-			}
-			return {
-				raw_input: it.raw_input,
-				usage: it.usage || 'daily',
-				entity: { id: ENTITY_COFFEE, name: 'Morningside Coffee', kind: 'brand', country: 'US' },
+	const prods = [];
+	const items = prof.items || [];
+	for (const it of items) {
+		const ent = ENTITIES[it.entity_id];
+		if (!ent) continue;
+		const isCoffee = ent.id === '11111111-1111-4111-8111-111111111111' || ent.id === '22222222-2222-4222-8222-222222222222';
+		if (isCoffee) {
+			prods.push({
+				item_id: it.raw_input,
+				label: ent.name,
+				usage: it.usage || 'weekly',
+				category: 'Coffee',
 				lineage: [
-					{ depth: 0, id: ENTITY_COFFEE, name: 'Morningside Coffee', kind: 'brand', relation: 'brand_of', sources: ['wikidata'], conflict: false },
-					{ depth: 1, id: ENTITY_PARENT, name: 'Halvard Group', kind: 'company', relation: 'subsidiary', sources: ['sec'], conflict: false }
+					{ entity_id: ent.id, name: ent.name, kind: ent.kind },
+					{ entity_id: '22222222-2222-4222-8222-222222222222', name: 'Halvard Group', kind: 'company', relation: 'brand_of' }
 				],
-				group_scores: [],
-				own_scores: [],
-				personal_score: overallScore,
-				uncovered_weight_share: hasAnimal ? 0.25 : 0,
-				by_issue: byIssue.map((b) => ({
-					issue: b.issue,
-					score: b.score,
-					weight: b.weight,
-					coverage: b.score === null ? 'none' : 'good'
-				})),
-				dealbreaker: isDealbreaker,
-				dealbreaker_issues: isDealbreaker ? ['env.pollution'] : [],
-				top_incidents: [
+				incidents: [
 					{
-						id: INCIDENT_1,
+						id: '99999999-9999-4999-8999-999999999999',
 						title: 'Wastewater discharge violations at 3 plants',
-						summary: 'EPA enforcement settlement over industrial discharge.',
 						status: 'settled',
-						severity: 4,
-						announced_on: '2024-03-15',
-						penalty_usd: 4200000,
+						status_phrase: 'Settled',
 						agency: 'EPA',
-						source: 'echo',
-						issues: ['env.pollution'],
-						evidence: [
-							{
-								url: 'https://echo.epa.gov/example-case',
-								quote: 'Penalty $4.2M for wastewater discharge violations.',
-								quote_verified: true
-							}
-						],
-						points: { total: 24, severity_points: 27, status_multiplier: 0.9, recency_factor: 0.99, rollup_weight: 1 }
+						year: 2024,
+						penalty_usd: 4200000,
+						source_url: 'https://echo.epa.gov/example',
+						source_name: 'echo',
+						issues: ['env.pollution']
 					}
 				],
-				political: {
-					cycle: 2026,
-					total_usd: 250000,
-					by_party: { REP: 155000, DEM: 95000 },
-					to_opposed_parties_share: prof.political_prefs?.oppose_parties?.length ? 0.62 : null
+				owner: {
+					entity_id: '22222222-2222-4222-8222-222222222222',
+					name: 'Halvard Group',
+					values: 41,
+					closeness: hasPol ? 14 : null,
+					distance: hasPol ? 86 : null,
+					economy: hasPol ? 38 : null,
+					choices: hasPol ? -28 : null
 				},
-				positive_signals: [],
-				alternatives: [
+				candidates: [
 					{
-						entity: { id: ENTITY_ALT, name: 'Field & Fern Roasters', kind: 'brand', country: 'US' },
-						personal_score: 84,
-						reason: 'Fewer pollution cases on record',
-						positive_signals: []
+						entity_id: '33333333-3333-4333-8333-333333333333',
+						name: 'Field & Fern Roasters',
+						values: 87,
+						closeness: hasPol ? 83 : null,
+						distance: hasPol ? 17 : null,
+						economy: hasPol ? -34 : null,
+						choices: hasPol ? 46 : null
 					}
 				]
+			});
+		} else {
+			prods.push({
+				item_id: it.raw_input,
+				label: ent.name,
+				usage: it.usage || 'weekly',
+				category: 'Phone',
+				lineage: [
+					{ entity_id: ent.id, name: ent.name, kind: ent.kind },
+					{ entity_id: '55555555-5555-4555-8555-555555555555', name: 'Lumen Devices', kind: 'company', relation: 'product_of' }
+				],
+				incidents: [],
+				owner: {
+					entity_id: '55555555-5555-4555-8555-555555555555',
+					name: 'Lumen Devices',
+					values: 63,
+					closeness: hasPol ? 79 : null,
+					distance: hasPol ? 21 : null,
+					economy: hasPol ? -8 : null,
+					choices: hasPol ? 18 : null
+				},
+				candidates: [
+					{
+						entity_id: '66666666-6666-4666-8666-666666666666',
+						name: 'Northwind Mobile',
+						values: 72,
+						closeness: hasPol ? 63 : null,
+						distance: hasPol ? 37 : null,
+						economy: hasPol ? -48 : null,
+						choices: hasPol ? 8 : null
+					}
+				]
+			});
+		}
+	}
+
+	const steps = hasPol ? [0, 25, 50, 75, 100] : [0];
+	const byBalance = {};
+	for (const step of steps) {
+		const p = step / 100;
+		const fitOf = (c) => {
+			if (!hasPol) return c.values;
+			return Math.round((1 - p) * c.values + p * c.closeness);
+		};
+		const swaps = prods.map((pr) => {
+			const best = pr.candidates[0];
+			const oFit = fitOf(pr.owner);
+			const bFit = fitOf(best);
+			const gain = bFit - oFit;
+			return {
+				item_id: pr.item_id,
+				product: pr.label,
+				usage: pr.usage,
+				category: pr.category,
+				kind: gain >= 5 ? 'swap' : 'keep',
+				owner_id: pr.owner.entity_id,
+				owner_name: pr.owner.name,
+				owner_fit: oFit,
+				owner_values: pr.owner.values,
+				owner_closeness: pr.owner.closeness,
+				best: best.entity_id,
+				best_name: best.name,
+				best_fit: bFit,
+				best_values: best.values,
+				best_closeness: best.closeness,
+				gain,
+				fit_basis: hasPol ? 'both' : 'values',
+				others: []
 			};
-		})
+		});
+		const avgFit = swaps.length
+			? Math.round(swaps.reduce((s, x) => s + x.owner_fit, 0) / swaps.length)
+			: null;
+		const avgVal = prods.length
+			? Math.round(prods.reduce((s, x) => s + x.owner.values, 0) / prods.length)
+			: null;
+		const avgPol =
+			hasPol && prods.length
+				? Math.round(prods.reduce((s, x) => s + x.owner.closeness, 0) / prods.length)
+				: null;
+		byBalance[String(step)] = {
+			overall: { fit: avgFit, values: avgVal, closeness: avgPol },
+			swaps,
+			summary: [
+				{
+					text: swaps[0] && swaps[0].kind === 'swap'
+						? `Your best swap: ${swaps[0].product}, from ${swaps[0].owner_name} (${swaps[0].owner_fit}) to ${swaps[0].best_name} (${swaps[0].best_fit}).`
+						: 'Each of your products already fits you well.',
+					refs: ['by_balance.0.swaps[0]']
+				},
+				{
+					text: `Length: ${prof.length || 'short'} quiz.`,
+					refs: ['length']
+				}
+			]
+		};
+	}
+
+	return env({
+		profile_id: prof.id,
+		mode,
+		effective_mode: mode,
+		length: prof.length || 'short',
+		updated_at: prof.updated_at,
+		narrative_version: 3,
+		balance: prof.fit_politics_weight ?? (hasPol ? 0.5 : 0),
+		has_political_position: hasPol,
+		you: me,
+		issue_bars: [
+			{ issue: 'env.pollution', label: 'Pollution', score: 34 },
+			{ issue: 'consumer.product_safety', label: 'Product safety', score: 68 }
+		],
+		parent_concentration: [{ entity_id: '22222222-2222-4222-8222-222222222222', name: 'Halvard Group', share: 1 }],
+		products: prods,
+		unmatched: [],
+		by_balance: byBalance
+	});
+}
+
+function buildMap(prof) {
+	const rep = buildReport(prof);
+	const mapProducts = rep.products.map((p) => ({
+		id: p.item_id,
+		label: p.label,
+		owner: p.owner.entity_id,
+		alternatives: p.candidates.map((c) => c.entity_id)
+	}));
+	const mapCompanies = [];
+	for (const p of rep.products) {
+		mapCompanies.push({
+			entity_id: p.owner.entity_id,
+			name: p.owner.name,
+			kind: 'owner',
+			product: p.label,
+			economy: p.owner.economy,
+			choices: p.owner.choices,
+			distance: p.owner.distance,
+			values: p.owner.values,
+			placed: p.owner.economy != null && p.owner.choices != null
+		});
+		for (const c of p.candidates) {
+			mapCompanies.push({
+				entity_id: c.entity_id,
+				name: c.name,
+				kind: 'alternative',
+				product: p.label,
+				economy: c.economy,
+				choices: c.choices,
+				distance: c.distance,
+				values: c.values,
+				placed: c.economy != null && c.choices != null
+			});
+		}
+	}
+	return env({
+		profile_id: rep.profile_id,
+		mode: rep.effective_mode,
+		has_political_position: rep.has_political_position,
+		you: rep.you,
+		products: mapProducts,
+		companies: mapCompanies
 	});
 }
 
 const server = http.createServer(async (req, res) => {
 	const u = new URL(req.url, `http://127.0.0.1:${PORT}`);
-	const path = u.pathname;
-	const method = req.method;
+	const p = u.pathname;
 
-	if (path === '/v1/issues' && method === 'GET') {
-		return sendJSON(
+	if (req.method === 'GET' && p === '/v1/quiz') {
+		return send(
 			res,
 			200,
-			envWrap({
-				issues: [
-					{ code: 'labor', name: 'Labor', parent_code: null, description: '', polarity: 'harm', covered_in_v1: true },
-					{ code: 'labor.worker_safety', name: 'Worker safety', parent_code: 'labor', description: '', polarity: 'harm', covered_in_v1: true },
-					{ code: 'labor.wage_theft', name: 'Wage theft', parent_code: 'labor', description: '', polarity: 'harm', covered_in_v1: true },
-					{ code: 'env', name: 'Environment', parent_code: null, description: '', polarity: 'harm', covered_in_v1: true },
-					{ code: 'env.pollution', name: 'Pollution', parent_code: 'env', description: '', polarity: 'harm', covered_in_v1: true },
-					{ code: 'consumer', name: 'Consumers', parent_code: null, description: '', polarity: 'harm', covered_in_v1: true },
-					{ code: 'consumer.product_safety', name: 'Product safety', parent_code: 'consumer', description: '', polarity: 'harm', covered_in_v1: true },
-					{ code: 'gov', name: 'Governance', parent_code: null, description: '', polarity: 'harm', covered_in_v1: true },
-					{ code: 'gov.antitrust', name: 'Antitrust', parent_code: 'gov', description: '', polarity: 'harm', covered_in_v1: true },
-					{ code: 'hr', name: 'Human rights', parent_code: null, description: '', polarity: 'harm', covered_in_v1: false },
-					{ code: 'hr.supply_chain_abuse', name: 'Supply-chain abuse', parent_code: 'hr', description: '', polarity: 'harm', covered_in_v1: false },
-					{ code: 'animals', name: 'Animals', parent_code: null, description: '', polarity: 'harm', covered_in_v1: false },
-					{ code: 'animals.welfare', name: 'Animal welfare', parent_code: 'animals', description: '', polarity: 'harm', covered_in_v1: false }
-				]
+			env({
+				modes: ['values', 'politics', 'both'],
+				values: { questions: QUIZ_VALUES, counts: { short: 5, medium: 8, long: 10 } },
+				politics: { available: true, statements: QUIZ_POLITICS, counts: { short: 6, medium: 8, long: 8 } }
 			})
 		);
 	}
 
-	if (path === '/v1/categories' && method === 'GET') {
-		return sendJSON(
+	if (req.method === 'GET' && p === '/v1/featured_chains') {
+		return send(
 			res,
 			200,
-			envWrap({
-				categories: [
-					{ code: 'coffee', name: 'Coffee', parent_code: 'food' },
-					{ code: 'phone', name: 'Phone', parent_code: 'tech' },
-					{ code: 'bank', name: 'Bank', parent_code: 'finance' }
-				]
-			})
-		);
-	}
-
-	if (path === '/v1/meta/coverage' && method === 'GET') {
-		return sendJSON(
-			res,
-			200,
-			envWrap({
-				ultimate_parents_with_good_coverage: {
-					'env.pollution': 1200,
-					'labor.worker_safety': 900,
-					'consumer.product_safety': 800,
-					'gov.antitrust': 600
-				}
-			})
-		);
-	}
-
-	if (path === '/v1/meta/sources' && method === 'GET') {
-		return sendJSON(
-			res,
-			200,
-			envWrap({
-				stale_count: 0,
-				sources: [
+			env({
+				chains: [
 					{
-						name: 'echo',
-						license: 'Public Domain',
-						attribution: 'EPA ECHO',
-						homepage_url: 'https://echo.epa.gov',
-						schedule_cron: '0 3 * * 0',
-						max_staleness: '168h',
-						phase: 1,
-						enabled: true,
-						last_success_at: '2026-12-07T04:00:00Z',
-						stale: false,
-						counts: { incidents: 136453, ownership_edges: 0, political_flows: 0, ratings: 0 }
+						brand_id: '11111111-1111-4111-8111-111111111111',
+						brand_name: 'Morningside Coffee',
+						parent_id: '22222222-2222-4222-8222-222222222222',
+						parent_name: 'Halvard Group',
+						incident_count: 11,
+						chain: [
+							{ entity_id: '11111111-1111-4111-8111-111111111111', name: 'Morningside Coffee', role: 'Brand', link: 'brand of' },
+							{ entity_id: '22222222-2222-4222-8222-222222222222', name: 'Halvard Group', role: 'Parent company' }
+						]
 					}
 				]
 			})
 		);
 	}
 
-	if (path === '/v1/search' && method === 'GET') {
-		const q = (u.searchParams.get('q') || '').toLowerCase();
-		const all = [
-			{ entity_id: ENTITY_COFFEE, kind: 'brand', name: 'Morningside Coffee', country: 'US', match_confidence: 1.0 },
-			{ entity_id: ENTITY_PARENT, kind: 'company', name: 'Halvard Group', country: 'US', match_confidence: 0.95 },
-			{ entity_id: ENTITY_ALT, kind: 'brand', name: 'Field & Fern Roasters', country: 'US', match_confidence: 0.9 }
-		];
-		const results = all.filter((x) => x.name.toLowerCase().includes(q));
-		return sendJSON(res, 200, envWrap({ query: q, results }));
+	if (req.method === 'GET' && p === '/v1/categories') {
+		return send(
+			res,
+			200,
+			env({
+				categories: [
+					{ code: 'coffee', name: 'Coffee', parent_code: null },
+					{ code: 'electronics', name: 'Phones', parent_code: null }
+				]
+			})
+		);
 	}
 
-	if (path.startsWith('/v1/entities/') && method === 'GET') {
-		const rest = path.slice('/v1/entities/'.length).split('/');
-		const id = rest[0];
-		const sub = rest[1] || '';
+	if (req.method === 'GET' && p === '/v1/issues') {
+		return send(
+			res,
+			200,
+			env({
+				issues: [
+					{ code: 'env.pollution', name: 'Pollution', description: 'Air and water pollution', polarity: 'harm', covered_in_v1: true },
+					{ code: 'consumer.product_safety', name: 'Product safety', description: 'Recalls', polarity: 'harm', covered_in_v1: true },
+					{ code: 'animals.welfare', name: 'Animal welfare', description: 'Animals', polarity: 'harm', covered_in_v1: false }
+				]
+			})
+		);
+	}
+
+	if (req.method === 'GET' && p === '/v1/meta/sources') {
+		return send(
+			res,
+			200,
+			env({
+				stale_count: 0,
+				sources: [
+					{ name: 'echo', license: 'Public domain', attribution: 'US EPA ECHO', homepage_url: 'https://echo.epa.gov', last_success_at: '2026-12-07T00:00:00Z', stale: false, enabled: true },
+					{ name: 'osha', license: 'Public domain', attribution: 'OSHA', homepage_url: 'https://osha.gov', last_success_at: '2026-12-07T00:00:00Z', stale: false, enabled: true },
+					{ name: 'rollcall', license: 'CC BY 4.0', attribution: 'Voteview', homepage_url: 'https://voteview.com', last_success_at: '2026-12-07T00:00:00Z', stale: false, enabled: true }
+				]
+			})
+		);
+	}
+
+	if (req.method === 'GET' && p === '/v1/search') {
+		const q = (u.searchParams.get('q') || '').toLowerCase();
+		const results = Object.values(ENTITIES)
+			.filter((e) => !q || e.name.toLowerCase().includes(q) || q === 'coffee' || q === 'phones')
+			.map((e) => ({ entity_id: e.id, kind: e.kind, name: e.name, country: e.country, match_confidence: 1 }));
+		return send(res, 200, env({ query: q, normalized: q, results }));
+	}
+
+	// Entities
+	const entMatch = p.match(/^\/v1\/entities\/([0-9a-f-]+)(\/.*)?$/);
+	if (req.method === 'GET' && entMatch) {
+		const id = entMatch[1];
+		const sub = entMatch[2] || '';
+		const ent = ENTITIES[id];
+		if (!ent) return problem(res, 404, 'Not found', 'no such entity');
 		if (sub === '') {
-			return sendJSON(
-				res,
-				200,
-				envWrap({
-					entity: {
-						id,
-						kind: id === ENTITY_PARENT ? 'company' : 'brand',
-						name: id === ENTITY_PARENT ? 'Halvard Group' : 'Morningside Coffee',
-						country: 'US',
-						is_public: true,
-						revenue_usd: 14500000000,
-						industry_code: '311920'
-					},
-					identifiers: {},
-					categories: [{ code: 'coffee', name: 'Coffee' }],
-					positive_signals: [],
-					ultimate_parent_id: ENTITY_PARENT
-				})
-			);
+			return send(res, 200, env({ entity: ent, identifiers: {}, categories: [], positive_signals: [], ultimate_parent_id: ent.ultimate_parent_id }));
 		}
-		if (sub === 'lineage') {
-			return sendJSON(
-				res,
-				200,
-				envWrap({
-					entity_id: id,
-					lineage: [
-						{ depth: 0, id: ENTITY_COFFEE, name: 'Morningside Coffee', kind: 'brand', relation: 'brand_of', sources: ['wikidata'], conflict: false },
-						{ depth: 1, id: ENTITY_PARENT, name: 'Halvard Group', kind: 'company', relation: 'subsidiary', sources: ['sec'], conflict: false }
-					],
-					minority_owners: [],
-					ultimate_parent_id: ENTITY_PARENT,
-					has_conflict: false
-				})
-			);
+		if (sub === '/lineage') {
+			return send(res, 200, env({ entity_id: id, lineage: ent.lineage, minority_owners: [], ultimate_parent_id: ent.ultimate_parent_id, has_conflict: false }));
 		}
-		if (sub === 'subsidiaries') {
-			return sendJSON(
-				res,
-				200,
-				envWrap({
-					entity_id: id,
-					depth: 12,
-					subsidiaries: [{ id: ENTITY_COFFEE, name: 'Morningside Coffee', kind: 'brand', depth: 1 }],
-					next_cursor: null
-				})
-			);
+		if (sub === '/subsidiaries') {
+			return send(res, 200, env({ entity_id: id, depth: 1, subsidiaries: [], next_cursor: null }));
 		}
-		if (sub === 'incidents') {
-			return sendJSON(
+		if (sub === '/incidents') {
+			return send(
 				res,
 				200,
-				envWrap({
+				env({
 					entity_id: id,
-					scope: u.searchParams.get('scope') || 'group',
+					scope: 'group',
 					incidents: [
 						{
-							id: INCIDENT_1,
+							id: '99999999-9999-4999-8999-999999999999',
 							title: 'Wastewater discharge violations at 3 plants',
-							summary: 'EPA enforcement settlement.',
+							summary: 'EPA enforcement action',
 							status: 'settled',
-							severity: 4,
-							announced_on: '2024-03-15',
+							severity: 3,
+							announced_on: '2024-03-01',
 							penalty_usd: 4200000,
 							agency: 'EPA',
 							source: 'echo',
 							issues: ['env.pollution'],
-							parties: [{ raw_name: 'Halvard Foods', role: 'respondent', match_status: 'confirmed' }],
-							evidence: [{ url: 'https://echo.epa.gov/example-case', quote: 'Penalty $4.2M', quote_verified: true }],
-							points: { total: 24, severity_points: 27, status_multiplier: 0.9, recency_factor: 0.99, rollup_weight: 1 }
+							evidence: [{ url: 'https://echo.epa.gov/example', quote: 'EPA', quote_verified: true }],
+							points: { total: 4, severity_points: 6, status_multiplier: 0.75, recency_factor: 0.85, rollup_weight: 1 }
 						}
 					],
 					next_cursor: null
 				})
 			);
 		}
-		if (sub === 'scores') {
-			return sendJSON(
+		if (sub === '/scores') {
+			return send(
 				res,
 				200,
-				envWrap({
+				env({
 					entity_id: id,
-					ultimate_parent_id: ENTITY_PARENT,
+					ultimate_parent_id: ent.ultimate_parent_id,
 					own_scores: [],
 					group_scores: [
-						{ issue: 'env.pollution', score: 34, coverage: 'good', incident_count: 11 },
+						{ issue: 'env.pollution', score: 31, coverage: 'good', incident_count: 4 },
 						{ issue: 'animals.welfare', score: null, coverage: 'none', incident_count: 0 }
 					]
 				})
 			);
 		}
-		if (sub === 'political') {
-			return sendJSON(
+		if (sub === '/political') {
+			return send(
 				res,
 				200,
-				envWrap({
+				env({
 					entity_id: id,
-					ultimate_parent_id: ENTITY_PARENT,
+					ultimate_parent_id: ent.ultimate_parent_id,
 					flows: [],
-					summary: { cycle: 2026, total_usd: 250000, by_party: { REP: 155000, DEM: 95000 }, lobbying_by_issue: {}, to_opposed_parties_share: null }
+					summary: { cycle: 2026, total_usd: 100000, by_party: { REP: 60000, DEM: 40000 }, lobbying_total_usd: 50000, to_opposed_parties_share: null }
 				})
 			);
 		}
 	}
 
-	if (path === '/v1/profiles' && method === 'POST') {
-		const body = await readBody(req);
+	// Profiles
+	if (req.method === 'POST' && p === '/v1/profiles') {
+		const body = await readJson(req);
 		const id = crypto.randomUUID();
-		const prof = { id, created_at: new Date().toISOString(), updated_at: new Date().toISOString(), ...body };
-		profiles.set(id, prof);
-		return sendJSON(res, 201, envWrap({ profile: prof, unresolved_items: [] }));
-	}
-
-	if (path.startsWith('/v1/profiles/')) {
-		const rest = path.slice('/v1/profiles/'.length).split('/');
-		const id = rest[0];
-		const sub = rest[1] || '';
-		const prof = profiles.get(id);
-		if (!prof) {
-			return sendJSON(res, 404, { type: 'about:blank', title: 'Not found', status: 404, detail: 'no such profile' });
-		}
-		if (method === 'GET' && sub === '') {
-			return sendJSON(res, 200, envWrap({ profile: prof }));
-		}
-		if (method === 'GET' && sub === 'report') {
-			return sendJSON(res, 200, buildReport(prof));
-		}
-		if (method === 'PATCH' && sub === '') {
-			const body = await readBody(req);
-			Object.assign(prof, body, { updated_at: new Date().toISOString() });
-			profiles.set(id, prof);
-			return sendJSON(res, 200, envWrap({ profile: prof, unresolved_items: [] }));
-		}
-		if (method === 'DELETE' && sub === '') {
-			profiles.delete(id);
-			res.writeHead(204);
-			return res.end();
-		}
-	}
-
-	if (path === '/v1/feedback' && method === 'POST') {
-		const body = await readBody(req);
-		const id = nextReviewId++;
-		reviewQueue.push({
+		const edit_token = crypto.randomBytes(24).toString('base64url');
+		const now = new Date().toISOString();
+		const prof = {
 			id,
-			kind: 'feedback',
-			subject: { feedback_id: id, ...body },
-			status: 'open',
-			created_at: new Date().toISOString()
-		});
-		return sendJSON(res, 201, envWrap({ id, status: 'open', target_kind: body.target_kind, target_id: body.target_id }));
+			edit_token,
+			created_at: now,
+			updated_at: now,
+			mode: body.mode || 'values',
+			length: body.length || 'short',
+			values_answers: body.values_answers || {},
+			politics_answers: body.politics_answers || {},
+			fit_politics_weight: body.fit_politics_weight ?? (body.mode === 'both' ? 0.5 : 0),
+			issue_weights: body.issue_weights || {},
+			dealbreakers: [],
+			items: body.items || []
+		};
+		profiles.set(id, prof);
+		return send(res, 201, env({ profile: prof, edit_token, unresolved_items: [] }));
 	}
 
-	if (path.startsWith('/v1/admin/')) {
-		if (req.headers.authorization !== `Bearer ${ADMIN_TOKEN}`) {
-			return sendJSON(res, 401, { type: 'about:blank', title: 'Unauthorized', status: 401 });
+	const profMatch = p.match(/^\/v1\/profiles\/([0-9a-f-]+)(\/.*)?$/);
+	if (profMatch) {
+		const id = profMatch[1];
+		const sub = profMatch[2] || '';
+		const prof = profiles.get(id);
+		if (!prof) return problem(res, 404, 'Not found', 'no such profile');
+
+		if (req.method === 'GET' && sub === '/report') {
+			return send(res, 200, buildReport(prof));
 		}
-		if (path === '/v1/admin/review' && method === 'GET') {
-			const kind = u.searchParams.get('kind');
-			const open = reviewQueue.filter((it) => it.status === 'open');
-			const openByKind = {};
-			for (const it of open) openByKind[it.kind] = (openByKind[it.kind] || 0) + 1;
-			const items = kind ? open.filter((it) => it.kind === kind) : open;
-			return sendJSON(res, 200, envWrap({ items, next_cursor: null, open_by_kind: openByKind, decided_last_hour: decidedCount }));
+		if (req.method === 'GET' && sub === '/map') {
+			return send(res, 200, buildMap(prof));
 		}
-		if (path.startsWith('/v1/admin/review/') && method === 'POST') {
-			const id = Number(path.split('/').pop());
-			const item = reviewQueue.find((x) => x.id === id);
-			if (!item) return sendJSON(res, 404, { type: 'about:blank', title: 'Not found', status: 404 });
-			const body = await readBody(req);
-			item.status = body.action === 'skip' ? 'skipped' : 'resolved';
-			decidedCount++;
-			return sendJSON(res, 200, envWrap({ id, status: item.status, decision: body }));
-		}
-		if (path === '/v1/admin/unresolved' && method === 'GET') {
-			return sendJSON(res, 200, envWrap({ items: [] }));
-		}
-		if (path === '/v1/admin/llm' && method === 'GET') {
-			return sendJSON(
-				res,
-				200,
-				envWrap({
-					enabled: false,
-					paused: false,
-					hosted_spend_usd_month: 0,
-					hosted_max_usd_per_month: 0,
-					local_tokens_today: 0,
-					local_max_tokens_per_day: 0,
-					queue_depth: 0
-				})
-			);
+		if (sub === '') {
+			const tok = req.headers['x-edit-token'];
+			if (!tok || tok !== prof.edit_token) {
+				return problem(res, 403, 'Forbidden', 'invalid edit token');
+			}
+			if (req.method === 'GET') {
+				return send(res, 200, env({ profile: prof }));
+			}
+			if (req.method === 'PATCH') {
+				const body = await readJson(req);
+				if (body.mode) prof.mode = body.mode;
+				if (body.length) prof.length = body.length;
+				if (body.values_answers) prof.values_answers = body.values_answers;
+				if (body.politics_answers) prof.politics_answers = body.politics_answers;
+				if (body.fit_politics_weight !== undefined) prof.fit_politics_weight = body.fit_politics_weight;
+				if (body.items) prof.items = body.items;
+				prof.updated_at = new Date().toISOString();
+				return send(res, 200, env({ profile: prof, unresolved_items: [] }));
+			}
+			if (req.method === 'DELETE') {
+				profiles.delete(id);
+				res.writeHead(204);
+				return res.end();
+			}
 		}
 	}
 
-	sendJSON(res, 404, { type: 'about:blank', title: 'Not found', status: 404, detail: `no mock route for ${method} ${path}` });
+	if (req.method === 'POST' && p === '/v1/feedback') {
+		const body = await readJson(req);
+		return send(res, 201, env({ id: 1, status: 'open', target_kind: body.target_kind, target_id: body.target_id, created_at: new Date().toISOString() }));
+	}
+
+	return problem(res, 404, 'Not found', `unhandled ${req.method} ${p}`);
 });
 
 server.listen(PORT, '127.0.0.1', () => {

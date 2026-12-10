@@ -111,6 +111,34 @@ paths:
                         type: array
                         items: { $ref: "#/components/schemas/Category" }
 
+  /v1/quiz:
+    get:
+      tags: [catalog]
+      summary: Quiz questions, political statements and available modes
+      description: |
+        Returns the fixed values questions (filtered to issues with good coverage),
+        the political roll-call statements (when the rollcall source is active), and
+        the available quiz modes and question counts per length.
+      operationId: getQuiz
+      responses:
+        "200":
+          description: Quiz definition
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QuizResponse" }
+
+  /v1/featured_chains:
+    get:
+      tags: [catalog]
+      summary: Featured brand ownership chains for the home hero card
+      operationId: getFeaturedChains
+      responses:
+        "200":
+          description: Featured chains
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FeaturedChainsResponse" }
+
   /v1/search:
     get:
       tags: [entities]
@@ -448,9 +476,11 @@ paths:
   /v1/profiles/{id}:
     get:
       tags: [profiles]
-      summary: Read a profile
+      summary: Read a profile (requires X-Edit-Token)
       operationId: getProfile
-      parameters: [{ $ref: "#/components/parameters/ProfileID" }]
+      parameters:
+        - { $ref: "#/components/parameters/ProfileID" }
+        - { $ref: "#/components/parameters/EditToken" }
       responses:
         "200":
           description: The profile
@@ -463,12 +493,16 @@ paths:
                     required: [profile]
                     properties:
                       profile: { $ref: "#/components/schemas/Profile" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
     patch:
       tags: [profiles]
-      summary: Update weights or confirm item candidates
+      summary: Update answers, balance weight or items (requires X-Edit-Token)
       operationId: patchProfile
-      parameters: [{ $ref: "#/components/parameters/ProfileID" }]
+      parameters:
+        - { $ref: "#/components/parameters/ProfileID" }
+        - { $ref: "#/components/parameters/EditToken" }
       requestBody:
         required: true
         content:
@@ -481,27 +515,30 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ProfileResponse" }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
     delete:
       tags: [profiles]
-      summary: Hard delete
+      summary: Hard delete (requires X-Edit-Token)
       operationId: deleteProfile
-      parameters: [{ $ref: "#/components/parameters/ProfileID" }]
+      parameters:
+        - { $ref: "#/components/parameters/ProfileID" }
+        - { $ref: "#/components/parameters/EditToken" }
       responses:
         "204": { description: Deleted }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
 
   /v1/profiles/{id}/report:
     get:
       tags: [profiles]
-      summary: Full report data
+      summary: Full v3 report data with precomputed balance steps
       description: |
-        Everything the report UI needs, with no extra calls. Scores are precomputed,
-        so this endpoint only joins and assembles; it answers in under 500 ms for a
-        profile with 30 items on a warm cache.
-
-        `summary` carries the written analysis, generated from these same numbers by
-        fixed templates. Every sentence lists the payload fields it was built from.
+        Everything the report UI needs, with no extra calls. Scores and company
+        political positions are precomputed, so this endpoint only joins and assembles;
+        it answers in under 300 ms for a profile with 30 items on a warm cache.
       operationId: getReport
       parameters: [{ $ref: "#/components/parameters/ProfileID" }]
       responses:
@@ -510,6 +547,24 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Report" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/profiles/{id}/map:
+    get:
+      tags: [profiles]
+      summary: Alignment map coordinates and product links
+      description: |
+        Returns the user's two-axis political position, the placed and unplaced
+        owners and alternatives from the same computation as `/report`, and the
+        product filter mappings.
+      operationId: getAlignmentMap
+      parameters: [{ $ref: "#/components/parameters/ProfileID" }]
+      responses:
+        "200":
+          description: The alignment map
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AlignmentMap" }
         "404": { $ref: "#/components/responses/NotFound" }
 
   /v1/meta/sources:
@@ -906,6 +961,12 @@ components:
       in: path
       required: true
       schema: { type: string, format: uuid }
+    EditToken:
+      name: X-Edit-Token
+      in: header
+      required: true
+      description: Secret edit token returned once when the profile was created.
+      schema: { type: string }
     ReviewID:
       name: id
       in: path
@@ -938,6 +999,11 @@ components:
           schema: { $ref: "#/components/schemas/Problem" }
     Unauthorized:
       description: A valid admin token is required
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    Forbidden:
+      description: Missing or invalid edit token
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
@@ -1272,6 +1338,28 @@ components:
     ProfileRequest:
       type: object
       properties:
+        mode:
+          type: [string, "null"]
+          enum: [values, politics, both, null]
+        length:
+          type: [string, "null"]
+          enum: [short, medium, long, null]
+        values_answers:
+          type: [object, "null"]
+          additionalProperties: { type: integer, minimum: 0, maximum: 4 }
+        politics_answers:
+          type: [object, "null"]
+          additionalProperties:
+            oneOf:
+              - type: integer
+                minimum: -2
+                maximum: 2
+              - type: string
+                enum: [skip]
+        fit_politics_weight:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 1
         issue_weights:
           type: object
           additionalProperties: { type: number, minimum: 0, maximum: 1 }
@@ -1283,7 +1371,10 @@ components:
               items: { type: string }
         dealbreakers:
           type: array
+          description: Legacy field; ignored for new profiles in v3.
           items: { type: string }
+        replace_items:
+          type: boolean
         items:
           type: array
           maxItems: 100
@@ -1295,13 +1386,31 @@ components:
               entity_id: { type: [string, "null"], format: uuid }
               usage: { type: [string, "null"], enum: [daily, weekly, monthly, rarely, null] }
 
+    PoliticalPosition:
+      type: object
+      properties:
+        economy: { type: [number, "null"] }
+        choices: { type: [number, "null"] }
+        answered_economy: { type: integer }
+        answered_choices: { type: integer }
+
     Profile:
       type: object
-      required: [id, issue_weights, dealbreakers]
+      required: [id, issue_weights, fit_politics_weight]
       properties:
         id: { type: string, format: uuid }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+        mode: { type: [string, "null"], enum: [values, politics, both, null] }
+        length: { type: [string, "null"], enum: [short, medium, long, null] }
+        values_answers:
+          type: [object, "null"]
+          additionalProperties: { type: integer }
+        politics_answers:
+          type: [object, "null"]
+          additionalProperties: {}
+        political_position: { $ref: "#/components/schemas/PoliticalPosition" }
+        fit_politics_weight: { type: number }
         issue_weights:
           type: object
           additionalProperties: { type: number }
@@ -1331,6 +1440,9 @@ components:
           required: [profile, unresolved_items]
           properties:
             profile: { $ref: "#/components/schemas/Profile" }
+            edit_token:
+              type: string
+              description: Returned once on POST /v1/profiles; store on the device for editing and deleting.
             unresolved_items:
               type: array
               items:
@@ -1341,83 +1453,293 @@ components:
                     type: array
                     items: { $ref: "#/components/schemas/Candidate" }
 
+    QuizValueQuestion:
+      type: object
+      required: [id, issue_code, text, lists]
+      properties:
+        id: { type: string }
+        issue_code: { type: string }
+        text: { type: string }
+        lists:
+          type: array
+          items: { type: string, enum: [short, medium, long] }
+
+    QuizPoliticsStatement:
+      type: object
+      required: [id, axis, direction, text, lists]
+      properties:
+        id: { type: string }
+        axis: { type: string, enum: [economy, choices] }
+        direction: { type: integer, enum: [-1, 1] }
+        text: { type: string }
+        lists:
+          type: array
+          items: { type: string, enum: [short, medium, long] }
+
+    QuizResponse:
+      allOf:
+        - $ref: "#/components/schemas/Envelope"
+        - type: object
+          required: [modes, values, politics]
+          properties:
+            modes:
+              type: array
+              items: { type: string, enum: [values, politics, both] }
+            values:
+              type: object
+              required: [questions, counts]
+              properties:
+                questions:
+                  type: array
+                  items: { $ref: "#/components/schemas/QuizValueQuestion" }
+                counts:
+                  type: object
+                  additionalProperties: { type: integer }
+            politics:
+              type: object
+              required: [available, statements, counts]
+              properties:
+                available: { type: boolean }
+                statements:
+                  type: array
+                  items: { $ref: "#/components/schemas/QuizPoliticsStatement" }
+                counts:
+                  type: object
+                  additionalProperties: { type: integer }
+
+    FeaturedChainStep:
+      type: object
+      required: [entity_id, name, role]
+      properties:
+        entity_id: { type: string, format: uuid }
+        name: { type: string }
+        role: { type: string }
+        link: { type: string }
+
+    FeaturedChain:
+      type: object
+      required: [brand_id, brand_name, parent_id, parent_name, incident_count, chain]
+      properties:
+        brand_id: { type: string, format: uuid }
+        brand_name: { type: string }
+        parent_id: { type: string, format: uuid }
+        parent_name: { type: string }
+        incident_count: { type: integer }
+        chain:
+          type: array
+          items: { $ref: "#/components/schemas/FeaturedChainStep" }
+
+    FeaturedChainsResponse:
+      allOf:
+        - $ref: "#/components/schemas/Envelope"
+        - type: object
+          required: [chains]
+          properties:
+            chains:
+              type: array
+              items: { $ref: "#/components/schemas/FeaturedChain" }
+
+    ReportIncidentChip:
+      type: object
+      required: [id, title, status, status_phrase, year]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        status: { type: string }
+        status_phrase: { type: string }
+        agency: { type: [string, "null"] }
+        year: { type: integer }
+        penalty_usd: { type: [number, "null"] }
+        source_url: { type: [string, "null"] }
+        source_name: { type: string }
+        issues:
+          type: array
+          items: { type: string }
+
+    ReportLineageNode:
+      type: object
+      required: [entity_id, name, kind]
+      properties:
+        entity_id: { type: string, format: uuid }
+        name: { type: string }
+        kind: { type: string }
+        relation: { type: string }
+        conflict: { type: boolean }
+
+    CompanyScore:
+      type: object
+      required: [entity_id, name]
+      properties:
+        entity_id: { type: string, format: uuid }
+        name: { type: string }
+        values: { type: [integer, "null"] }
+        closeness: { type: [integer, "null"] }
+        distance: { type: [integer, "null"] }
+        economy: { type: [number, "null"] }
+        choices: { type: [number, "null"] }
+
+    ProductReport:
+      type: object
+      required: [item_id, label, usage, lineage, incidents, owner, candidates]
+      properties:
+        item_id: { type: string }
+        label: { type: string }
+        usage: { type: string }
+        category: { type: string }
+        lineage:
+          type: array
+          items: { $ref: "#/components/schemas/ReportLineageNode" }
+        incidents:
+          type: array
+          items: { $ref: "#/components/schemas/ReportIncidentChip" }
+        owner: { $ref: "#/components/schemas/CompanyScore" }
+        candidates:
+          type: array
+          items: { $ref: "#/components/schemas/CompanyScore" }
+
+    IssueBar:
+      type: object
+      required: [issue, label, score]
+      properties:
+        issue: { type: string }
+        label: { type: string }
+        score: { type: integer }
+
+    OverallScores:
+      type: object
+      properties:
+        fit: { type: [integer, "null"] }
+        values: { type: [integer, "null"] }
+        closeness: { type: [integer, "null"] }
+
+    OtherAlt:
+      type: object
+      required: [entity_id, name]
+      properties:
+        entity_id: { type: string, format: uuid }
+        name: { type: string }
+        fit: { type: [integer, "null"] }
+        values: { type: [integer, "null"] }
+        closeness: { type: [integer, "null"] }
+
+    SwapCard:
+      type: object
+      required: [item_id, product, usage, kind, owner_id, owner_name, gain, fit_basis]
+      properties:
+        item_id: { type: string }
+        product: { type: string }
+        usage: { type: string }
+        category: { type: string }
+        kind: { type: string, enum: [swap, keep, none] }
+        owner_id: { type: string, format: uuid }
+        owner_name: { type: string }
+        owner_fit: { type: [integer, "null"] }
+        owner_values: { type: [integer, "null"] }
+        owner_closeness: { type: [integer, "null"] }
+        best: { type: [string, "null"], format: uuid }
+        best_name: { type: string }
+        best_fit: { type: [integer, "null"] }
+        best_values: { type: [integer, "null"] }
+        best_closeness: { type: [integer, "null"] }
+        gain: { type: integer }
+        fit_basis: { type: string, enum: [both, values, politics, none] }
+        others:
+          type: array
+          items: { $ref: "#/components/schemas/OtherAlt" }
+
+    BalanceStepResult:
+      type: object
+      required: [overall, swaps, summary]
+      properties:
+        overall: { $ref: "#/components/schemas/OverallScores" }
+        swaps:
+          type: array
+          items: { $ref: "#/components/schemas/SwapCard" }
+        summary:
+          type: array
+          items: { $ref: "#/components/schemas/Sentence" }
+
     Report:
       allOf:
         - $ref: "#/components/schemas/Envelope"
         - type: object
-          required: [profile_id, overall, items]
+          required:
+            - profile_id
+            - mode
+            - effective_mode
+            - updated_at
+            - narrative_version
+            - balance
+            - has_political_position
+            - you
+            - issue_bars
+            - parent_concentration
+            - products
+            - unmatched
+            - by_balance
           properties:
             profile_id: { type: string, format: uuid }
-            summary: { $ref: "#/components/schemas/Summary" }
-            best_swaps:
+            mode: { type: string, enum: [values, politics, both] }
+            effective_mode: { type: string, enum: [values, politics, both] }
+            length: { type: string }
+            updated_at: { type: string, format: date-time }
+            narrative_version: { type: integer }
+            balance: { type: number }
+            has_political_position: { type: boolean }
+            you: { $ref: "#/components/schemas/PoliticalPosition" }
+            issue_bars:
               type: array
-              description: The alternatives that would raise the overall score most.
-              items: { $ref: "#/components/schemas/BestSwap" }
-            overall:
+              items: { $ref: "#/components/schemas/IssueBar" }
+            parent_concentration:
+              type: array
+              items: { $ref: "#/components/schemas/ParentShare" }
+            products:
+              type: array
+              items: { $ref: "#/components/schemas/ProductReport" }
+            unmatched:
+              type: array
+              items: { type: string }
+            by_balance:
               type: object
-              required: [personal_score, usage_weighted, dealbreaker_hits, by_issue]
-              properties:
-                personal_score: { type: [number, "null"] }
-                usage_weighted: { type: boolean }
-                uncovered_weight_share: { type: number }
-                dealbreaker_hits: { type: integer }
-                issues_ok:
-                  type: integer
-                  description: Weighted issues whose usage-weighted score is 50 or above.
-                issues_total:
-                  type: integer
-                  description: Weighted issues counted, covered or not.
-                parent_concentration:
-                  type: array
-                  items: { $ref: "#/components/schemas/ParentShare" }
-                by_issue:
-                  type: array
-                  items:
-                    type: object
-                    properties:
-                      issue: { type: string }
-                      score: { type: [number, "null"] }
-                      weight: { type: number }
-                      uncovered_items: { type: integer }
-            items:
+              additionalProperties: { $ref: "#/components/schemas/BalanceStepResult" }
+
+    AlignmentMap:
+      allOf:
+        - $ref: "#/components/schemas/Envelope"
+        - type: object
+          required: [profile_id, mode, has_political_position, you, products, companies]
+          properties:
+            profile_id: { type: string, format: uuid }
+            mode: { type: string }
+            has_political_position: { type: boolean }
+            you: { $ref: "#/components/schemas/PoliticalPosition" }
+            products:
               type: array
               items:
                 type: object
-                required: [raw_input]
+                required: [id, label, owner, alternatives]
                 properties:
-                  raw_input: { type: string }
-                  usage: { type: [string, "null"] }
-                  unresolved: { type: boolean }
-                  entity: { $ref: "#/components/schemas/EntityRef" }
-                  lineage:
-                    type: array
-                    items: { $ref: "#/components/schemas/LineageStep" }
-                  group_scores:
-                    type: array
-                    items: { $ref: "#/components/schemas/IssueScore" }
-                  own_scores:
-                    type: array
-                    items: { $ref: "#/components/schemas/IssueScore" }
-                  personal_score: { type: [number, "null"] }
-                  uncovered_weight_share: { type: number }
-                  by_issue:
-                    type: array
-                    items:
-                      type: object
-                  dealbreaker: { type: boolean }
-                  dealbreaker_issues:
-                    type: array
-                    items: { type: string }
-                  top_incidents:
-                    type: array
-                    items: { $ref: "#/components/schemas/Incident" }
-                  political: { $ref: "#/components/schemas/PoliticalSummary" }
-                  positive_signals:
-                    type: array
-                    items: { $ref: "#/components/schemas/Rating" }
+                  id: { type: string }
+                  label: { type: string }
+                  owner: { type: string, format: uuid }
                   alternatives:
                     type: array
-                    items: { $ref: "#/components/schemas/Alternative" }
+                    items: { type: string, format: uuid }
+            companies:
+              type: array
+              items:
+                type: object
+                required: [entity_id, name, kind, product, placed]
+                properties:
+                  entity_id: { type: string, format: uuid }
+                  name: { type: string }
+                  kind: { type: string, enum: [owner, alternative] }
+                  product: { type: string }
+                  economy: { type: [number, "null"] }
+                  choices: { type: [number, "null"] }
+                  distance: { type: [integer, "null"] }
+                  values: { type: [integer, "null"] }
+                  placed: { type: boolean }
 
     SourceStatus:
       type: object
@@ -1488,8 +1810,9 @@ components:
 
     ParentShare:
       type: object
-      required: [name, share]
+      required: [entity_id, name, share]
       properties:
+        entity_id: { type: string, format: uuid }
         name: { type: string }
         share:
           type: number

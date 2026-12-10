@@ -1,5 +1,5 @@
-import { error, redirect } from '@sveltejs/kit';
-import type { Actions, PageServerLoad } from './$types';
+import { error } from '@sveltejs/kit';
+import type { PageServerLoad } from './$types';
 import { createServerApi } from '$lib/server/api';
 
 export const load: PageServerLoad = async ({ params, fetch }) => {
@@ -19,14 +19,4 @@ export const load: PageServerLoad = async ({ params, fetch }) => {
 		profileId: params.id,
 		report: data
 	};
-};
-
-export const actions: Actions = {
-	delete: async ({ params, fetch }) => {
-		const api = createServerApi(fetch);
-		await api.DELETE('/v1/profiles/{id}', {
-			params: { path: { id: params.id } }
-		});
-		throw redirect(303, '/?deleted=1');
-	}
 };

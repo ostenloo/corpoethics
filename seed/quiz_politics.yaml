@@ -1,0 +1,257 @@
+# Fixed political quiz statements (spec v3).
+# Axes (never labeled left/right in the UI):
+#   economy: -100 = More active government, +100 = More market-led
+#   choices: +100 = Fewer government rules on personal choices, -100 = More government rules on personal choices
+#
+# Balance rules (enforced by internal/seed/quiz_test.go):
+#   - Per list (short/medium/long), on each axis, |count(+1) - count(-1)| <= 1.
+#   - Per list, wording lean splits evenly: lean a == lean b (3/3, 6/6, 10/10).
+#   - Every active statement maps to 1-3 recorded congressional roll-call votes.
+#
+# Roll calls below are real recorded House/Senate votes from the 117th-118th Congresses.
+# Run `ce politics map` / `ce politics review` to refresh or review mappings via LLM batch job.
+statements:
+  # --- Short (6): economy 2+/1-, choices 1+/2-; lean 3a / 3b ---
+  - id: corp_tax
+    text: "Corporate tax rates should stay low to encourage investment."
+    topic: Taxes
+    axis: economy
+    agree_direction: 1
+    lean: b
+    lists: [short, medium, long]
+    votes:
+      - { congress: 117, chamber: house, roll: 420, yea_means: disagree }   # Inflation Reduction Act 15% corporate minimum tax
+      - { congress: 117, chamber: senate, roll: 325, yea_means: disagree }  # Inflation Reduction Act passage
+
+  - id: min_wage
+    text: "The federal minimum wage should be raised."
+    topic: Labor
+    axis: economy
+    agree_direction: -1
+    lean: a
+    lists: [short, medium, long]
+    votes:
+      - { congress: 117, chamber: senate, roll: 74, yea_means: agree }      # Sanders amendment to raise federal minimum wage to $15
+      - { congress: 116, chamber: house, roll: 496, yea_means: agree }      # Raise the Wage Act
+
+  - id: health_private
+    text: "Health insurance should be left mostly to the private market."
+    topic: Healthcare
+    axis: economy
+    agree_direction: 1
+    lean: b
+    lists: [short, medium, long]
+    votes:
+      - { congress: 117, chamber: house, roll: 420, yea_means: disagree }   # ACA subsidy extension (IRA)
+      - { congress: 118, chamber: house, roll: 277, yea_means: agree }      # CHOICE Arrangement Act (private health coverage)
+
+  - id: abortion
+    text: "Abortion should be legal in most cases."
+    topic: Abortion
+    axis: choices
+    agree_direction: 1
+    lean: a
+    lists: [short, medium, long]
+    votes:
+      - { congress: 117, chamber: house, roll: 360, yea_means: agree }      # Women's Health Protection Act of 2022
+      - { congress: 117, chamber: senate, roll: 170, yea_means: agree }     # Women's Health Protection Act cloture
+
+  - id: background
+    text: "All gun purchases should require a background check."
+    topic: Guns
+    axis: choices
+    agree_direction: -1
+    lean: a
+    lists: [short, medium, long]
+    votes:
+      - { congress: 117, chamber: house, roll: 75, yea_means: agree }       # Bipartisan Background Checks Act (H.R. 8)
+      - { congress: 117, chamber: senate, roll: 242, yea_means: agree }     # Bipartisan Safer Communities Act
+
+  - id: marijuana
+    text: "Marijuana should stay illegal under federal law."
+    topic: Drug policy
+    axis: choices
+    agree_direction: -1
+    lean: b
+    lists: [short, medium, long]
+    votes:
+      - { congress: 117, chamber: house, roll: 107, yea_means: disagree }   # MORE Act (federal cannabis decriminalization)
+
+  # --- Medium additions (+6 => 12): economy 4+/4-, choices 2+/2-; lean 6a / 6b ---
+  - id: drug_prices
+    text: "The government should negotiate or cap prescription drug prices."
+    topic: Healthcare
+    axis: economy
+    agree_direction: -1
+    lean: a
+    lists: [medium, long]
+    votes:
+      - { congress: 117, chamber: house, roll: 420, yea_means: agree }      # IRA Medicare drug price negotiation
+      - { congress: 117, chamber: senate, roll: 325, yea_means: agree }     # IRA passage
+
+  - id: dereg
+    text: "Federal regulations on businesses should be reduced."
+    topic: Regulation
+    axis: economy
+    agree_direction: 1
+    lean: b
+    lists: [medium, long]
+    votes:
+      - { congress: 118, chamber: house, roll: 265, yea_means: agree }      # REINS Act of 2023
+
+  - id: climate
+    text: "The government should do more to cut greenhouse-gas emissions, even if energy costs go up."
+    topic: Energy and climate
+    axis: economy
+    agree_direction: -1
+    lean: a
+    lists: [medium, long]
+    votes:
+      - { congress: 117, chamber: house, roll: 420, yea_means: agree }      # IRA clean energy & climate provisions
+      - { congress: 117, chamber: senate, roll: 325, yea_means: agree }     # IRA passage
+
+  - id: oil_gas
+    text: "The U.S. should expand oil and gas drilling."
+    topic: Energy and climate
+    axis: economy
+    agree_direction: 1
+    lean: b
+    lists: [medium, long]
+    votes:
+      - { congress: 118, chamber: house, roll: 182, yea_means: agree }      # Lower Energy Costs Act (H.R. 1)
+
+  - id: tariffs
+    text: "Tariffs on imported goods should be raised to protect U.S. industry."
+    topic: Trade
+    axis: economy
+    agree_direction: -1
+    lean: b
+    lists: [medium, long]
+    votes:
+      - { congress: 118, chamber: house, roll: 202, yea_means: agree }      # H.J.Res. 39 (reimpose solar tariffs)
+      - { congress: 118, chamber: senate, roll: 109, yea_means: agree }     # H.J.Res. 39 passage
+
+  - id: marriage
+    text: "Same-sex marriage should be protected by federal law."
+    topic: Marriage
+    axis: choices
+    agree_direction: 1
+    lean: a
+    lists: [medium, long]
+    votes:
+      - { congress: 117, chamber: house, roll: 513, yea_means: agree }      # Respect for Marriage Act final passage
+      - { congress: 117, chamber: senate, roll: 362, yea_means: agree }     # Respect for Marriage Act passage
+
+  # --- Long additions (+8 => 20): economy 7+/7-, choices 3+/3-; lean 10a / 10b ---
+  - id: unions
+    text: "It should be easier for workers to form unions."
+    topic: Labor
+    axis: economy
+    agree_direction: -1
+    lean: a
+    lists: [long]
+    votes:
+      - { congress: 117, chamber: house, roll: 70, yea_means: agree }       # Protecting the Right to Organize (PRO) Act
+
+  - id: big_tech
+    text: "Large tech companies should face stricter rules, or be broken up."
+    topic: Technology
+    axis: economy
+    agree_direction: -1
+    lean: a
+    lists: [long]
+    votes:
+      - { congress: 117, chamber: house, roll: 460, yea_means: agree }      # Merger Filing Fee Modernization Act
+
+  - id: deficit
+    text: "Federal spending should be cut to reduce the deficit."
+    topic: Budget
+    axis: economy
+    agree_direction: 1
+    lean: b
+    lists: [long]
+    votes:
+      - { congress: 118, chamber: house, roll: 199, yea_means: agree }      # Limit, Save, Grow Act of 2023
+
+  - id: ai_rules
+    text: "AI development should be more strictly regulated."
+    topic: Technology
+    axis: economy
+    agree_direction: -1
+    lean: a
+    lists: [long]
+    votes:
+      - { congress: 118, chamber: house, roll: 86, yea_means: agree }       # Protecting Americans from Foreign Adversary Controlled Applications / platform regulation
+
+  - id: student_loans
+    text: "The government should not cancel student loan debt."
+    topic: Education
+    axis: economy
+    agree_direction: 1
+    lean: b
+    lists: [long]
+    votes:
+      - { congress: 118, chamber: house, roll: 234, yea_means: agree }      # H.J.Res. 45 (disapprove student debt cancellation)
+      - { congress: 118, chamber: senate, roll: 135, yea_means: agree }     # H.J.Res. 45 passage
+
+  - id: high_earners
+    text: "Income taxes on high earners should be cut."
+    topic: Taxes
+    axis: economy
+    agree_direction: 1
+    lean: b
+    lists: [long]
+    votes:
+      - { congress: 118, chamber: house, roll: 24, yea_means: agree }       # Family and Small Business Taxpayer Protection Act
+
+  - id: concealed_carry
+    text: "People should be able to carry a concealed handgun without a permit."
+    topic: Guns
+    axis: choices
+    agree_direction: 1
+    lean: b
+    lists: [long]
+    votes:
+      - { congress: 118, chamber: house, roll: 252, yea_means: agree }      # H.J.Res. 44 (block ATF pistol-brace rule)
+
+  - id: assault_ban
+    text: "Assault-style weapons should be banned."
+    topic: Guns
+    axis: choices
+    agree_direction: -1
+    lean: a
+    lists: [long]
+    votes:
+      - { congress: 117, chamber: house, roll: 410, yea_means: agree }      # Assault Weapons Ban of 2022 (H.R. 1808)
+
+# Reserve statements used by the statement-mapping job if an active statement fails
+# self-check or sanity checks, keeping list balance rules intact.
+reserve:
+  - id: reserve_paid_leave
+    text: "Employers should be required to offer paid family and medical leave."
+    topic: Labor
+    axis: economy
+    agree_direction: -1
+    lean: a
+    votes: []
+  - id: reserve_estate_tax
+    text: "The federal estate tax should be repealed."
+    topic: Taxes
+    axis: economy
+    agree_direction: 1
+    lean: b
+    votes: []
+  - id: reserve_contraception
+    text: "Access to contraception should be protected by federal law."
+    topic: Healthcare
+    axis: choices
+    agree_direction: 1
+    lean: a
+    votes: []
+  - id: reserve_school_vouchers
+    text: "Public funds should be available for private school vouchers."
+    topic: Education
+    axis: choices
+    agree_direction: 1
+    lean: b
+    votes: []

@@ -25,6 +25,7 @@ import (
 	"github.com/ostenloo/corpoethics/internal/sources/off"
 	"github.com/ostenloo/corpoethics/internal/sources/openfda"
 	"github.com/ostenloo/corpoethics/internal/sources/opensanctions"
+	"github.com/ostenloo/corpoethics/internal/sources/rollcall"
 	"github.com/ostenloo/corpoethics/internal/sources/sec"
 	"github.com/ostenloo/corpoethics/internal/sources/wikidata"
 )
@@ -64,6 +65,7 @@ var builders = []struct {
 	{"opensanctions", func(b *sources.Base, l *slog.Logger) sources.Source { return opensanctions.New(b, l) }, false},
 	{"nlrb", func(b *sources.Base, l *slog.Logger) sources.Source { return nlrb.New(b, l) }, false},
 	{"hhs_ocr", func(b *sources.Base, l *slog.Logger) sources.Source { return hhsocr.New(b, l) }, false},
+	{"rollcall", func(b *sources.Base, l *slog.Logger) sources.Source { return rollcall.New(b, l) }, false},
 }
 
 // Build constructs one adapter by name.

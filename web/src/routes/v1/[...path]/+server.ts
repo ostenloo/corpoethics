@@ -27,6 +27,8 @@ const proxy: RequestHandler = async ({ params, request, url, fetch }) => {
 	if (ct) headers.set('content-type', ct);
 	const inm = request.headers.get('if-none-match');
 	if (inm) headers.set('if-none-match', inm);
+	const editToken = request.headers.get('x-edit-token');
+	if (editToken) headers.set('x-edit-token', editToken);
 
 	const init: RequestInit = {
 		method: request.method,

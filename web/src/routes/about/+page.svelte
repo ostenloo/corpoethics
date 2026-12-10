@@ -1,51 +1,40 @@
-<script lang="ts">
-	import Header from '$lib/components/Header.svelte';
-</script>
-
 <svelte:head>
-	<title>How scores work — Corpoethics</title>
-	<meta
-		name="description"
-		content="How Corpoethics traces brand ownership, collects public enforcement records, and computes transparent corporate scores."
-	/>
+	<title>How scores work · corpoethics</title>
 </svelte:head>
 
-<Header active="about" />
-
-<main id="main-content" class="container about-main">
+<main class="about-main">
 	<section class="intro">
-		<h1>How scores work</h1>
-		<p class="lead">
+		<h1 class="display about-h1">How scores work</h1>
+		<p class="about-lead">
 			Corpoethics traces each brand to the company that owns it, collects that company’s public
 			enforcement records, and turns them into a score you can check line by line.
 		</p>
 	</section>
 
-	<section class="callout" aria-label="No data rule">
-		<div class="callout-title">No data is not the same as clean.</div>
-		<p class="callout-body">
-			When no source covers an issue for a company, we show “not enough data”, never a perfect
-			score.
+	<section class="callout">
+		<div class="display callout-h">We only score what we can show.</div>
+		<p class="callout-p">
+			If no public records cover an issue yet, we don’t ask about it and don’t score it. It appears
+			once a source arrives.
 		</p>
 	</section>
 
-	<section class="block">
-		<h2>1. Who owns what</h2>
+	<section class="sec">
+		<h2 class="display sec-h">1. Who owns what</h2>
 		<p>
-			Ownership comes from SEC filings (subsidiary lists), the global LEI register, Wikidata and
-			Open Food Facts, in that order of trust. When they disagree, the more official source wins and
-			a person reviews the conflict. Minority stakes and index funds don’t count toward a company’s
-			score.
+			Ownership comes from SEC filings (subsidiary lists), Wikidata and Open Food Facts, in that
+			order of trust. When they disagree, the more official source wins and a person reviews the
+			conflict. Minority stakes and index funds don’t count toward a company’s score.
 		</p>
 	</section>
 
-	<section class="block">
-		<h2>2. What counts as an incident</h2>
+	<section class="sec">
+		<h2 class="display sec-h">2. What counts as an incident</h2>
 		<p>
 			An incident is a public record: a fine, settlement, conviction, recall or formal charge from a
 			government agency or court. Each one links to its source. We give each a severity from 1 to 5:
 		</p>
-		<div class="card table-wrap">
+		<div class="table-wrap">
 			<table>
 				<thead>
 					<tr>
@@ -79,8 +68,8 @@
 		</div>
 	</section>
 
-	<section class="block">
-		<h2>3. Outcome and age matter</h2>
+	<section class="sec">
+		<h2 class="display sec-h">3. Outcome and age matter</h2>
 		<p>
 			A conviction counts fully, a settlement a little less, a charge less again, and an allegation
 			least. Dismissed cases are shown but never counted. Older incidents fade, losing half their
@@ -88,8 +77,8 @@
 		</p>
 	</section>
 
-	<section class="block">
-		<h2>4. Fair comparisons</h2>
+	<section class="sec">
+		<h2 class="display sec-h">4. Fair comparisons</h2>
 		<p>
 			Big companies have more records just by being big, so we adjust for size and compare each
 			company only with others in its industry. Incidents from before a company bought a brand count
@@ -97,34 +86,55 @@
 		</p>
 	</section>
 
-	<section class="block">
-		<h2>5. Your score</h2>
+	<section class="sec">
+		<h2 class="display sec-h">5. Your values match</h2>
 		<p>
-			Your report weights each issue by how much you said it matters, and each product by how often
-			you use it. Dealbreakers flag any company with a serious, resolved case on that issue.
-			Political spending is shown as amounts only, and only if you ask.
+			Each issue counts by how much you said it matters, from “Not at all” (doesn’t count) to “Top
+			priority” (counts fully). Each product counts by how often you use it. Values match compares
+			the record of the company behind each product with those priorities, 0–100.
+		</p>
+	</section>
+
+	<section class="sec">
+		<h2 class="display sec-h">6. Where you stand politically</h2>
+		<p>
+			Your answers place you on two scales: the government’s role in the economy, and how many rules
+			government sets on personal choices. A company is placed on the same scales by how the
+			lawmakers it funds voted on those same questions, weighted by how much money each one got.
+			Political closeness is 100 minus the distance between you and the company. We never label
+			anyone left or right, and neither end of a scale is better.
+		</p>
+	</section>
+
+	<section class="sec">
+		<h2 class="display sec-h">7. Fit and swaps</h2>
+		<p>
+			Fit blends values match and political closeness using the balance you choose on your report,
+			from all values to all politics. Suggested swaps are the alternatives with the highest fit for
+			you, so changing the balance can change the advice.
 		</p>
 	</section>
 
 	<section class="limits">
-		<h2>Limits and corrections</h2>
+		<h2 class="display limits-h">Limits and corrections</h2>
 		<p>
-			Coverage is strongest for US companies and federal records. Some issues, like animal welfare
-			and tax, have little structured data yet. Spot a mistake? Use “Report an error” on any page,
-			and a person will review it. Every source and its freshness is listed on the
-			<a href="/sources">Sources</a> page.
+			Coverage is strongest for US companies and federal records. Issues without live records aren’t
+			asked about or scored yet. A company’s political position reflects where its money went, not
+			what it says, and because lawmakers mostly vote along party lines, companies tend to cluster.
+			Spot a mistake? Use “Report an error” on any company or report page, and a person will review
+			it. Every source and its freshness is listed on the <a href="/sources">Sources</a> page.
 		</p>
 	</section>
 </main>
 
 <style>
 	.about-main {
-		max-width: var(--max-w-narrow);
-		padding-top: 48px;
-		padding-bottom: 72px;
+		max-width: 760px;
+		margin: 0 auto;
+		padding: 56px 24px 72px;
 		display: flex;
 		flex-direction: column;
-		gap: 34px;
+		gap: 36px;
 		font-size: 16px;
 		line-height: 1.6;
 	}
@@ -135,50 +145,49 @@
 		gap: 14px;
 	}
 
-	h1 {
-		font-size: clamp(32px, 5vw, 44px);
+	.about-h1 {
+		font-size: clamp(34px, 4.5vw, 44px);
 		line-height: 1.05;
-		letter-spacing: -1px;
 	}
 
-	.lead {
+	.about-lead {
 		font-size: 18px;
-		color: var(--ink-secondary);
+		color: var(--ink-2);
 	}
 
 	.callout {
-		background: var(--invert-bg);
-		color: var(--invert-fg);
-		border-radius: var(--radius-lg);
+		background: var(--mustard-soft);
+		border: 2px solid var(--ink);
+		border-radius: 16px;
 		padding: 24px;
 		display: flex;
 		flex-direction: column;
 		gap: 6px;
 	}
 
-	.callout-title {
-		font-family: var(--font-display);
+	.callout-h {
 		font-size: 22px;
-		font-weight: 700;
 	}
 
-	.callout-body {
+	.callout-p {
 		font-size: 15px;
-		color: var(--invert-muted);
+		color: var(--ink-2);
 	}
 
-	.block {
+	.sec {
 		display: flex;
 		flex-direction: column;
 		gap: 12px;
 	}
 
-	h2 {
+	.sec-h {
 		font-size: 26px;
-		letter-spacing: -0.3px;
 	}
 
 	.table-wrap {
+		background: var(--card);
+		border: 1.5px solid var(--line);
+		border-radius: 12px;
 		overflow-x: auto;
 	}
 
@@ -189,35 +198,37 @@
 		line-height: 1.45;
 	}
 
-	th {
+	thead tr {
 		text-align: left;
-		color: var(--ink-muted);
+		color: var(--muted);
 		font-size: 12px;
-		font-weight: 600;
-		padding: 10px 14px;
 	}
 
+	th,
 	td {
 		padding: 10px 14px;
-		border-top: 1px solid var(--divider);
 	}
 
-	td.sev {
-		font-weight: 600;
-		width: 80px;
+	tbody tr {
+		border-top: 1px solid var(--fill);
+	}
+
+	.sev {
+		font-weight: 700;
+		width: 72px;
 	}
 
 	.limits {
-		border-top: 1px solid var(--border);
+		border-top: 1px solid var(--line);
 		padding-top: 24px;
 		display: flex;
 		flex-direction: column;
 		gap: 8px;
-		color: var(--ink-secondary);
+		color: var(--ink-2);
 		font-size: 15px;
 	}
 
-	.limits h2 {
+	.limits-h {
 		font-size: 20px;
 	}
 </style>

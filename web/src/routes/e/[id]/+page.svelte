@@ -1,184 +1,212 @@
 <script lang="ts">
-	import Header from '$lib/components/Header.svelte';
-	import StatusChip from '$lib/components/StatusChip.svelte';
-	import PoliticalChart from '$lib/components/PoliticalChart.svelte';
-	import ReportErrorModal from '$lib/components/ReportErrorModal.svelte';
+	import { goto } from '$app/navigation';
+	import { page } from '$app/stores';
 	import {
+		formatFullDate,
 		formatKind,
 		formatShortDate,
 		formatUSD,
 		humanizeIssue,
 		humanizeSource,
-		scoreTone
+		statusMeta
 	} from '$lib/format';
+	import ReportErrorModal from '$lib/components/ReportErrorModal.svelte';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
 
-	let entity = $derived(data.entity);
-	let isUltimate = $derived(data.ultimateParentId === entity.id);
+	const entity = $derived(data.entity);
+	const isUltimate = $derived(data.ultimateParentId === entity.id);
 
 	let errorModalOpen = $state(false);
-	let errorTargetKind = $state<'entity' | 'incident'>('entity');
-	let errorTargetId = $state('');
-	let errorTargetLabel = $state('');
+	let issueFilter = $state('');
 
-	function openError(kind: 'entity' | 'incident', id: string, label: string) {
-		errorTargetKind = kind;
-		errorTargetId = id;
-		errorTargetLabel = label;
-		errorModalOpen = true;
+	$effect(() => {
+		issueFilter = data.filters.issue || '';
+	});
+
+	// Spec v3: Omit every issue with coverage: none or null score (never show "Not enough data").
+	const coveredScores = $derived(
+		(data.scores ?? []).filter((s) => s.coverage !== 'none' && s.score !== null && s.score !== undefined)
+	);
+
+	const issueLabelByCode = $derived.by(() => {
+		const m: Record<string, string> = {};
+		for (const iss of data.issues ?? []) m[iss.code] = iss.name;
+		return m;
+	});
+
+	function issueName(code: string): string {
+		return issueLabelByCode[code] || humanizeIssue(code);
 	}
 
-	let tenYearsAgo = $derived.by(() => {
+	function scoreColor(s: number): string {
+		if (s < 50) return 'var(--orange)';
+		if (s < 70) return 'var(--ink)';
+		return 'var(--olive)';
+	}
+
+	function chipToneClass(status: string): string {
+		const m = statusMeta(status);
+		if (m.tone === 'danger') return 'chip-rust';
+		if (m.tone === 'warn') return 'chip-orange';
+		return 'chip-fill';
+	}
+
+	function applyFilter(patch: Record<string, string | null>) {
+		const params = new URLSearchParams($page.url.searchParams);
+		for (const [k, v] of Object.entries(patch)) {
+			if (!v) params.delete(k);
+			else params.set(k, v);
+		}
+		params.delete('cursor');
+		const qs = params.toString();
+		goto(`/e/${entity.id}${qs ? `?${qs}` : ''}`, { keepFocus: true });
+	}
+
+	const tenYearsAgo = $derived.by(() => {
 		const d = new Date();
 		d.setUTCFullYear(d.getUTCFullYear() - 10);
 		return d.toISOString().slice(0, 10);
 	});
 
-	let lobbyingTotal = $derived.by(() => {
-		const lob = data.political?.lobbying_by_issue ?? {};
-		return Object.values(lob).reduce((acc, v) => acc + (v ?? 0), 0);
+	const isLast10 = $derived(Boolean(data.filters.since));
+
+	const polParties = $derived.by(() => {
+		const bp = data.political?.by_party ?? {};
+		const entries = Object.entries(bp)
+			.filter(([, amt]) => amt > 0)
+			.sort((a, b) => b[1] - a[1]);
+		const total = entries.reduce((acc, [, a]) => acc + a, 0);
+		const labels: Record<string, string> = {
+			REP: 'Republican Party',
+			DEM: 'Democratic Party',
+			IND: 'Independent / Other'
+		};
+		return entries.map(([code, amt]) => ({
+			label: labels[code] || code,
+			amount: amt,
+			pct: total > 0 ? Math.round((amt / total) * 100) : 0
+		}));
 	});
 
-	let leafIssues = $derived(data.issues.filter((i) => i.parent_code && i.polarity !== 'directional'));
-
-	function filterUrl(overrides: Record<string, string | null>): string {
-		const params = new URLSearchParams();
-		const base: Record<string, string> = {
-			scope: data.filters.scope,
-			issue: data.filters.issue,
-			status: data.filters.status,
-			since: data.filters.since
-		};
-		for (const [k, v] of Object.entries(overrides)) {
-			if (v === null || v === '') delete base[k];
-			else base[k] = v;
+	const metaBits = $derived.by(() => {
+		const bits: string[] = [];
+		if (data.subsidiaries.length > 0) {
+			bits.push(`${data.subsidiaries.length}${data.subNextCursor ? '+' : ''} subsidiaries & brands`);
 		}
-		for (const [k, v] of Object.entries(base)) {
-			if (v && !(k === 'scope' && v === 'group')) params.set(k, v);
+		if (entity.is_public === true) bits.push('Public company');
+		else if (entity.is_public === false) bits.push('Private company');
+		if (entity.revenue_usd) {
+			bits.push(
+				`Revenue ${formatUSD(entity.revenue_usd)}${entity.revenue_year ? ` (${entity.revenue_year})` : ''}`
+			);
 		}
-		const qs = params.toString();
-		return qs ? `/e/${entity.id}?${qs}` : `/e/${entity.id}`;
-	}
-
-	function scoreColorVar(score: number | null | undefined): string {
-		const t = scoreTone(score);
-		if (t === 'low') return 'var(--warn)';
-		if (t === 'high') return 'var(--accent)';
-		if (t === 'mid') return 'var(--ink)';
-		return 'var(--ink-muted)';
-	}
+		if (entity.employees) {
+			bits.push(`${entity.employees.toLocaleString('en-US')} employees`);
+		}
+		return bits;
+	});
 </script>
 
 <svelte:head>
-	<title>{entity.name} — Corpoethics</title>
-	<meta
-		name="description"
-		content={`Ownership chain, public enforcement records, and per-issue scores for ${entity.name}.`}
-	/>
+	<title>{entity.name} · corpoethics</title>
 </svelte:head>
 
-<Header active="entity" />
-
-<main id="main-content" class="container entity-main">
-	<section class="entity-header">
-		<div class="pill-row">
-			<span class="chip chip-dark">{formatKind(entity.kind)}</span>
+<main class="wrap entity-main">
+	<section class="entity-head">
+		<div class="badge-row">
+			<span class="chip chip-ink">{formatKind(entity.kind)}</span>
 			{#if isUltimate}
-				<span class="chip chip-neutral">Ultimate parent</span>
+				<span class="chip chip-fill">Ultimate parent</span>
 			{/if}
-			{#if entity.industry_code}
-				<span class="chip chip-neutral">NAICS {entity.industry_code}</span>
-			{/if}
+			{#each data.categories.slice(0, 3) as cat (cat.code)}
+				<span class="chip chip-fill">{cat.name}</span>
+			{/each}
 			{#if entity.country}
-				<span class="chip chip-neutral">{entity.country}</span>
-			{/if}
-			{#if entity.corrected_on}
-				<span class="chip chip-strong">Corrected on {entity.corrected_on}</span>
+				<span class="chip chip-fill">{entity.country}</span>
 			{/if}
 		</div>
-
-		<h1>{entity.name}</h1>
-
-		<p class="meta-line">
-			{[
-				entity.is_public === true
-					? 'Public company'
-					: entity.is_public === false
-						? 'Private company'
-						: null,
-				entity.revenue_usd ? `Revenue ${formatUSD(entity.revenue_usd)}` : null,
-				entity.employees ? `${entity.employees.toLocaleString('en-US')} employees` : null,
-				data.subsidiaries.length > 0 ? `${data.subsidiaries.length}+ subsidiaries & brands` : null
-			]
-				.filter(Boolean)
-				.join(' · ') || 'Public corporate profile'}
-			{#if entity.website}
-				· <a href={entity.website} target="_blank" rel="noopener noreferrer">{entity.website}</a>
-			{/if}
-		</p>
+		<h1 class="display entity-h1">{entity.name}</h1>
+		{#if metaBits.length > 0}
+			<p class="entity-meta">{metaBits.join(' · ')}</p>
+		{/if}
 		{#if entity.description}
 			<p class="entity-desc">{entity.description}</p>
 		{/if}
 	</section>
 
-	<div class="two-col">
+	<div class="entity-grid">
+		<!-- Main column -->
 		<div class="main-col">
 			<!-- Ownership -->
-			<section class="section-stack" id="ownership">
-				<h2>Ownership</h2>
-				<div class="card tree-card">
+			<section class="sec">
+				<h2 class="display sec-h2">Ownership</h2>
+				<div class="card-shadow own-card">
 					{#if data.hasConflict}
 						<div class="conflict-banner">
-							Sources disagree on part of this ownership chain. The highest-authority source is
-							shown while a reviewer resolves the conflict.
+							Sources disagree on part of this ownership chain. The higher-priority filing is used
+							while a person reviews the conflict.
 						</div>
 					{/if}
 
+					<!-- Upward lineage chain -->
 					{#if data.lineage.length > 0}
-						<div class="lineage-tree">
-							{#each data.lineage.slice().reverse() as step, idx (step.id + '-' + idx)}
-								<div class="tree-node" style="margin-left: {Math.min(idx, 6) * 18}px">
-									{#if step.id === entity.id}
-										<span class="node-current">{step.name}</span>
-									{:else}
-										<a href="/e/{step.id}" class="node-link">{step.name}</a>
-									{/if}
-									<span class="node-meta">
-										{[
-											step.relation.replace('_', ' '),
-											step.stake_pct ? `${step.stake_pct}%` : null,
-											step.since ? `since ${step.since.slice(0, 4)}` : null,
-											step.sources?.length
-												? step.sources.map(humanizeSource).join(', ')
-												: null
-										]
-											.filter(Boolean)
-											.join(' · ')}
+						<div class="own-subhead">Owned by</div>
+						<ol class="lineage-list">
+							<li class="lin-step self">
+								<span class="lin-pill current">{entity.name}</span>
+								<span class="lin-meta">{formatKind(entity.kind)}</span>
+							</li>
+							{#each data.lineage as step (step.id + '-' + step.depth)}
+								<li class="lin-step">
+									<span class="lin-arrow" aria-hidden="true">↳</span>
+									<a href="/e/{step.id}" class="lin-pill">{step.name}</a>
+									<span class="lin-meta">
+										{step.relation.replace('_', ' ')}
+										{#if step.stake_pct != null}
+											· {Math.round(step.stake_pct)}%
+										{/if}
+										{#if step.since}
+											· since {step.since.slice(0, 4)}
+										{/if}
+										{#if step.sources?.length}
+											· {step.sources.map(humanizeSource).join(', ')}
+										{/if}
+										{#if step.conflict}
+											· <strong>conflict flagged</strong>
+										{/if}
 									</span>
+								</li>
+							{/each}
+						</ol>
+					{:else}
+						<div class="own-root-row">
+							<span class="lin-pill current">{entity.name}</span>
+							<span class="lin-meta">Top of ownership chain</span>
+						</div>
+					{/if}
+
+					<!-- Minority owners -->
+					{#if data.minorityOwners.length > 0}
+						<div class="minority-box">
+							{#each data.minorityOwners as m (m.id)}
+								<div class="minority-line">
+									Partly owned by <a href="/e/{m.id}">{m.name}</a>
+									{#if m.stake_pct != null}
+										({Math.round(m.stake_pct)}%, not counted in scores)
+									{:else}
+										(minority stake, not counted in scores)
+									{/if}
 								</div>
 							{/each}
 						</div>
-					{:else}
-						<div class="tree-node">
-							<span class="node-current">{entity.name}</span>
-							<span class="node-meta">Independent / no parent company on record</span>
-						</div>
 					{/if}
 
-					{#if data.minorityOwners.length > 0}
-						<div class="minority-note">
-							Minority stakes (not counted in scores):
-							{data.minorityOwners
-								.map((m) => `${m.name}${m.stake_pct ? ` (${m.stake_pct}%)` : ''}`)
-								.join(', ')}
-						</div>
-					{/if}
-
+					<!-- Controlled descendants -->
 					{#if data.subsidiaries.length > 0}
 						<div class="subs-block">
-							<div class="micro-label">Subsidiaries & brands</div>
+							<div class="own-subhead">Subsidiaries and brands</div>
 							<div class="subs-pills">
 								{#each data.subsidiaries as sub (sub.id)}
 									<a href="/e/{sub.id}" class="sub-pill">
@@ -191,10 +219,10 @@
 							</div>
 							{#if data.subNextCursor}
 								<a
-									href={filterUrl({ sub_cursor: data.subNextCursor })}
-									class="btn btn-outline show-more-btn"
+									href="/e/{entity.id}?sub_cursor={encodeURIComponent(data.subNextCursor)}"
+									class="btn btn-secondary btn-sm"
 								>
-									Load more subsidiaries & brands
+									Load more subsidiaries
 								</a>
 							{/if}
 						</div>
@@ -203,63 +231,52 @@
 			</section>
 
 			<!-- Incidents -->
-			<section class="section-stack" id="incidents">
-				<h2>Incidents</h2>
-				<form method="GET" action="/e/{entity.id}" class="filter-bar">
-					<input type="hidden" name="scope" value={data.filters.scope} />
-					{#if data.filters.since}
-						<input type="hidden" name="since" value={data.filters.since} />
-					{/if}
-					<label for="filter-issue" class="filter-label">Issue</label>
-					<select id="filter-issue" name="issue" class="filter-select" value={data.filters.issue}>
+			<section class="sec">
+				<h2 class="display sec-h2">Incidents</h2>
+
+				<div class="filter-bar">
+					<label for="inc-issue" class="filter-label">Issue</label>
+					<select
+						id="inc-issue"
+						class="filter-select"
+						bind:value={issueFilter}
+						onchange={() => applyFilter({ issue: issueFilter || null })}
+					>
 						<option value="">All issues</option>
-						{#each leafIssues as iss (iss.code)}
-							<option value={iss.code}>{iss.name || humanizeIssue(iss.code)}</option>
+						{#each data.issues as iss (iss.code)}
+							<option value={iss.code}>{iss.name}</option>
 						{/each}
 					</select>
 
-					<label for="filter-status" class="sr-only">Status</label>
-					<select id="filter-status" name="status" class="filter-select" value={data.filters.status}>
-						<option value="">All statuses</option>
-						<option value="adjudicated">Found liable</option>
-						<option value="admitted">Pleaded guilty</option>
-						<option value="settled">Settled</option>
-						<option value="charged">Charged</option>
-						<option value="allegation">Alleged</option>
-						<option value="dismissed">Dismissed</option>
-					</select>
-
-					<button type="submit" class="btn btn-outline">Apply</button>
-
-					<a
-						href={filterUrl({ scope: 'group', cursor: null })}
-						class="toggle-pill"
+					<button
+						type="button"
+						class="filter-pill"
 						class:active={data.filters.scope === 'group'}
+						onclick={() => applyFilter({ scope: 'group' })}
 					>
 						Whole group
-					</a>
-					<a
-						href={filterUrl({ scope: 'own', cursor: null })}
-						class="toggle-pill"
+					</button>
+					<button
+						type="button"
+						class="filter-pill"
 						class:active={data.filters.scope === 'own'}
+						onclick={() => applyFilter({ scope: 'own' })}
 					>
 						This company only
-					</a>
-					<a
-						href={filterUrl({
-							since: data.filters.since ? null : tenYearsAgo,
-							cursor: null
-						})}
-						class="toggle-pill"
-						class:active={Boolean(data.filters.since)}
+					</button>
+					<button
+						type="button"
+						class="filter-pill"
+						class:active={isLast10}
+						onclick={() => applyFilter({ since: isLast10 ? null : tenYearsAgo })}
 					>
 						Last 10 years
-					</a>
-				</form>
+					</button>
+				</div>
 
-				<div class="card table-wrap">
+				<div class="card-shadow table-wrap">
 					{#if data.incidents.length === 0}
-						<p class="empty-incidents">No matching public incidents on record for this filter.</p>
+						<div class="empty-inc">No matching enforcement incidents on file.</div>
 					{:else}
 						<table>
 							<thead>
@@ -273,38 +290,35 @@
 							</thead>
 							<tbody>
 								{#each data.incidents as inc (inc.id)}
+									{@const sm = statusMeta(inc.status)}
 									<tr>
-										<td class="nowrap muted">{formatShortDate(inc.announced_on)}</td>
+										<td class="inc-date">{formatShortDate(inc.announced_on)}</td>
 										<td>
 											<div class="inc-title">{inc.title}</div>
 											<div class="inc-sub">
 												{[
-													inc.parties?.[0]?.raw_name,
-													(inc.issues ?? []).map(humanizeIssue).join(', ')
+													inc.agency || humanizeSource(inc.source || ''),
+													(inc.issues ?? []).map(issueName).join(', ')
 												]
 													.filter(Boolean)
 													.join(' · ')}
 											</div>
-											{#if inc.corrected_on}
-												<div class="inc-corrected">Corrected on {inc.corrected_on}</div>
-											{/if}
-											<button
-												type="button"
-												class="inline-flag"
-												onclick={() => openError('incident', inc.id, inc.title)}
-											>
-												Report an error
-											</button>
 										</td>
-										<td><StatusChip status={inc.status} /></td>
-										<td class="num nowrap">{formatUSD(inc.penalty_usd)}</td>
-										<td class="nowrap">
+										<td>
+											<span class="chip {chipToneClass(inc.status)}">{sm.label}</span>
+										</td>
+										<td class="num">{inc.penalty_usd ? formatUSD(inc.penalty_usd) : '—'}</td>
+										<td>
 											{#if inc.evidence?.[0]?.url}
-												<a href={inc.evidence[0].url} target="_blank" rel="noopener noreferrer">
-													{humanizeSource(inc.source ?? 'Source')}
+												<a
+													href={inc.evidence[0].url}
+													target="_blank"
+													rel="noopener noreferrer"
+												>
+													{humanizeSource(inc.source || 'Source')}
 												</a>
 											{:else}
-												{humanizeSource(inc.source ?? '')}
+												{humanizeSource(inc.source || '—')}
 											{/if}
 										</td>
 									</tr>
@@ -316,9 +330,17 @@
 
 				{#if data.incNextCursor}
 					<div>
-						<a href={filterUrl({ cursor: data.incNextCursor })} class="btn btn-outline">
+						<button
+							type="button"
+							class="btn btn-secondary btn-sm"
+							onclick={() => {
+								const params = new URLSearchParams($page.url.searchParams);
+								params.set('cursor', data.incNextCursor || '');
+								goto(`/e/${entity.id}?${params.toString()}`);
+							}}
+						>
 							Next page of incidents →
-						</a>
+						</button>
 					</div>
 				{/if}
 			</section>
@@ -326,60 +348,71 @@
 
 		<!-- Sidebar -->
 		<aside class="side-col">
-			<section class="card side-card">
-				<h2>Scores by issue</h2>
-				<p class="side-sub">0–100 within its industry, higher is cleaner.</p>
-				<div class="score-rows">
-					{#if data.scores.length === 0}
-						<p class="side-sub">Not enough data yet for this entity.</p>
-					{:else}
-						{#each data.scores as s (s.issue)}
+			<!-- Scores by issue (strictly omits coverage: none) -->
+			{#if coveredScores.length > 0}
+				<section class="card-shadow side-card">
+					<h2 class="display side-h2">Scores by issue</h2>
+					<p class="side-sub">0–100 within its industry, higher is cleaner.</p>
+					<div class="score-rows">
+						{#each coveredScores as s (s.issue)}
 							<div class="score-row">
-								<span class="score-issue">{humanizeIssue(s.issue)}</span>
-								<span class="score-val" style="color: {scoreColorVar(s.score)}">
-									{#if s.coverage === 'none' || s.score == null}
-										Not enough data
-									{:else}
-										{Math.round(s.score)}
-									{/if}
+								<span class="score-name">{issueName(s.issue)}</span>
+								<span class="score-num" style="color: {scoreColor(s.score ?? 0)}">
+									{Math.round(s.score ?? 0)}
 								</span>
 							</div>
 						{/each}
+					</div>
+				</section>
+			{/if}
+
+			<!-- Political spending -->
+			{#if data.political && (polParties.length > 0 || (data.political.lobbying_total_usd ?? 0) > 0)}
+				<section class="card-shadow side-card">
+					<h2 class="display side-h2">Political spending</h2>
+					<p class="side-sub">
+						Corporate PAC contributions{data.political.cycle ? `, ${data.political.cycle} cycle` : ''} (FEC).
+					</p>
+					{#each polParties as p (p.label)}
+						<div class="pol-bar-block">
+							<div class="pol-bar-row">
+								<span>{p.label}</span>
+								<strong>{formatUSD(p.amount)}</strong>
+							</div>
+							<div class="pol-track" aria-hidden="true">
+								<div class="pol-fill" style="width: {Math.max(3, p.pct)}%"></div>
+							</div>
+						</div>
+					{/each}
+					{#if (data.political.lobbying_total_usd ?? 0) > 0}
+						<div class="lobby-note">
+							Lobbying: {formatUSD(data.political.lobbying_total_usd)} (Senate LDA)
+						</div>
 					{/if}
-				</div>
-			</section>
+				</section>
+			{/if}
 
-			<section class="card side-card">
-				<h2>Political spending</h2>
-				<p class="side-sub">
-					Corporate PAC contributions{data.political?.cycle ? `, ${data.political.cycle} cycle` : ''}
-					(FEC). Reported factually, never scored.
-				</p>
-				<PoliticalChart
-					byParty={data.political?.by_party ?? {}}
-					cycle={data.political?.cycle}
-					{lobbyingTotal}
-				/>
-			</section>
-
+			<!-- Positive signals -->
 			{#if data.positiveSignals.length > 0}
-				<section class="card side-card">
-					<h2>Certifications & ratings</h2>
-					<p class="side-sub">Shown separately and never used to offset enforcement harms.</p>
-					{#each data.positiveSignals as sig (sig.source + sig.metric)}
+				<section class="card-shadow side-card">
+					<h2 class="display side-h2">Certifications &amp; ratings</h2>
+					<p class="side-sub">Reported separately — never netted against harms.</p>
+					{#each data.positiveSignals as sig (sig.source + '-' + sig.metric)}
 						<div class="score-row">
-							<span>{sig.metric} ({humanizeSource(sig.source)})</span>
-							<strong>{sig.value ?? 'Yes'}</strong>
+							<span class="score-name">{humanizeSource(sig.source)} · {sig.metric}</span>
+							<span class="score-num">
+								{sig.value != null ? sig.value : 'Certified'}
+							</span>
 						</div>
 					{/each}
 				</section>
 			{/if}
 
-			<button
-				type="button"
-				class="text-flag"
-				onclick={() => openError('entity', entity.id, entity.name)}
-			>
+			{#if entity.corrected_on}
+				<p class="corrected-note">Last human correction: {formatFullDate(entity.corrected_on)}</p>
+			{/if}
+
+			<button type="button" class="report-err-link" onclick={() => (errorModalOpen = true)}>
 				Report an error on this page
 			</button>
 		</aside>
@@ -387,10 +420,10 @@
 </main>
 
 <ReportErrorModal
+	targetKind="entity"
+	targetId={entity.id}
+	targetLabel={entity.name}
 	open={errorModalOpen}
-	targetKind={errorTargetKind}
-	targetId={errorTargetId}
-	targetLabel={errorTargetLabel}
 	onClose={() => (errorModalOpen = false)}
 />
 
@@ -400,39 +433,38 @@
 		padding-bottom: 64px;
 		display: flex;
 		flex-direction: column;
-		gap: 28px;
+		gap: 32px;
 	}
 
-	.entity-header {
+	.entity-head {
 		display: flex;
 		flex-direction: column;
 		gap: 10px;
 	}
 
-	.pill-row {
+	.badge-row {
 		display: flex;
 		flex-wrap: wrap;
 		gap: 6px;
 	}
 
-	.entity-header h1 {
-		font-size: clamp(32px, 5vw, 48px);
-		letter-spacing: -1px;
+	.entity-h1 {
+		font-size: clamp(34px, 4.5vw, 48px);
 		line-height: 1.05;
 	}
 
-	.meta-line {
+	.entity-meta {
 		font-size: 15px;
-		color: var(--ink-muted);
+		color: var(--muted);
 	}
 
 	.entity-desc {
-		font-size: 15px;
-		color: var(--ink-secondary);
+		font-size: 16px;
+		color: var(--ink-2);
 		max-width: 720px;
 	}
 
-	.two-col {
+	.entity-grid {
 		display: flex;
 		flex-wrap: wrap;
 		gap: 32px;
@@ -449,22 +481,24 @@
 
 	.side-col {
 		flex: 1 1 300px;
+		min-width: 0;
 		display: flex;
 		flex-direction: column;
-		gap: 20px;
+		gap: 24px;
 	}
 
-	.section-stack {
+	.sec {
 		display: flex;
 		flex-direction: column;
 		gap: 14px;
 	}
 
-	.section-stack h2 {
+	.sec-h2 {
 		font-size: 24px;
 	}
 
-	.tree-card {
+	/* Ownership card */
+	.own-card {
 		padding: 20px;
 		display: flex;
 		flex-direction: column;
@@ -474,75 +508,85 @@
 	.conflict-banner {
 		padding: 10px 14px;
 		border-radius: 10px;
-		background: var(--warn-tint);
-		border: 1px solid var(--warn-border);
-		color: var(--warn-ink);
+		background: var(--orange-soft);
+		color: var(--orange);
 		font-size: 13px;
+		font-weight: 600;
 	}
 
-	.lineage-tree {
+	.own-subhead {
+		font-size: 12px;
+		font-weight: 700;
+		letter-spacing: 0.6px;
+		text-transform: uppercase;
+		color: var(--muted);
+	}
+
+	.lineage-list {
+		list-style: none;
+		padding: 0;
 		display: flex;
 		flex-direction: column;
 		gap: 8px;
 	}
 
-	.tree-node {
+	.lin-step {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
 		gap: 8px;
 	}
 
-	.node-current {
-		font-size: 15px;
-		font-weight: 700;
-		padding: 6px 12px;
-		border-radius: 8px;
-		background: var(--invert-bg);
-		color: var(--invert-fg);
+	.lin-arrow {
+		color: var(--control);
+		margin-left: 8px;
 	}
 
-	.node-link {
-		font-size: 15px;
+	.lin-pill {
+		font-size: 14px;
 		font-weight: 600;
-		padding: 5px 10px;
+		padding: 5px 12px;
 		border-radius: 8px;
-		background: var(--bg-pill);
-		color: var(--ink);
+		background: var(--fill);
 		text-decoration: none;
 	}
 
-	.node-link:hover {
-		background: var(--accent-soft);
-		color: var(--accent-ink);
+	.lin-pill.current {
+		background: var(--ink);
+		color: var(--card);
 	}
 
-	.node-meta {
-		font-size: 12px;
-		color: var(--ink-muted);
-	}
-
-	.minority-note {
+	.lin-meta {
 		font-size: 13px;
-		color: var(--ink-muted);
-		padding-top: 8px;
-		border-top: 1px solid var(--divider);
+		color: var(--muted);
+	}
+
+	.own-root-row {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+	}
+
+	.minority-box {
+		border-top: 1px solid var(--fill);
+		padding-top: 10px;
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+	}
+
+	.minority-line {
+		font-size: 13px;
+		color: var(--muted);
 	}
 
 	.subs-block {
+		border-top: 1px solid var(--fill);
+		padding-top: 14px;
 		display: flex;
 		flex-direction: column;
 		gap: 10px;
-		padding-top: 12px;
-		border-top: 1px solid var(--divider);
-	}
-
-	.micro-label {
-		font-size: 12px;
-		font-weight: 600;
-		letter-spacing: 0.4px;
-		text-transform: uppercase;
-		color: var(--ink-muted);
+		align-items: flex-start;
 	}
 
 	.subs-pills {
@@ -552,31 +596,31 @@
 	}
 
 	.sub-pill {
-		font-size: 13px;
-		padding: 5px 11px;
-		border-radius: var(--radius-pill);
-		border: 1px solid var(--border);
-		color: var(--ink);
-		text-decoration: none;
 		display: inline-flex;
 		align-items: center;
 		gap: 6px;
+		font-size: 13px;
+		font-weight: 500;
+		padding: 5px 11px;
+		border-radius: 999px;
+		border: 1px solid var(--line);
+		background: var(--paper);
+		text-decoration: none;
 	}
 
 	.sub-pill:hover {
-		border-color: var(--accent);
-		background: var(--accent-tint);
+		background: var(--selected-soft);
+		border-color: var(--ink);
+		color: var(--ink);
 	}
 
 	.sub-kind {
 		font-size: 11px;
-		color: var(--ink-muted);
+		color: var(--muted);
+		text-transform: capitalize;
 	}
 
-	.show-more-btn {
-		align-self: flex-start;
-	}
-
+	/* Incidents */
 	.filter-bar {
 		display: flex;
 		flex-wrap: wrap;
@@ -586,46 +630,43 @@
 
 	.filter-label {
 		font-size: 13px;
-		color: var(--ink-muted);
+		color: var(--muted);
 	}
 
 	.filter-select {
 		height: 44px;
 		border-radius: 10px;
-		border: 1px solid var(--border-strong);
-		background: var(--surface);
-		padding: 0 10px;
+		border: 1.5px solid var(--control);
+		background: var(--card);
+		padding: 0 12px;
 		font-size: 14px;
 	}
 
-	.toggle-pill {
+	.filter-pill {
 		height: 44px;
 		padding: 0 14px;
-		border-radius: var(--radius-pill);
-		border: 1px solid var(--border-strong);
-		background: var(--surface);
-		font-size: 13px;
-		font-weight: 500;
+		border-radius: 999px;
+		border: 1.5px solid var(--control);
+		background: var(--card);
 		color: var(--ink);
-		text-decoration: none;
-		display: inline-flex;
-		align-items: center;
+		font-size: 13px;
+		font-weight: 600;
 	}
 
-	.toggle-pill.active {
-		background: var(--invert-bg);
-		border-color: var(--invert-bg);
-		color: var(--invert-fg);
+	.filter-pill.active {
+		background: var(--ink);
+		color: var(--card);
+		border-color: var(--ink);
 	}
 
 	.table-wrap {
 		overflow-x: auto;
 	}
 
-	.empty-incidents {
+	.empty-inc {
 		padding: 24px;
-		color: var(--ink-muted);
 		font-size: 14px;
+		color: var(--muted);
 	}
 
 	table {
@@ -635,40 +676,30 @@
 		min-width: 600px;
 	}
 
-	th {
+	thead tr {
 		text-align: left;
-		color: var(--ink-muted);
+		color: var(--muted);
 		font-size: 12px;
-		font-weight: 600;
-		padding: 12px 12px;
 	}
 
-	th:first-child,
-	td:first-child {
-		padding-left: 16px;
-	}
-
-	th:last-child,
-	td:last-child {
-		padding-right: 16px;
-	}
-
+	th,
 	td {
-		padding: 12px;
-		border-top: 1px solid var(--divider);
+		padding: 12px 14px;
 		vertical-align: top;
+	}
+
+	tbody tr {
+		border-top: 1px solid var(--fill);
 	}
 
 	.num {
 		text-align: right;
-	}
-
-	.nowrap {
 		white-space: nowrap;
 	}
 
-	.muted {
-		color: var(--ink-muted);
+	.inc-date {
+		white-space: nowrap;
+		color: var(--muted);
 	}
 
 	.inc-title {
@@ -677,29 +708,11 @@
 
 	.inc-sub {
 		font-size: 12px;
-		color: var(--ink-muted);
+		color: var(--muted);
 		margin-top: 2px;
 	}
 
-	.inc-corrected {
-		font-size: 11px;
-		color: var(--accent-ink);
-		margin-top: 3px;
-	}
-
-	.inline-flag {
-		border: none;
-		background: transparent;
-		padding: 4px 0 0;
-		font-size: 12px;
-		color: var(--ink-muted);
-		text-decoration: underline;
-	}
-
-	.inline-flag:hover {
-		color: var(--accent);
-	}
-
+	/* Sidebar */
 	.side-card {
 		padding: 20px;
 		display: flex;
@@ -707,13 +720,13 @@
 		gap: 12px;
 	}
 
-	.side-card h2 {
+	.side-h2 {
 		font-size: 20px;
 	}
 
 	.side-sub {
 		font-size: 13px;
-		color: var(--ink-muted);
+		color: var(--muted);
 	}
 
 	.score-rows {
@@ -727,22 +740,66 @@
 		justify-content: space-between;
 		gap: 8px;
 		padding: 8px 0;
-		border-top: 1px solid var(--divider);
+		border-top: 1px solid var(--fill);
+	}
+
+	.score-name {
 		font-size: 14px;
 	}
 
-	.score-val {
-		font-weight: 600;
-		white-space: nowrap;
+	.score-num {
+		font-size: 14px;
+		font-weight: 700;
+		font-variant-numeric: tabular-nums;
 	}
 
-	.text-flag {
+	.pol-bar-block {
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+	}
+
+	.pol-bar-row {
+		display: flex;
+		justify-content: space-between;
+		font-size: 14px;
+	}
+
+	.pol-track {
+		height: 10px;
+		border-radius: 5px;
+		background: var(--fill);
+		overflow: hidden;
+	}
+
+	.pol-fill {
+		height: 100%;
+		border-radius: 5px;
+		background: var(--muted);
+	}
+
+	.lobby-note {
+		font-size: 13px;
+		color: var(--muted);
+	}
+
+	.corrected-note {
+		font-size: 13px;
+		color: var(--muted);
+	}
+
+	.report-err-link {
 		align-self: flex-start;
+		background: none;
 		border: none;
-		background: transparent;
 		padding: 6px 0;
 		font-size: 14px;
-		color: var(--accent);
+		font-weight: 600;
+		color: var(--ink);
 		text-decoration: underline;
+	}
+
+	.report-err-link:hover {
+		color: var(--orange);
 	}
 </style>

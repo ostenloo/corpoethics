@@ -74,6 +74,7 @@ func run() error {
 	deps := jobs.Deps{
 		DB:      store,
 		Scoring: scoring,
+		Seeds:   seeds,
 		Registry: registry.Deps{
 			DB: store, Store: rawStore, Cfg: scoring, Log: log,
 		},
@@ -213,6 +214,22 @@ func periodicJobs(ctx context.Context, store *db.DB, log *slog.Logger) ([]*river
 	}
 	out = append(out, river.NewPeriodicJob(nightlyRetention,
 		func() (river.JobArgs, *river.InsertOpts) { return jobs.CleanupProfilesArgs{}, nil },
+		&river.PeriodicJobOpts{}))
+
+	nightlyPolitics, err := cronSchedule("0 3 * * *")
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, river.NewPeriodicJob(nightlyPolitics,
+		func() (river.JobArgs, *river.InsertOpts) { return jobs.PoliticsPositionsArgs{}, nil },
+		&river.PeriodicJobOpts{}))
+
+	nightlyFeatured, err := cronSchedule("15 3 * * *")
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, river.NewPeriodicJob(nightlyFeatured,
+		func() (river.JobArgs, *river.InsertOpts) { return jobs.FeaturedChainsArgs{}, nil },
 		&river.PeriodicJobOpts{}))
 
 	log.Info("periodic schedules installed", "count", len(out))

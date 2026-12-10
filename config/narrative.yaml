@@ -1,41 +1,11 @@
-# Report analysis templates (spec v2 §D). The summary is generated in Go from the
-# report numbers: fixed sentences, versioned and unit-tested, so it is instant and
-# cannot say anything the data does not.
+# Report analysis templates (spec v3, narrative version 3).
+# Summary bullets are generated in Go from the computed report payload: fixed
+# templates, deterministic and unit-tested, with no LLM.
 #
-# Bump `version` on any wording or rule change. It is returned as
-# `narrative_version` alongside the summary.
-version: "2026.12.2"
+# v2 profile type ("Earth Keeper") and alignment band ("Mixed alignment") are
+# dropped in v3; status phrases remain for incident chips.
+version: 3
 
-# D.1 Value type, from the user's highest-weighted issue group.
-value_types:
-  labor: Worker Advocate
-  env: Earth Keeper
-  consumer: Consumer Watchdog
-  gov: Fair Dealer
-  hr: Rights Defender
-  animals: Animal Ally
-balanced_type: Balanced
-
-# A group must out-weigh the next by this much to name the type; otherwise Balanced.
-dominance_ratio: 1.5
-
-# D.1 Alignment band, from the overall personal score.
-bands:
-  aligned:
-    min_score: 75
-    label: Aligned
-  mixed:
-    min_score: 50
-    label: Mixed alignment
-  out_of_step:
-    min_score: 0
-    label: Out of step
-# Below this share of covered weight the band is replaced: too little is known to
-# call the alignment either way.
-min_coverage_share: 0.5
-insufficient_band: Not enough data yet
-
-# D.2 Status phrases, fixed so the same outcome always reads the same way.
 status_phrases:
   settled: settled
   admitted: pleaded guilty
@@ -46,8 +16,7 @@ status_phrases:
   dismissed: dismissed
   overturned: overturned
 
-# D.3 Limits.
-max_words: 120          # not counting the politics line
-gap_score_below: 50     # an issue scores "a gap" below this
+max_words: 120
+gap_score_below: 50
 min_products_for_concentration: 3
-min_swap_gain: 5        # an alternative is worth naming at this overall-score gain
+min_swap_gain: 5

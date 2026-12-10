@@ -296,7 +296,7 @@ func TestEveryResponseCarriesTheEnvelope(t *testing.T) {
 	h := newHarness(t)
 	brand := h.ids["Crunchos"]
 	for _, path := range []string{
-		"/v1/issues", "/v1/categories", "/v1/search?q=crunchos",
+		"/v1/issues", "/v1/categories", "/v1/quiz", "/v1/featured_chains", "/v1/search?q=crunchos",
 		"/v1/products/gtin/00012345678905",
 		"/v1/entities/" + brand.String(),
 		"/v1/entities/" + brand.String() + "/lineage",
@@ -575,14 +575,15 @@ func TestProfileAndReport(t *testing.T) {
 	h := newHarness(t)
 
 	code, body := h.post("/v1/profiles", map[string]any{
+		"mode":   "values",
+		"length": "short",
 		"issue_weights": map[string]float64{
 			"labor.worker_safety":   1.0,
 			"labor.wage_theft":      0.8,
 			"env.pollution":         0.5,
-			"consumer.privacy_data": 1.0, // no v1 source
+			"consumer.privacy_data": 1.0, // no v1 source -> omitted from issue_bars
 		},
-		"political_prefs": map[string]any{"oppose_parties": []string{"REP"}},
-		"dealbreakers":    []string{"labor.worker_safety"},
+		"dealbreakers": []string{"labor.worker_safety"}, // ignored in v3
 		"items": []map[string]any{
 			{"raw_input": "Crunchos", "usage": "daily"},
 			{"raw_input": "a thing nobody sells", "usage": "rarely"},
@@ -596,100 +597,118 @@ func TestProfileAndReport(t *testing.T) {
 	if profileID == "" {
 		t.Fatal("no profile id")
 	}
-	// The unresolved input comes back with candidates rather than being guessed at.
+	editToken, _ := body["edit_token"].(string)
+	if editToken == "" {
+		t.Fatal("POST /v1/profiles did not return one-time edit_token")
+	}
+	// Unresolved input comes back with candidates rather than being guessed at.
 	unresolved, _ := body["unresolved_items"].([]any)
 	if len(unresolved) != 1 {
 		t.Errorf("unresolved items = %d, want 1: %v", len(unresolved), unresolved)
 	}
 
-	code, report, _ := h.get("/v1/profiles/" + profileID + "/report")
-	if code != http.StatusOK {
-		t.Fatalf("report = %d: %v", code, report)
+	// GET/PATCH/DELETE without X-Edit-Token return 403.
+	if code, _, _ := h.get("/v1/profiles/" + profileID); code != http.StatusForbidden {
+		t.Errorf("GET profile without token = %d, want 403", code)
 	}
-	overall, _ := report["overall"].(map[string]any)
-	if overall["personal_score"] == nil {
-		t.Error("overall personal score is null, but a covered item was resolved")
-	}
-	// A quarter of the user's weight is on an issue with no v1 source, so the report
-	// must say so (6.4, 6.7).
-	share, _ := overall["uncovered_weight_share"].(float64)
-	if share <= 0 {
-		t.Errorf("uncovered weight share = %v, want more than 0", share)
-	}
-	if overall["usage_weighted"] != true {
-		t.Error("the report does not report that the overall score is usage-weighted")
-	}
-	// The severity-4 adjudicated safety incident trips the dealbreaker.
-	if hits, _ := overall["dealbreaker_hits"].(float64); hits != 1 {
-		t.Errorf("dealbreaker hits = %v, want 1", hits)
-	}
-
-	items, _ := report["items"].([]any)
-	if len(items) != 2 {
-		t.Fatalf("report has %d items, want 2", len(items))
-	}
-	var resolved map[string]any
-	for _, raw := range items {
-		it, _ := raw.(map[string]any)
-		if it["raw_input"] == "Crunchos" {
-			resolved = it
-		}
-	}
-	if resolved == nil {
-		t.Fatal("the resolved item is missing from the report")
-	}
-	for _, key := range []string{"entity", "lineage", "group_scores", "personal_score",
-		"by_issue", "dealbreaker", "top_incidents", "political", "positive_signals",
-		"alternatives"} {
-		if _, ok := resolved[key]; !ok {
-			t.Errorf("report item is missing %s", key)
-		}
-	}
-	// The report carries everything the report layer needs, so the incidents come
-	// with their evidence inline.
-	top, _ := resolved["top_incidents"].([]any)
-	if len(top) == 0 {
-		t.Fatal("no top incidents")
-	}
-	firstIncident, _ := top[0].(map[string]any)
-	if ev, _ := firstIncident["evidence"].([]any); len(ev) == 0 {
-		t.Error("a top incident carries no evidence")
-	}
-	// Political preference stated, so the opposed share is computed.
-	political, _ := resolved["political"].(map[string]any)
-	if political["to_opposed_parties_share"] == nil {
-		t.Error("opposed share is null even though the profile states a preference")
-	}
-	// The cleaner rival under a different parent is offered.
-	alts, _ := resolved["alternatives"].([]any)
-	if len(alts) == 0 {
-		t.Error("no alternatives offered, though a cleaner competitor shares the category")
-	} else {
-		alt, _ := alts[0].(map[string]any)
-		if alt["reason"] == "" {
-			t.Error("an alternative has no machine-generated reason")
-		}
-	}
-
-	// Patching confirms a candidate and updates weights.
 	req := httptest.NewRequest(http.MethodPatch, "/v1/profiles/"+profileID,
 		bytes.NewReader([]byte(`{"issue_weights":{"env.pollution":1}}`)))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	h.server.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("PATCH without token = %d, want 403", rec.Code)
+	}
+	req = httptest.NewRequest(http.MethodDelete, "/v1/profiles/"+profileID, nil)
+	rec = httptest.NewRecorder()
+	h.server.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("DELETE without token = %d, want 403", rec.Code)
+	}
+
+	// GET profile WITH X-Edit-Token succeeds.
+	req = httptest.NewRequest(http.MethodGet, "/v1/profiles/"+profileID, nil)
+	req.Header.Set("X-Edit-Token", editToken)
+	rec = httptest.NewRecorder()
+	h.server.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Errorf("GET profile with token = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+
+	// Public share link report works without edit_token.
+	code, report, _ := h.get("/v1/profiles/" + profileID + "/report")
+	if code != http.StatusOK {
+		t.Fatalf("report = %d: %v", code, report)
+	}
+	if nv, _ := report["narrative_version"].(float64); nv != 3 {
+		t.Errorf("narrative_version = %v, want 3", report["narrative_version"])
+	}
+	byBal, _ := report["by_balance"].(map[string]any)
+	b0, ok := byBal["0"].(map[string]any)
+	if !ok {
+		t.Fatalf("by_balance missing key \"0\": %v", byBal)
+	}
+	overall, _ := b0["overall"].(map[string]any)
+	if overall["fit"] == nil || overall["values"] == nil {
+		t.Errorf("overall fit/values missing: %v", overall)
+	}
+	// Issue bars omit coverage: none issues (consumer.privacy_data must not appear).
+	bars, _ := report["issue_bars"].([]any)
+	for _, raw := range bars {
+		b, _ := raw.(map[string]any)
+		if b["issue"] == "consumer.privacy_data" {
+			t.Error("coverage: none issue appeared in report.issue_bars")
+		}
+	}
+	// Products & unmatched.
+	products, _ := report["products"].([]any)
+	if len(products) != 1 {
+		t.Fatalf("report has %d matched products, want 1", len(products))
+	}
+	unmatched, _ := report["unmatched"].([]any)
+	if len(unmatched) != 1 {
+		t.Fatalf("report has %d unmatched products, want 1", len(unmatched))
+	}
+	// The cleaner rival under a different parent is offered as a swap.
+	swaps, _ := b0["swaps"].([]any)
+	if len(swaps) == 0 {
+		t.Fatal("no swap card returned")
+	}
+	swap0, _ := swaps[0].(map[string]any)
+	if swap0["kind"] != "swap" || swap0["best_name"] != "Honest Crisps Co." {
+		t.Errorf("swap0 = %v, want swap to Honest Crisps Co.", swap0)
+	}
+
+	// Alignment map endpoint agrees with report.
+	code, mapBody, _ := h.get("/v1/profiles/" + profileID + "/map")
+	if code != http.StatusOK {
+		t.Fatalf("map = %d: %v", code, mapBody)
+	}
+	if mapBody["profile_id"] != profileID {
+		t.Errorf("map profile_id = %v, want %s", mapBody["profile_id"], profileID)
+	}
+
+	// Patching with valid X-Edit-Token updates weights.
+	req = httptest.NewRequest(http.MethodPatch, "/v1/profiles/"+profileID,
+		bytes.NewReader([]byte(`{"issue_weights":{"env.pollution":1}}`)))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Edit-Token", editToken)
+	rec = httptest.NewRecorder()
+	h.server.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Errorf("patch = %d: %s", rec.Code, rec.Body.String())
 	}
 
-	// Delete is a hard delete.
+	// Delete with valid X-Edit-Token is a hard delete.
 	req = httptest.NewRequest(http.MethodDelete, "/v1/profiles/"+profileID, nil)
+	req.Header.Set("X-Edit-Token", editToken)
 	rec = httptest.NewRecorder()
 	h.server.ServeHTTP(rec, req)
 	if rec.Code != http.StatusNoContent {
 		t.Errorf("delete = %d, want 204", rec.Code)
 	}
-	if code, _, _ := h.get("/v1/profiles/" + profileID); code != http.StatusNotFound {
-		t.Errorf("after delete, GET = %d, want 404", code)
+	if code, _, _ := h.get("/v1/profiles/" + profileID + "/report"); code != http.StatusNotFound {
+		t.Errorf("after delete, GET report = %d, want 404", code)
 	}
 }
 
@@ -704,9 +723,12 @@ func TestProfileValidation(t *testing.T) {
 			"issue_weights": map[string]float64{"labor.not_a_real_issue": 1}}},
 		{"weight above 1", map[string]any{
 			"issue_weights": map[string]float64{"labor.wage_theft": 5}}},
-		{"unknown dealbreaker", map[string]any{
-			"issue_weights": map[string]float64{"labor.wage_theft": 1},
-			"dealbreakers":  []string{"nope.nope"}}},
+		{"bad mode", map[string]any{
+			"mode":          "astrology",
+			"issue_weights": map[string]float64{"labor.wage_theft": 1}}},
+		{"bad length", map[string]any{
+			"length":        "epic",
+			"issue_weights": map[string]float64{"labor.wage_theft": 1}}},
 		{"bad usage", map[string]any{
 			"issue_weights": map[string]float64{"labor.wage_theft": 1},
 			"items":         []map[string]any{{"raw_input": "x", "usage": "hourly"}}}},
@@ -994,21 +1016,20 @@ func TestSubsidiariesPaging(t *testing.T) {
 	}
 }
 
-// The report now opens with the generated summary (spec v2 §D). This checks the
-// shape the frontend binds to, and that every sentence carries refs so the UI can
-// link a claim to the evidence behind it.
+// The report opens with the generated v3 summary (spec v3). Every bullet carries refs
+// to payload fields, and no profile_type, alignment_band, or dealbreakers appear.
 func TestReportCarriesTheGeneratedSummary(t *testing.T) {
 	h := newHarness(t)
 
 	code, body := h.post("/v1/profiles", map[string]any{
+		"mode":   "values",
+		"length": "short",
 		"issue_weights": map[string]float64{
 			"env.pollution":         1.0,
 			"labor.worker_safety":   1.0,
 			"labor.wage_theft":      0.33,
-			"consumer.privacy_data": 0.33, // no v1 source
+			"consumer.privacy_data": 0.33, // no v1 source -> omitted
 		},
-		"political_prefs": map[string]any{"oppose_parties": []string{"REP"}},
-		"dealbreakers":    []string{"labor.worker_safety"},
 		"items": []map[string]any{
 			{"raw_input": "Crunchos", "entity_id": h.ids["Crunchos"].String(), "usage": "daily"},
 			{"raw_input": "Honest Crisps", "entity_id": h.ids["Honest Crisps"].String(), "usage": "weekly"},
@@ -1026,63 +1047,31 @@ func TestReportCarriesTheGeneratedSummary(t *testing.T) {
 		t.Fatalf("report = %d: %v", code, report)
 	}
 
-	summary, ok := report["summary"].(map[string]any)
-	if !ok {
-		t.Fatalf("report carries no summary: %v", keysOf(report))
+	if nv, _ := report["narrative_version"].(float64); nv != 3 {
+		t.Errorf("narrative_version = %v, want 3", report["narrative_version"])
 	}
-	for _, field := range []string{"profile_type", "alignment_band", "sentences", "narrative_version"} {
-		if _, ok := summary[field]; !ok {
-			t.Errorf("summary is missing %s", field)
-		}
+	byBal, _ := report["by_balance"].(map[string]any)
+	step0, _ := byBal["0"].(map[string]any)
+	bullets, _ := step0["summary"].([]any)
+	if len(bullets) == 0 {
+		t.Fatalf("summary has no bullets: %v", step0)
 	}
-	if summary["profile_type"] == "" {
-		t.Error("profile_type is empty")
-	}
-	sentences, _ := summary["sentences"].([]any)
-	if len(sentences) == 0 {
-		t.Fatal("summary has no sentences")
-	}
-	for i, raw := range sentences {
-		s, _ := raw.(map[string]any)
-		text, _ := s["text"].(string)
+	for i, raw := range bullets {
+		b, _ := raw.(map[string]any)
+		text, _ := b["text"].(string)
 		if text == "" {
-			t.Errorf("sentence %d has no text", i)
+			t.Errorf("bullet %d has no text", i)
 		}
-		refs, _ := s["refs"].([]any)
+		if strings.Contains(strings.ToLower(text), "not enough data") {
+			t.Errorf("bullet %d mentions 'not enough data': %q", i, text)
+		}
+		refs, _ := b["refs"].([]any)
 		if len(refs) == 0 {
-			t.Errorf("sentence %d (%q) carries no refs", i, text)
+			t.Errorf("bullet %d (%q) carries no refs", i, text)
 		}
-	}
-	// The first sentence always applies.
-	first, _ := sentences[0].(map[string]any)
-	if text, _ := first["text"].(string); !strings.HasPrefix(text, "Your products line up") {
-		t.Errorf("first sentence = %q, want the always-applies opener", text)
-	}
-	// The user opted into politics and the fixture has PAC money, so the line is there
-	// and separate from the score sentences.
-	if _, ok := summary["politics_line"]; !ok {
-		t.Error("politics_line missing though the profile states a preference")
 	}
 
-	// The three fields D.4 adds.
-	overall, _ := report["overall"].(map[string]any)
-	for _, field := range []string{"parent_concentration", "issues_ok", "issues_total"} {
-		if _, ok := overall[field]; !ok {
-			t.Errorf("overall is missing %s", field)
-		}
-	}
-	if _, ok := report["best_swaps"]; !ok {
-		t.Error("report is missing best_swaps")
-	}
-	total, _ := overall["issues_total"].(float64)
-	okCount, _ := overall["issues_ok"].(float64)
-	if total <= 0 {
-		t.Errorf("issues_total = %v, want the weighted issues counted", total)
-	}
-	if okCount > total {
-		t.Errorf("issues_ok (%v) exceeds issues_total (%v)", okCount, total)
-	}
-	conc, _ := overall["parent_concentration"].([]any)
+	conc, _ := report["parent_concentration"].([]any)
 	if len(conc) == 0 {
 		t.Error("parent_concentration is empty though three products were resolved")
 	} else {
@@ -1101,11 +1090,12 @@ func TestReportCarriesTheGeneratedSummary(t *testing.T) {
 	}
 }
 
-// A profile whose weighted issues have no data must not be given an alignment band
-// that implies a verdict (spec v2 §D.1).
-func TestSummarySaysSoWhenNothingIsCovered(t *testing.T) {
+// A profile whose weighted issues have no data produces empty issue_bars, null overall
+// values score, and never says "not enough data" (spec v3).
+func TestSummaryOmitsUncoveredIssuesCleanly(t *testing.T) {
 	h := newHarness(t)
 	code, body := h.post("/v1/profiles", map[string]any{
+		"mode": "values",
 		"issue_weights": map[string]float64{
 			"consumer.privacy_data": 1.0,
 			"animals.welfare":       1.0,
@@ -1121,25 +1111,41 @@ func TestSummarySaysSoWhenNothingIsCovered(t *testing.T) {
 	id, _ := profile["id"].(string)
 
 	_, report, _ := h.get("/v1/profiles/" + id + "/report")
-	summary, _ := report["summary"].(map[string]any)
-	if band, _ := summary["alignment_band"].(string); band != "Not enough data yet" {
-		t.Errorf("alignment band = %q, want \"Not enough data yet\"", band)
+	bars, _ := report["issue_bars"].([]any)
+	if len(bars) != 0 {
+		t.Errorf("issue_bars = %v, want empty when nothing is covered", bars)
 	}
-	overall, _ := report["overall"].(map[string]any)
-	if overall["personal_score"] != nil {
-		t.Errorf("personal_score = %v, want null when nothing is covered", overall["personal_score"])
+	byBal, _ := report["by_balance"].(map[string]any)
+	step0, _ := byBal["0"].(map[string]any)
+	overall, _ := step0["overall"].(map[string]any)
+	if overall["values"] != nil {
+		t.Errorf("overall.values = %v, want null when nothing is covered", overall["values"])
 	}
-	// And it says which issues are missing.
-	var said bool
-	sentences, _ := summary["sentences"].([]any)
-	for _, raw := range sentences {
-		s, _ := raw.(map[string]any)
-		if text, _ := s["text"].(string); strings.Contains(text, "don't have enough data") {
-			said = true
+	bullets, _ := step0["summary"].([]any)
+	for _, raw := range bullets {
+		b, _ := raw.(map[string]any)
+		if text, _ := b["text"].(string); strings.Contains(strings.ToLower(text), "not enough data") {
+			t.Errorf("summary mentions 'not enough data': %q", text)
 		}
 	}
-	if !said {
-		t.Error("the summary never says which issues have no data")
+}
+
+func TestQuizEndpointFiltersToGoodCoverage(t *testing.T) {
+	h := newHarness(t)
+	code, body, _ := h.get("/v1/quiz")
+	if code != http.StatusOK {
+		t.Fatalf("GET /v1/quiz = %d: %v", code, body)
+	}
+	values, _ := body["values"].(map[string]any)
+	qs, _ := values["questions"].([]any)
+	if len(qs) == 0 {
+		t.Fatal("GET /v1/quiz returned no values questions")
+	}
+	for _, raw := range qs {
+		q, _ := raw.(map[string]any)
+		if q["issue_code"] == "consumer.privacy_data" || q["issue_code"] == "animals.welfare" {
+			t.Errorf("uncovered issue %v appeared in /v1/quiz", q["issue_code"])
+		}
 	}
 }
 

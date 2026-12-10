@@ -1,60 +1,57 @@
 <script lang="ts">
 	import { page } from '$app/stores';
-	import Header from '$lib/components/Header.svelte';
 </script>
 
 <svelte:head>
-	<title>{$page.status} — Corpoethics</title>
+	<title>{$page.status} · corpoethics</title>
 </svelte:head>
 
-<Header active="home" />
-
-<main id="main-content" class="container err-main">
-	<div class="card err-card">
-		<div class="code">{$page.status}</div>
-		<h1>
+<main class="wrap err-wrap">
+	<div class="card-shadow err-card">
+		<span class="eyebrow">Error {$page.status}</span>
+		<h1 class="display err-title">
 			{$page.status === 404 ? 'Page not found' : 'Something went wrong'}
 		</h1>
-		<p class="msg">{$page.error?.message || 'We could not load this page.'}</p>
-		<div class="actions">
-			<a href="/" class="btn btn-outline">Back to search</a>
-			<a href="/quiz" class="btn btn-primary">Take the quiz</a>
+		<p class="err-body">
+			{$page.error?.message || 'We could not load what you asked for.'}
+		</p>
+		<div class="err-actions">
+			<a href="/" class="btn btn-primary">Go home</a>
+			<a href="/quiz" class="btn btn-secondary">Take the quiz</a>
 		</div>
 	</div>
 </main>
 
 <style>
-	.err-main {
-		padding-block: 64px;
-		max-width: 560px;
+	.err-wrap {
+		padding: 64px 24px 80px;
+		display: flex;
+		justify-content: center;
 	}
 
 	.err-card {
-		padding: 32px;
+		max-width: 560px;
+		width: 100%;
+		padding: 36px;
 		display: flex;
 		flex-direction: column;
-		gap: 12px;
+		gap: 16px;
 	}
 
-	.code {
-		font-family: var(--font-display);
-		font-size: 14px;
-		font-weight: 700;
-		color: var(--accent);
+	.err-title {
+		font-size: 36px;
+		line-height: 1.1;
 	}
 
-	h1 {
-		font-size: 32px;
+	.err-body {
+		font-size: 16px;
+		color: var(--ink-2);
 	}
 
-	.msg {
-		color: var(--ink-muted);
-		font-size: 15px;
-	}
-
-	.actions {
+	.err-actions {
 		display: flex;
-		gap: 10px;
+		flex-wrap: wrap;
+		gap: 12px;
 		margin-top: 8px;
 	}
 </style>

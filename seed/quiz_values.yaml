@@ -1,0 +1,60 @@
+# Fixed values quiz questions (spec v3).
+# Stem shown above the list: "How much does it matter to you if a company…"
+# A question appears in GET /v1/quiz only when its issue_code has coverage: good.
+#
+# Waiting for data (add when each source reaches coverage: good):
+# - wage_theft (labor.wage_theft, WHD)
+# - forced_child_labor (labor.forced_child_labor, WHD)
+# - climate (env.climate, GHGRP)
+# - union_busting (labor.union_busting, NLRB)
+questions:
+  - id: product_safety
+    text: "sells unsafe food, drugs, cars or other products?"
+    category: Consumers
+    issue_code: consumer.product_safety
+    lists: [short, medium, long]
+  - id: pollution
+    text: "pollutes the air or water, or mishandles hazardous waste?"
+    category: Environment
+    issue_code: env.pollution
+    lists: [short, medium, long]
+  - id: fraud
+    text: "deceives or defrauds its customers?"
+    category: Consumers
+    issue_code: consumer.fraud_deception
+    lists: [short, medium, long]
+  - id: worker_safety
+    text: "puts its workers in unsafe conditions?"
+    category: Labor
+    issue_code: labor.worker_safety
+    lists: [short, medium, long]
+  - id: bribery
+    text: "bribes officials or pays kickbacks?"
+    category: Business ethics
+    issue_code: gov.bribery_corruption
+    lists: [short, medium, long]
+  - id: antitrust
+    text: "fixes prices or illegally shuts out competitors?"
+    category: Business ethics
+    issue_code: gov.antitrust
+    lists: [medium, long]
+  - id: sanctions
+    text: "breaks sanctions or deals with sanctioned regimes?"
+    category: Human rights
+    issue_code: hr.conflict_sanctions
+    lists: [medium, long]
+  - id: tax
+    text: "evades taxes or uses abusive tax schemes?"
+    category: Business ethics
+    issue_code: gov.tax_avoidance
+    lists: [medium, long]
+  - id: securities
+    text: "cooks its books or misleads investors?"
+    category: Business ethics
+    issue_code: gov.securities_fraud
+    lists: [long]
+  - id: habitat
+    text: "destroys forests or harms protected species?"
+    category: Environment
+    issue_code: env.deforestation_biodiversity
+    lists: [long]

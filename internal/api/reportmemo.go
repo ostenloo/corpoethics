@@ -1,6 +1,8 @@
 package api
 
 import (
+	"strings"
+
 	"github.com/google/uuid"
 
 	"github.com/ostenloo/corpoethics/internal/db"
@@ -24,6 +26,8 @@ type reportMemo struct {
 	incidentSets map[uuid.UUID][]db.Incident
 	politicals   map[uuid.UUID][]db.PoliticalFlow
 	alts         map[uuid.UUID][]map[string]any
+	cats         map[uuid.UUID][]db.Category
+	peerSets     map[string][]uuid.UUID
 }
 
 func newReportMemo() *reportMemo {
@@ -33,7 +37,34 @@ func newReportMemo() *reportMemo {
 		incidentSets: map[uuid.UUID][]db.Incident{},
 		politicals:   map[uuid.UUID][]db.PoliticalFlow{},
 		alts:         map[uuid.UUID][]map[string]any{},
+		cats:         map[uuid.UUID][]db.Category{},
+		peerSets:     map[string][]uuid.UUID{},
 	}
+}
+
+func (m *reportMemo) categories(id uuid.UUID, load func() ([]db.Category, error)) ([]db.Category, error) {
+	if v, ok := m.cats[id]; ok {
+		return v, nil
+	}
+	v, err := load()
+	if err != nil {
+		return nil, err
+	}
+	m.cats[id] = v
+	return v, nil
+}
+
+func (m *reportMemo) peers(codes []string, load func() ([]uuid.UUID, error)) ([]uuid.UUID, error) {
+	key := strings.Join(codes, ",")
+	if v, ok := m.peerSets[key]; ok {
+		return v, nil
+	}
+	v, err := load()
+	if err != nil {
+		return nil, err
+	}
+	m.peerSets[key] = v
+	return v, nil
 }
 
 func (m *reportMemo) lineage(id uuid.UUID, load func() ([]db.LineageStep, error)) ([]db.LineageStep, error) {

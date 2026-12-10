@@ -131,6 +131,55 @@ type PoliticalRecord struct {
 // RecordID implements Record.
 func (r PoliticalRecord) RecordID() string { return r.ID }
 
+// PACCandidateFlowRecord is one corporate PAC -> congressional candidate aggregate
+// used to compute company political positions from roll-call votes (spec v3).
+type PACCandidateFlowRecord struct {
+	ID             string
+	Entity         EntityRef
+	Cycle          int
+	FECCandidateID string
+	AmountUSD      float64
+}
+
+// RecordID implements Record.
+func (r PACCandidateFlowRecord) RecordID() string { return r.ID }
+
+// RollCallRecord is one congressional roll-call vote metadata row (spec v3).
+type RollCallRecord struct {
+	ID       string
+	Congress int
+	Chamber  string
+	Roll     int
+	Date     *time.Time
+	Question string
+}
+
+// RecordID implements Record.
+func (r RollCallRecord) RecordID() string { return r.ID }
+
+// MemberVoteRecord is one lawmaker's vote on a congressional roll call (spec v3).
+type MemberVoteRecord struct {
+	ID         string
+	Congress   int
+	Chamber    string
+	Roll       int
+	BioguideID string
+	Vote       string // yea | nay | present | not_voting
+}
+
+// RecordID implements Record.
+func (r MemberVoteRecord) RecordID() string { return r.ID }
+
+// LegislatorFECRecord maps a lawmaker bioguide_id to an FEC candidate ID (spec v3).
+type LegislatorFECRecord struct {
+	ID             string
+	BioguideID     string
+	FECCandidateID string
+}
+
+// RecordID implements Record.
+func (r LegislatorFECRecord) RecordID() string { return r.ID }
+
 // RatingRecord is a positive signal, benchmark rating, or size-normalized metric
 // (spec 6.6, spec v2 §B.2). Certifications never offset harms.
 type RatingRecord struct {

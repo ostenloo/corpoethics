@@ -94,6 +94,45 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/quiz": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Quiz questions, political statements and available modes
+         * @description Returns the fixed values questions (filtered to issues with good coverage),
+         *     the political roll-call statements (when the rollcall source is active), and
+         *     the available quiz modes and question counts per length.
+         */
+        get: operations["getQuiz"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/featured_chains": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Featured brand ownership chains for the home hero card */
+        get: operations["getFeaturedChains"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/search": {
         parameters: {
             query?: never;
@@ -311,15 +350,15 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read a profile */
+        /** Read a profile (requires X-Edit-Token) */
         get: operations["getProfile"];
         put?: never;
         post?: never;
-        /** Hard delete */
+        /** Hard delete (requires X-Edit-Token) */
         delete: operations["deleteProfile"];
         options?: never;
         head?: never;
-        /** Update weights or confirm item candidates */
+        /** Update answers, balance weight or items (requires X-Edit-Token) */
         patch: operations["patchProfile"];
         trace?: never;
     };
@@ -331,15 +370,34 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Full report data
-         * @description Everything the report UI needs, with no extra calls. Scores are precomputed,
-         *     so this endpoint only joins and assembles; it answers in under 500 ms for a
-         *     profile with 30 items on a warm cache.
-         *
-         *     `summary` carries the written analysis, generated from these same numbers by
-         *     fixed templates. Every sentence lists the payload fields it was built from.
+         * Full v3 report data with precomputed balance steps
+         * @description Everything the report UI needs, with no extra calls. Scores and company
+         *     political positions are precomputed, so this endpoint only joins and assembles;
+         *     it answers in under 300 ms for a profile with 30 items on a warm cache.
          */
         get: operations["getReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/profiles/{id}/map": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Alignment map coordinates and product links
+         * @description Returns the user's two-axis political position, the placed and unplaced
+         *     owners and alternatives from the same computation as `/report`, and the
+         *     product filter mappings.
+         */
+        get: operations["getAlignmentMap"];
         put?: never;
         post?: never;
         delete?: never;
@@ -796,13 +854,26 @@ export interface components {
             positive_signals?: components["schemas"]["Rating"][];
         };
         ProfileRequest: {
+            /** @enum {string|null} */
+            mode?: "values" | "politics" | "both" | null;
+            /** @enum {string|null} */
+            length?: "short" | "medium" | "long" | null;
+            values_answers?: {
+                [key: string]: number;
+            } | null;
+            politics_answers?: {
+                [key: string]: number | "skip";
+            } | null;
+            fit_politics_weight?: number | null;
             issue_weights?: {
                 [key: string]: number;
             };
             political_prefs?: {
                 oppose_parties?: string[];
             } | null;
+            /** @description Legacy field; ignored for new profiles in v3. */
             dealbreakers?: string[];
+            replace_items?: boolean;
             items?: {
                 raw_input: string;
                 /** Format: uuid */
@@ -811,6 +882,12 @@ export interface components {
                 usage?: "daily" | "weekly" | "monthly" | "rarely" | null;
             }[];
         };
+        PoliticalPosition: {
+            economy?: number | null;
+            choices?: number | null;
+            answered_economy?: number;
+            answered_choices?: number;
+        };
         Profile: {
             /** Format: uuid */
             id: string;
@@ -818,13 +895,25 @@ export interface components {
             created_at?: string;
             /** Format: date-time */
             updated_at?: string;
+            /** @enum {string|null} */
+            mode?: "values" | "politics" | "both" | null;
+            /** @enum {string|null} */
+            length?: "short" | "medium" | "long" | null;
+            values_answers?: {
+                [key: string]: number;
+            } | null;
+            politics_answers?: {
+                [key: string]: unknown;
+            } | null;
+            political_position?: components["schemas"]["PoliticalPosition"];
+            fit_politics_weight: number;
             issue_weights: {
                 [key: string]: number;
             };
             political_prefs?: {
                 oppose_parties?: string[];
             } | null;
-            dealbreakers: string[];
+            dealbreakers?: string[];
             items?: {
                 raw_input?: string;
                 /** Format: uuid */
@@ -835,51 +924,199 @@ export interface components {
         };
         ProfileResponse: components["schemas"]["Envelope"] & {
             profile: components["schemas"]["Profile"];
+            /** @description Returned once on POST /v1/profiles; store on the device for editing and deleting. */
+            edit_token?: string;
             unresolved_items: {
                 raw_input?: string;
                 candidates?: components["schemas"]["Candidate"][];
             }[];
         };
+        QuizValueQuestion: {
+            id: string;
+            issue_code: string;
+            text: string;
+            lists: ("short" | "medium" | "long")[];
+        };
+        QuizPoliticsStatement: {
+            id: string;
+            /** @enum {string} */
+            axis: "economy" | "choices";
+            /** @enum {integer} */
+            direction: -1 | 1;
+            text: string;
+            lists: ("short" | "medium" | "long")[];
+        };
+        QuizResponse: components["schemas"]["Envelope"] & {
+            modes: ("values" | "politics" | "both")[];
+            values: {
+                questions: components["schemas"]["QuizValueQuestion"][];
+                counts: {
+                    [key: string]: number;
+                };
+            };
+            politics: {
+                available: boolean;
+                statements: components["schemas"]["QuizPoliticsStatement"][];
+                counts: {
+                    [key: string]: number;
+                };
+            };
+        };
+        FeaturedChainStep: {
+            /** Format: uuid */
+            entity_id: string;
+            name: string;
+            role: string;
+            link?: string;
+        };
+        FeaturedChain: {
+            /** Format: uuid */
+            brand_id: string;
+            brand_name: string;
+            /** Format: uuid */
+            parent_id: string;
+            parent_name: string;
+            incident_count: number;
+            chain: components["schemas"]["FeaturedChainStep"][];
+        };
+        FeaturedChainsResponse: components["schemas"]["Envelope"] & {
+            chains: components["schemas"]["FeaturedChain"][];
+        };
+        ReportIncidentChip: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            status: string;
+            status_phrase: string;
+            agency?: string | null;
+            year: number;
+            penalty_usd?: number | null;
+            source_url?: string | null;
+            source_name?: string;
+            issues?: string[];
+        };
+        ReportLineageNode: {
+            /** Format: uuid */
+            entity_id: string;
+            name: string;
+            kind: string;
+            relation?: string;
+            conflict?: boolean;
+        };
+        CompanyScore: {
+            /** Format: uuid */
+            entity_id: string;
+            name: string;
+            values?: number | null;
+            closeness?: number | null;
+            distance?: number | null;
+            economy?: number | null;
+            choices?: number | null;
+        };
+        ProductReport: {
+            item_id: string;
+            label: string;
+            usage: string;
+            category?: string;
+            lineage: components["schemas"]["ReportLineageNode"][];
+            incidents: components["schemas"]["ReportIncidentChip"][];
+            owner: components["schemas"]["CompanyScore"];
+            candidates: components["schemas"]["CompanyScore"][];
+        };
+        IssueBar: {
+            issue: string;
+            label: string;
+            score: number;
+        };
+        OverallScores: {
+            fit?: number | null;
+            values?: number | null;
+            closeness?: number | null;
+        };
+        OtherAlt: {
+            /** Format: uuid */
+            entity_id: string;
+            name: string;
+            fit?: number | null;
+            values?: number | null;
+            closeness?: number | null;
+        };
+        SwapCard: {
+            item_id: string;
+            product: string;
+            usage: string;
+            category?: string;
+            /** @enum {string} */
+            kind: "swap" | "keep" | "none";
+            /** Format: uuid */
+            owner_id: string;
+            owner_name: string;
+            owner_fit?: number | null;
+            owner_values?: number | null;
+            owner_closeness?: number | null;
+            /** Format: uuid */
+            best?: string | null;
+            best_name?: string;
+            best_fit?: number | null;
+            best_values?: number | null;
+            best_closeness?: number | null;
+            gain: number;
+            /** @enum {string} */
+            fit_basis: "both" | "values" | "politics" | "none";
+            others?: components["schemas"]["OtherAlt"][];
+        };
+        BalanceStepResult: {
+            overall: components["schemas"]["OverallScores"];
+            swaps: components["schemas"]["SwapCard"][];
+            summary: components["schemas"]["Sentence"][];
+        };
         Report: components["schemas"]["Envelope"] & {
             /** Format: uuid */
             profile_id: string;
-            summary?: components["schemas"]["Summary"];
-            /** @description The alternatives that would raise the overall score most. */
-            best_swaps?: components["schemas"]["BestSwap"][];
-            overall: {
-                personal_score: number | null;
-                usage_weighted: boolean;
-                uncovered_weight_share?: number;
-                dealbreaker_hits: number;
-                /** @description Weighted issues whose usage-weighted score is 50 or above. */
-                issues_ok?: number;
-                /** @description Weighted issues counted, covered or not. */
-                issues_total?: number;
-                parent_concentration?: components["schemas"]["ParentShare"][];
-                by_issue: {
-                    issue?: string;
-                    score?: number | null;
-                    weight?: number;
-                    uncovered_items?: number;
-                }[];
+            /** @enum {string} */
+            mode: "values" | "politics" | "both";
+            /** @enum {string} */
+            effective_mode: "values" | "politics" | "both";
+            length?: string;
+            /** Format: date-time */
+            updated_at: string;
+            narrative_version: number;
+            balance: number;
+            has_political_position: boolean;
+            you: components["schemas"]["PoliticalPosition"];
+            issue_bars: components["schemas"]["IssueBar"][];
+            parent_concentration: components["schemas"]["ParentShare"][];
+            products: components["schemas"]["ProductReport"][];
+            unmatched: string[];
+            by_balance: {
+                [key: string]: components["schemas"]["BalanceStepResult"];
             };
-            items: {
-                raw_input: string;
-                usage?: string | null;
-                unresolved?: boolean;
-                entity?: components["schemas"]["EntityRef"];
-                lineage?: components["schemas"]["LineageStep"][];
-                group_scores?: components["schemas"]["IssueScore"][];
-                own_scores?: components["schemas"]["IssueScore"][];
-                personal_score?: number | null;
-                uncovered_weight_share?: number;
-                by_issue?: Record<string, never>[];
-                dealbreaker?: boolean;
-                dealbreaker_issues?: string[];
-                top_incidents?: components["schemas"]["Incident"][];
-                political?: components["schemas"]["PoliticalSummary"];
-                positive_signals?: components["schemas"]["Rating"][];
-                alternatives?: components["schemas"]["Alternative"][];
+        };
+        AlignmentMap: components["schemas"]["Envelope"] & {
+            /** Format: uuid */
+            profile_id: string;
+            mode: string;
+            has_political_position: boolean;
+            you: components["schemas"]["PoliticalPosition"];
+            products: {
+                id: string;
+                label: string;
+                /** Format: uuid */
+                owner: string;
+                alternatives: string[];
+            }[];
+            companies: {
+                /** Format: uuid */
+                entity_id: string;
+                name: string;
+                /** @enum {string} */
+                kind: "owner" | "alternative";
+                product: string;
+                economy?: number | null;
+                choices?: number | null;
+                distance?: number | null;
+                values?: number | null;
+                placed: boolean;
             }[];
         };
         SourceStatus: {
@@ -938,6 +1175,8 @@ export interface components {
             score_gain: number;
         };
         ParentShare: {
+            /** Format: uuid */
+            entity_id: string;
             name: string;
             /** @description Usage-weighted share of the user's products under this ultimate parent. */
             share: number;
@@ -1026,6 +1265,15 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
+        /** @description Missing or invalid edit token */
+        Forbidden: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
         /** @description The per-IP rate limit was exceeded */
         RateLimited: {
             headers: {
@@ -1040,6 +1288,8 @@ export interface components {
     parameters: {
         EntityID: string;
         ProfileID: string;
+        /** @description Secret edit token returned once when the profile was created. */
+        EditToken: string;
         ReviewID: number;
         ProfileQuery: string;
         Limit: number;
@@ -1156,6 +1406,46 @@ export interface operations {
                     "application/json": components["schemas"]["Envelope"] & {
                         categories: components["schemas"]["Category"][];
                     };
+                };
+            };
+        };
+    };
+    getQuiz: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Quiz definition */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuizResponse"];
+                };
+            };
+        };
+    };
+    getFeaturedChains: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Featured chains */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeaturedChainsResponse"];
                 };
             };
         };
@@ -1476,7 +1766,10 @@ export interface operations {
     getProfile: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description Secret edit token returned once when the profile was created. */
+                "X-Edit-Token": components["parameters"]["EditToken"];
+            };
             path: {
                 id: components["parameters"]["ProfileID"];
             };
@@ -1495,13 +1788,18 @@ export interface operations {
                     };
                 };
             };
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
         };
     };
     deleteProfile: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description Secret edit token returned once when the profile was created. */
+                "X-Edit-Token": components["parameters"]["EditToken"];
+            };
             path: {
                 id: components["parameters"]["ProfileID"];
             };
@@ -1516,13 +1814,18 @@ export interface operations {
                 };
                 content?: never;
             };
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
         };
     };
     patchProfile: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description Secret edit token returned once when the profile was created. */
+                "X-Edit-Token": components["parameters"]["EditToken"];
+            };
             path: {
                 id: components["parameters"]["ProfileID"];
             };
@@ -1544,7 +1847,9 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
         };
     };
     getReport: {
@@ -1565,6 +1870,29 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Report"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getAlignmentMap: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ProfileID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The alignment map */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlignmentMap"];
                 };
             };
             404: components["responses"]["NotFound"];

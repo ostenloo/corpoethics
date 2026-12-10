@@ -15,8 +15,10 @@ import (
 	"github.com/ostenloo/corpoethics/internal/graph"
 	"github.com/ostenloo/corpoethics/internal/resolve"
 	"github.com/ostenloo/corpoethics/internal/score"
+	"github.com/ostenloo/corpoethics/internal/seed"
 	"github.com/ostenloo/corpoethics/internal/sources"
 	"github.com/ostenloo/corpoethics/internal/sources/registry"
+	"github.com/ostenloo/corpoethics/internal/sources/rollcall"
 )
 
 // Deps are what the workers need. Nothing here reaches internal/llm: LLM jobs are
@@ -24,6 +26,7 @@ import (
 type Deps struct {
 	DB       *db.DB
 	Scoring  *score.Config
+	Seeds    *seed.Seeds
 	Registry registry.Deps
 	Resolver *resolve.Resolver
 	Graph    *graph.Builder
@@ -43,6 +46,8 @@ func Register(w *river.Workers, d Deps) {
 	river.AddWorker(w, &rescoreWorker{d: d})
 	river.AddWorker(w, &stalenessWorker{d: d})
 	river.AddWorker(w, &cleanupProfilesWorker{d: d})
+	river.AddWorker(w, &politicsPositionsWorker{d: d})
+	river.AddWorker(w, &featuredChainsWorker{d: d})
 }
 
 // ingestWorker runs one source, then enqueues the stages that depend on it:
@@ -245,6 +250,38 @@ func (w *cleanupProfilesWorker) Work(ctx context.Context, job *river.Job[Cleanup
 		return err
 	}
 	w.d.Log.Info("profile retention cleanup complete", "deleted", deleted, "cutoff", cutoff.Format("2006-01-02"))
+	return nil
+}
+
+type politicsPositionsWorker struct {
+	river.WorkerDefaults[PoliticsPositionsArgs]
+	d Deps
+}
+
+func (w *politicsPositionsWorker) Work(ctx context.Context, job *river.Job[PoliticsPositionsArgs]) error {
+	if w.d.Seeds == nil {
+		return nil
+	}
+	cur := time.Now().Year()
+	if cur%2 != 0 {
+		cur++
+	}
+	_, err := rollcall.ComputeCompanyPositions(ctx, w.d.DB, w.d.Seeds.QuizPolitics.Statements,
+		cur-2, cur, rollcall.DefaultMaxSDFromEnv(), w.d.Log)
+	return err
+}
+
+type featuredChainsWorker struct {
+	river.WorkerDefaults[FeaturedChainsArgs]
+	d Deps
+}
+
+func (w *featuredChainsWorker) Work(ctx context.Context, job *river.Job[FeaturedChainsArgs]) error {
+	chains, err := rollcall.RebuildFeaturedChains(ctx, w.d.DB, w.d.Scoring.Rollup.MaxDepth, 10, "")
+	if err != nil {
+		return err
+	}
+	w.d.Log.Info("featured chains rebuilt", "count", len(chains))
 	return nil
 }
 

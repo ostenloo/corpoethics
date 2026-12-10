@@ -123,10 +123,14 @@ export function humanizeSource(name: string): string {
 		wikirate: 'Wikirate',
 		wikipedia: 'Wikipedia',
 		agency_pr: 'Agency press releases',
-		violation_tracker: 'Violation Tracker'
+		violation_tracker: 'Violation Tracker',
+		rollcall: 'Congressional roll-call votes'
 	};
 	return map[name] ?? name;
 }
+
+export const formatDate = formatFullDate;
+export const formatMoney = formatUSD;
 
 export function sourceCoverageText(name: string): string {
 	const map: Record<string, string> = {

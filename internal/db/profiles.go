@@ -10,20 +10,32 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// Profile holds a user's issue weights and products. The UUID is an unguessable
-// capability link: there is no auth in v1 (spec 7).
-type Profile struct {
-	ID             uuid.UUID          `json:"id"`
-	CreatedAt      time.Time          `json:"created_at"`
-	UpdatedAt      time.Time          `json:"updated_at"`
-	IssueWeights   map[string]float64 `json:"issue_weights"`
-	PoliticalPrefs *PoliticalPrefs    `json:"political_prefs,omitempty"`
-	Dealbreakers   []string           `json:"dealbreakers"`
-	Items          []ProfileItem      `json:"items,omitempty"`
+// PoliticalPosition holds a user's computed position on the two axes (-100..100).
+// Nil on an axis means fewer than 2 non-skipped answers on that axis.
+type PoliticalPosition struct {
+	Economy *float64 `json:"economy"`
+	Choices *float64 `json:"choices"`
 }
 
-// PoliticalPrefs records which parties, if any, the user objects to funding. With
-// none set, politics is shown as facts only and given no score (6.7).
+// Profile holds a user's quiz answers, issue weights, products, and edit-key hash.
+type Profile struct {
+	ID                uuid.UUID          `json:"id"`
+	CreatedAt         time.Time          `json:"created_at"`
+	UpdatedAt         time.Time          `json:"updated_at"`
+	IssueWeights      map[string]float64 `json:"issue_weights"`
+	PoliticalPrefs    *PoliticalPrefs    `json:"political_prefs,omitempty"`
+	Dealbreakers      []string           `json:"dealbreakers,omitempty"`
+	Mode              *string            `json:"mode,omitempty"`
+	Length            *string            `json:"length,omitempty"`
+	ValuesAnswers     map[string]int     `json:"values_answers,omitempty"`
+	PoliticsAnswers   map[string]any     `json:"politics_answers,omitempty"`
+	PoliticalPosition *PoliticalPosition `json:"political_position,omitempty"`
+	FitPoliticsWeight float64            `json:"fit_politics_weight"`
+	EditTokenHash     []byte             `json:"-"`
+	Items             []ProfileItem      `json:"items,omitempty"`
+}
+
+// PoliticalPrefs records which parties, if any, the user objects to funding (legacy v1/v2).
 type PoliticalPrefs struct {
 	OpposeParties []string `json:"oppose_parties"`
 }
@@ -36,41 +48,84 @@ type ProfileItem struct {
 	Usage      *string    `json:"usage,omitempty"`
 }
 
+// ProfilePatch carries optional updates for PATCH /v1/profiles/{id}.
+type ProfilePatch struct {
+	IssueWeights      map[string]float64
+	PoliticalPrefs    *PoliticalPrefs
+	Dealbreakers      []string
+	Mode              *string
+	Length            *string
+	ValuesAnswers     map[string]int
+	PoliticsAnswers   map[string]any
+	PoliticalPosition *PoliticalPosition
+	FitPoliticsWeight *float64
+}
+
 // InsertProfile creates a profile.
 func (d *DB) InsertProfile(ctx context.Context, p Profile) (Profile, error) {
+	if p.IssueWeights == nil {
+		p.IssueWeights = map[string]float64{}
+	}
 	weights, err := json.Marshal(p.IssueWeights)
 	if err != nil {
 		return p, err
 	}
-	var prefs []byte
+	var prefs, valAns, polAns, polPos []byte
 	if p.PoliticalPrefs != nil {
 		if prefs, err = json.Marshal(p.PoliticalPrefs); err != nil {
+			return p, err
+		}
+	}
+	if p.ValuesAnswers != nil {
+		if valAns, err = json.Marshal(p.ValuesAnswers); err != nil {
+			return p, err
+		}
+	}
+	if p.PoliticsAnswers != nil {
+		if polAns, err = json.Marshal(p.PoliticsAnswers); err != nil {
+			return p, err
+		}
+	}
+	if p.PoliticalPosition != nil {
+		if polPos, err = json.Marshal(p.PoliticalPosition); err != nil {
 			return p, err
 		}
 	}
 	if p.Dealbreakers == nil {
 		p.Dealbreakers = []string{}
 	}
-	err = d.Pool.QueryRow(ctx, d.q.get("InsertProfile"), weights, prefs, p.Dealbreakers).
-		Scan(&p.ID, &p.CreatedAt)
-	p.UpdatedAt = p.CreatedAt
+	if p.FitPoliticsWeight == 0 && p.Mode != nil && *p.Mode == "both" {
+		p.FitPoliticsWeight = 0.5
+	}
+	err = d.Pool.QueryRow(ctx, d.q.get("InsertProfile"),
+		weights, prefs, p.Dealbreakers,
+		p.Mode, p.Length, valAns, polAns, polPos,
+		p.FitPoliticsWeight, p.EditTokenHash,
+	).Scan(&p.ID, &p.CreatedAt, &p.UpdatedAt)
 	return p, err
 }
 
 // GetProfile loads a profile and its items.
 func (d *DB) GetProfile(ctx context.Context, id uuid.UUID) (Profile, error) {
 	var p Profile
-	var weights, prefs []byte
+	var weights, prefs, valAns, polAns, polPos []byte
 	err := d.Pool.QueryRow(ctx, d.q.get("GetProfile"), id).
-		Scan(&p.ID, &p.CreatedAt, &p.UpdatedAt, &weights, &prefs, &p.Dealbreakers)
+		Scan(&p.ID, &p.CreatedAt, &p.UpdatedAt, &weights, &prefs, &p.Dealbreakers,
+			&p.Mode, &p.Length, &valAns, &polAns, &polPos,
+			&p.FitPoliticsWeight, &p.EditTokenHash)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return p, ErrNotFound
 	}
 	if err != nil {
 		return p, err
 	}
-	if err := json.Unmarshal(weights, &p.IssueWeights); err != nil {
-		return p, err
+	if len(weights) > 0 {
+		if err := json.Unmarshal(weights, &p.IssueWeights); err != nil {
+			return p, err
+		}
+	}
+	if p.IssueWeights == nil {
+		p.IssueWeights = map[string]float64{}
 	}
 	if len(prefs) > 0 {
 		var pp PoliticalPrefs
@@ -78,6 +133,23 @@ func (d *DB) GetProfile(ctx context.Context, id uuid.UUID) (Profile, error) {
 			return p, err
 		}
 		p.PoliticalPrefs = &pp
+	}
+	if len(valAns) > 0 {
+		if err := json.Unmarshal(valAns, &p.ValuesAnswers); err != nil {
+			return p, err
+		}
+	}
+	if len(polAns) > 0 {
+		if err := json.Unmarshal(polAns, &p.PoliticsAnswers); err != nil {
+			return p, err
+		}
+	}
+	if len(polPos) > 0 {
+		var pos PoliticalPosition
+		if err := json.Unmarshal(polPos, &pos); err != nil {
+			return p, err
+		}
+		p.PoliticalPosition = &pos
 	}
 	items, err := d.ListProfileItems(ctx, id)
 	if err != nil {
@@ -87,22 +159,47 @@ func (d *DB) GetProfile(ctx context.Context, id uuid.UUID) (Profile, error) {
 	return p, nil
 }
 
-// UpdateProfile patches weights, political preferences or dealbreakers. A nil field
-// is left unchanged.
+// UpdateProfile patches legacy v1/v2 fields (kept for existing callers).
 func (d *DB) UpdateProfile(ctx context.Context, id uuid.UUID, weights map[string]float64, prefs *PoliticalPrefs, dealbreakers []string) error {
-	var w, pp []byte
+	return d.PatchProfile(ctx, id, ProfilePatch{
+		IssueWeights:   weights,
+		PoliticalPrefs: prefs,
+		Dealbreakers:   dealbreakers,
+	})
+}
+
+// PatchProfile updates any non-nil subset of fields on a profile.
+func (d *DB) PatchProfile(ctx context.Context, id uuid.UUID, patch ProfilePatch) error {
+	var w, pp, va, pa, ppos []byte
 	var err error
-	if weights != nil {
-		if w, err = json.Marshal(weights); err != nil {
+	if patch.IssueWeights != nil {
+		if w, err = json.Marshal(patch.IssueWeights); err != nil {
 			return err
 		}
 	}
-	if prefs != nil {
-		if pp, err = json.Marshal(prefs); err != nil {
+	if patch.PoliticalPrefs != nil {
+		if pp, err = json.Marshal(patch.PoliticalPrefs); err != nil {
 			return err
 		}
 	}
-	_, err = d.Pool.Exec(ctx, d.q.get("UpdateProfile"), id, w, pp, dealbreakers)
+	if patch.ValuesAnswers != nil {
+		if va, err = json.Marshal(patch.ValuesAnswers); err != nil {
+			return err
+		}
+	}
+	if patch.PoliticsAnswers != nil {
+		if pa, err = json.Marshal(patch.PoliticsAnswers); err != nil {
+			return err
+		}
+	}
+	if patch.PoliticalPosition != nil {
+		if ppos, err = json.Marshal(patch.PoliticalPosition); err != nil {
+			return err
+		}
+	}
+	_, err = d.Pool.Exec(ctx, d.q.get("UpdateProfile"),
+		id, w, pp, patch.Dealbreakers,
+		patch.Mode, patch.Length, va, pa, ppos, patch.FitPoliticsWeight)
 	return err
 }
 
@@ -116,6 +213,12 @@ func (d *DB) DeleteProfile(ctx context.Context, id uuid.UUID) (bool, error) {
 func (d *DB) UpsertProfileItem(ctx context.Context, profileID uuid.UUID, it ProfileItem) error {
 	_, err := d.Pool.Exec(ctx, d.q.get("UpsertProfileItem"), profileID, it.RawInput,
 		it.EntityID, it.Confidence, it.Usage)
+	return err
+}
+
+// DeleteAllProfileItems removes every product from a profile (used when replacing items on edit).
+func (d *DB) DeleteAllProfileItems(ctx context.Context, profileID uuid.UUID) error {
+	_, err := d.Pool.Exec(ctx, d.q.get("DeleteAllProfileItems"), profileID)
 	return err
 }
 

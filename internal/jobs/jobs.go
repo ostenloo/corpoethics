@@ -67,3 +67,16 @@ type CleanupProfilesArgs struct{}
 
 // Kind implements river.JobArgs.
 func (CleanupProfilesArgs) Kind() string { return "cleanup_profiles" }
+
+// PoliticsPositionsArgs recomputes company_political_positions from roll-call votes
+// and FEC candidate PAC flows (spec v3).
+type PoliticsPositionsArgs struct{}
+
+// Kind implements river.JobArgs.
+func (PoliticsPositionsArgs) Kind() string { return "politics_positions" }
+
+// FeaturedChainsArgs rebuilds the cached GET /v1/featured_chains entries (spec v3).
+type FeaturedChainsArgs struct{}
+
+// Kind implements river.JobArgs.
+func (FeaturedChainsArgs) Kind() string { return "featured_chains" }

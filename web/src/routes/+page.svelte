@@ -1,320 +1,617 @@
 <script lang="ts">
-	import Header from '$lib/components/Header.svelte';
-	import { createBrowserApi } from '$lib/api/client';
-	import { formatKind } from '$lib/format';
+	import { onMount } from 'svelte';
+	import { goto } from '$app/navigation';
 	import { page } from '$app/stores';
+	import { createBrowserApi } from '$lib/api/client';
+	import { subscribeSavedReports, type SavedReport } from '$lib/reports';
+	import type { PageData } from './$types';
 
-	interface SearchResult {
+	let { data }: { data: PageData } = $props();
+
+	interface SearchHit {
 		entity_id: string;
-		kind: string;
 		name: string;
+		kind: string;
 		country?: string | null;
-		industry_code?: string | null;
-		match_confidence: number;
-		alias_type?: string;
 	}
 
 	let query = $state('');
-	let results = $state<SearchResult[]>([]);
-	let loading = $state(false);
-	let searched = $state(false);
-	let timer: ReturnType<typeof setTimeout> | undefined;
+	let hits = $state<SearchHit[]>([]);
+	let dropdownOpen = $state(false);
+	let searchTimer: ReturnType<typeof setTimeout> | null = null;
 
-	let deletedBanner = $derived($page.url.searchParams.get('deleted') === '1');
+	// Featured chains carousel state
+	const chains = $derived(data.featuredChains ?? []);
+	let activeIdx = $state(0);
+	let paused = $state(false);
+	let manualAnnouncement = $state('');
+	let reducedMotion = $state(false);
 
-	function onInput() {
+	// Device-saved reports strip
+	let savedReports = $state<SavedReport[]>([]);
+
+	const deletedNotice = $derived($page.url.searchParams.get('deleted') === '1');
+
+	const activeSources = $derived.by(() => {
+		const pretty: Record<string, string> = {
+			osha: 'OSHA',
+			echo: 'EPA ECHO',
+			openfda: 'openFDA',
+			cpsc: 'CPSC',
+			nhtsa: 'NHTSA',
+			whd: 'Dept. of Labor',
+			fec: 'FEC',
+			sec: 'SEC',
+			wikidata: 'Wikidata',
+			off: 'Open Food Facts',
+			cpr: 'Prosecution Registry',
+			rollcall: 'Congress votes',
+			gleif: 'GLEIF',
+			lda: 'Senate LDA',
+			nlrb: 'NLRB',
+			ghgrp: 'EPA GHGRP',
+			hhsocr: 'HHS OCR',
+			opensanctions: 'OpenSanctions'
+		};
+		const ok = (data.sources ?? []).filter((s) => s.last_success_at && !s.stale);
+		const list = ok.length > 0 ? ok : (data.sources ?? []).filter((s) => s.enabled !== false);
+		return list.slice(0, 10).map((s) => pretty[s.name] || s.name.toUpperCase());
+	});
+
+	const tryBrands = $derived.by(() => {
+		if (chains.length > 0) {
+			return chains.slice(0, 4).map((c) => ({ label: c.brand_name, id: c.brand_id }));
+		}
+		return [
+			{ label: 'Walmart', id: null },
+			{ label: 'Amazon', id: null },
+			{ label: 'Apple', id: null },
+			{ label: 'Coca-Cola', id: null }
+		];
+	});
+
+	onMount(() => {
+		const unsub = subscribeSavedReports((list) => {
+			savedReports = list.slice(0, 3);
+		});
+
+		reducedMotion =
+			typeof window !== 'undefined' &&
+			window.matchMedia &&
+			window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+		let timer: ReturnType<typeof setInterval> | null = null;
+		if (!reducedMotion && chains.length > 1) {
+			timer = setInterval(() => {
+				if (paused || document.hidden) return;
+				activeIdx = (activeIdx + 1) % chains.length;
+			}, 6600);
+		}
+
+		return () => {
+			unsub();
+			if (timer) clearInterval(timer);
+		};
+	});
+
+	function goSlide(nextIdx: number) {
+		if (chains.length === 0) return;
+		const wrapped = (nextIdx + chains.length) % chains.length;
+		activeIdx = wrapped;
+		const c = chains[wrapped];
+		manualAnnouncement = `Showing ${wrapped + 1} of ${chains.length}: ${c.brand_name}, owned by ${c.parent_name}.`;
+	}
+
+	function onSearchInput() {
+		if (searchTimer) clearTimeout(searchTimer);
 		const q = query.trim();
-		if (timer) clearTimeout(timer);
 		if (q.length < 2) {
-			results = [];
-			searched = false;
-			loading = false;
+			hits = [];
+			dropdownOpen = false;
 			return;
 		}
-		loading = true;
-		timer = setTimeout(async () => {
+		searchTimer = setTimeout(async () => {
 			try {
 				const api = createBrowserApi();
-				const { data } = await api.GET('/v1/search', {
-					params: { query: { q, limit: 8 } }
+				const res = await api.GET('/v1/search', {
+					params: { query: { q, limit: 5 } }
 				});
-				results = (data?.results as SearchResult[] | undefined) ?? [];
-				searched = true;
+				hits = (res.data?.results ?? []).map((r) => ({
+					entity_id: r.entity_id,
+					name: r.name,
+					kind: r.kind,
+					country: r.country
+				}));
+				dropdownOpen = hits.length > 0;
 			} catch {
-				results = [];
-			} finally {
-				loading = false;
+				hits = [];
+				dropdownOpen = false;
 			}
-		}, 150);
+		}, 160);
 	}
+
+	function submitSearch(e: SubmitEvent) {
+		e.preventDefault();
+		const q = query.trim();
+		if (!q) return;
+		dropdownOpen = false;
+		goto(`/search?q=${encodeURIComponent(q)}`);
+	}
+
+	function rungDotColor(index: number, total: number): string {
+		if (index === 0) return '#E0A526';
+		if (index === total - 1) return '#B04E17';
+		return '#D2691E';
+	}
+
+	function rungRole(index: number, total: number): string {
+		if (index === 0) return 'The brand you buy';
+		if (index === total - 1) return 'Ultimate parent';
+		return 'Subsidiary';
+	}
+
+	function relationWord(rel?: string): string {
+		if (rel === 'brand_of' || rel === 'product_of') return 'made by';
+		return 'owned by';
+	}
+
+	const steps = [
+		{
+			n: '1',
+			color: '#E0A526',
+			title: 'Search a brand',
+			body: 'Type anything on your shelf or in your wallet: a coffee, a phone, a bank.'
+		},
+		{
+			n: '2',
+			color: '#D2691E',
+			title: 'See who owns it',
+			body: 'Follow the chain from brand to subsidiary to the parent company at the top.'
+		},
+		{
+			n: '3',
+			color: '#B04E17',
+			title: 'Check the record',
+			body: 'Read that company’s enforcement cases, with a link to every source.'
+		}
+	];
 </script>
 
 <svelte:head>
-	<title>Corpoethics — Look up any brand</title>
-	<meta
-		name="description"
-		content="Ownership chains and public enforcement records for the companies behind everyday products. Every incident links to its source."
-	/>
+	<title>corpoethics — Know who’s behind the brands you buy</title>
 </svelte:head>
 
-<Header active="home" />
-
-<main id="main-content" class="container home-main">
-	{#if deletedBanner}
-		<div class="deleted-notice" role="status">Your profile has been deleted.</div>
+<main class="wrap home-main">
+	{#if deletedNotice}
+		<div class="deleted-banner" role="status">
+			Your report has been permanently deleted.
+		</div>
 	{/if}
 
-	<section class="hero">
-		<h1>Look up any brand. See who owns it, and what they’ve done.</h1>
-		<p class="hero-sub">
-			Ownership chains and public enforcement records for the companies behind everyday products.
-			Every incident links to its source.
-		</p>
-	</section>
+	<!-- Hero -->
+	<section class="hero" class:single-col={chains.length === 0}>
+		<div class="hero-left">
+			<div class="eyebrow">Free · No account · Public records</div>
+			<h1 class="display hero-h1">Know who’s behind the brands you buy.</h1>
+			<p class="hero-lead">
+				Look up any brand to see the company that really owns it, and what that company has done.
+				Every incident links to its source.
+			</p>
 
-	<section class="search-section" aria-label="Search">
-		<form action="/search" method="GET" class="search-form">
-			<label for="home-search" class="search-label">Search brands, products or companies</label>
-			<div class="search-box" class:open={results.length > 0 || (searched && query.trim().length >= 2)}>
-				<svg
-					width="20"
-					height="20"
-					viewBox="0 0 24 24"
-					fill="none"
-					stroke="currentColor"
-					stroke-width="2"
-					stroke-linecap="round"
-					aria-hidden="true"
-					class="search-icon"
+			<div class="search-wrap">
+				<label for="home-search" class="search-label">Search brands, products or companies</label>
+				<form
+					onsubmit={submitSearch}
+					class="search-bar"
+					class:open={dropdownOpen && hits.length > 0}
 				>
-					<circle cx="11" cy="11" r="7" />
-					<path d="M20 20l-3.5-3.5" />
-				</svg>
-				<input
-					id="home-search"
-					name="q"
-					type="search"
-					autocomplete="off"
-					placeholder="Try a brand, product, or parent company…"
-					bind:value={query}
-					oninput={onInput}
-					aria-autocomplete="list"
-					aria-controls="home-search-results"
-				/>
-				<button type="submit" class="search-submit">Search</button>
-			</div>
+					<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#3B2A1E" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+						<circle cx="11" cy="11" r="7" />
+						<path d="M20 20l-3.5-3.5" />
+					</svg>
+					<input
+						id="home-search"
+						type="search"
+						bind:value={query}
+						oninput={onSearchInput}
+						onfocus={() => {
+							if (hits.length > 0) dropdownOpen = true;
+						}}
+						placeholder="Search a brand or company…"
+						autocomplete="off"
+					/>
+					<button type="submit" class="search-submit">Search</button>
+				</form>
 
-			{#if results.length > 0 || (searched && !loading && query.trim().length >= 2)}
-				<div id="home-search-results" role="listbox" aria-label="Results" class="results-dropdown">
-					{#if results.length === 0}
-						<div class="empty-row">No matching brands or companies found for “{query.trim()}”.</div>
-					{:else}
-						{#each results as r (r.entity_id)}
-							<a href="/e/{r.entity_id}" class="result-row" role="option" aria-selected="false">
-								<span
-									class="kind-badge"
-									class:kind-company={r.kind === 'company'}
-									class:kind-brand={r.kind !== 'company'}
-								>
-									{formatKind(r.kind)}
+				{#if dropdownOpen && hits.length > 0}
+					<div role="listbox" aria-label="Search suggestions" class="search-dropdown">
+						{#each hits as h (h.entity_id)}
+							<a
+								href="/e/{h.entity_id}"
+								role="option"
+								aria-selected="false"
+								class="drop-row"
+								onclick={() => (dropdownOpen = false)}
+							>
+								<span class="kind-pill" class:brand={h.kind === 'brand' || h.kind === 'product'}>
+									{h.kind}
 								</span>
-								<span class="result-text">
-									<span class="result-name">{r.name}</span>
-									{#if r.country || r.industry_code}
-										<span class="result-sub">
-											{[r.country, r.industry_code ? `NAICS ${r.industry_code}` : null]
-												.filter(Boolean)
-												.join(' · ')}
-										</span>
+								<span class="drop-text">
+									<span class="drop-name">{h.name}</span>
+									{#if h.country}
+										<span class="drop-sub">{h.country}</span>
 									{/if}
 								</span>
-								<svg
-									width="16"
-									height="16"
-									viewBox="0 0 24 24"
-									fill="none"
-									stroke="currentColor"
-									stroke-width="2"
-									stroke-linecap="round"
-									aria-hidden="true"
-									class="row-arrow"
-								>
+								<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8C735A" stroke-width="2" stroke-linecap="round" aria-hidden="true">
 									<path d="M9 6l6 6-6 6" />
 								</svg>
 							</a>
 						{/each}
-						<a href="/search?q={encodeURIComponent(query.trim())}" class="see-all-row">
-							See all results for “{query.trim()}” →
-						</a>
+					</div>
+				{/if}
+			</div>
+
+			<div class="try-row">
+				<span class="try-label">Try:</span>
+				{#each tryBrands as t (t.label)}
+					{#if t.id}
+						<a href="/e/{t.id}" class="try-pill">{t.label}</a>
+					{:else}
+						<a href="/search?q={encodeURIComponent(t.label)}" class="try-pill">{t.label}</a>
+					{/if}
+				{/each}
+			</div>
+		</div>
+
+		{#if chains.length > 0}
+			{@const active = chains[activeIdx] ?? chains[0]}
+			<figure
+				aria-label="Example ownership chains"
+				aria-roledescription="carousel"
+				class="card-ink-shadow hero-carousel"
+				onmouseenter={() => (paused = true)}
+				onmouseleave={() => (paused = false)}
+				onfocusin={() => (paused = true)}
+				onfocusout={() => (paused = false)}
+			>
+				<div class="sunset-stripe" aria-hidden="true"></div>
+				<div class="carousel-body">
+					<div class="carousel-head">
+						<span class="eyebrow-muted">Who really owns it?</span>
+						<span class="carousel-status">
+							{paused ? 'Paused' : `${activeIdx + 1} of ${chains.length}`}
+						</span>
+					</div>
+
+					<div class="sr-only" aria-live="polite">{manualAnnouncement}</div>
+
+					{#key active.brand_id}
+						<div
+							role="group"
+							aria-roledescription="slide"
+							aria-label="{activeIdx + 1} of {chains.length}: {active.brand_name}"
+							class="slide-body"
+						>
+							{#each active.chain as rung, j (rung.entity_id + '-' + j)}
+								<div
+									class="rung-wrap ce-in"
+									style="animation-delay: {j * 150}ms"
+								>
+									<a
+										href="/e/{rung.entity_id}"
+										class="rung-card"
+										class:ultimate={j === active.chain.length - 1}
+									>
+										<span
+											class="display rung-dot"
+											style="background: {rungDotColor(j, active.chain.length)}"
+										>
+											{rung.name.charAt(0).toUpperCase()}
+										</span>
+										<span class="rung-text">
+											<span class="rung-role">{rung.role || rungRole(j, active.chain.length)}</span>
+											<span class="rung-name">{rung.name}</span>
+										</span>
+									</a>
+									{#if j < active.chain.length - 1}
+										<div class="rung-link">
+											<svg width="14" height="22" viewBox="0 0 14 22" fill="none" stroke="#3B2A1E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+												<path d="M7 1v19M2 15l5 5 5-5" />
+											</svg>
+											<span>{rung.link || relationWord()}</span>
+										</div>
+									{/if}
+								</div>
+							{/each}
+
+							<div
+								class="slide-foot ce-in"
+								style="animation-delay: {active.chain.length * 150}ms"
+							>
+								<span class="slide-note">
+									<strong>{active.incident_count} enforcement {active.incident_count === 1 ? 'case' : 'cases'}</strong>
+									on {active.parent_name}
+								</span>
+								<a href="/e/{active.parent_id}" class="record-link">See record →</a>
+							</div>
+						</div>
+					{/key}
+
+					{#if chains.length > 1}
+						<div class="carousel-controls">
+							<button
+								type="button"
+								class="ctrl-btn"
+								aria-label="Previous company"
+								onclick={() => goSlide(activeIdx - 1)}
+							>
+								<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+									<path d="M15 18l-6-6 6-6" />
+								</svg>
+							</button>
+
+							<div class="dot-strip">
+								{#each chains as c, k (c.brand_id)}
+									<button
+										type="button"
+										class="dot-hit"
+										aria-label="Show {c.brand_name}"
+										aria-current={k === activeIdx ? 'true' : undefined}
+										onclick={() => goSlide(k)}
+									>
+										<span class="dot-pill" class:active={k === activeIdx}></span>
+									</button>
+								{/each}
+							</div>
+
+							<button
+								type="button"
+								class="ctrl-btn"
+								aria-label="Next company"
+								onclick={() => goSlide(activeIdx + 1)}
+							>
+								<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+									<path d="M9 18l6-6-6-6" />
+								</svg>
+							</button>
+						</div>
 					{/if}
 				</div>
-			{/if}
-		</form>
+			</figure>
+		{/if}
 	</section>
 
-	<section class="cta-banner">
-		<div class="cta-copy">
-			<h2>How do your everyday brands stack up?</h2>
-			<p>Pick the issues you care about and the brands you use. Five minutes, no account.</p>
+	<!-- Your reports strip (shown only when reports exist on this device) -->
+	{#if savedReports.length > 0}
+		<section aria-labelledby="saved-reports-heading" class="saved-sec">
+			<div class="saved-head">
+				<h2 id="saved-reports-heading" class="display sec-h2">Your reports</h2>
+				<span class="saved-sub">Saved on this device</span>
+			</div>
+			<div class="saved-grid">
+				{#each savedReports as r (r.id)}
+					<a href="/r/{r.id}" class="card-shadow saved-card">
+						<span class="saved-label">{r.label}</span>
+						<span class="saved-meta">
+							{r.mode === 'both' ? 'Values + Politics' : r.mode === 'politics' ? 'Politics' : 'Values'} · Open report →
+						</span>
+					</a>
+				{/each}
+			</div>
+		</section>
+	{/if}
+
+	<!-- How it works -->
+	<section aria-labelledby="how-heading" class="how-sec">
+		<h2 id="how-heading" class="display sec-h2">How it works</h2>
+		<div class="how-grid">
+			{#each steps as s (s.n)}
+				<div class="card how-card">
+					<span class="display how-num" style="background: {s.color}">{s.n}</span>
+					<h3>{s.title}</h3>
+					<p>{s.body}</p>
+				</div>
+			{/each}
 		</div>
-		<a href="/quiz" class="cta-btn">Take the quiz</a>
+	</section>
+
+	<!-- Built on public records -->
+	<section aria-labelledby="data-heading" class="records-strip">
+		<div class="records-copy">
+			<h2 id="data-heading">Built on public records</h2>
+			<span>Federal enforcement data and open databases.</span>
+		</div>
+		<div class="records-pills">
+			{#each activeSources as name (name)}
+				<span class="rec-pill">{name}</span>
+			{/each}
+			<a href="/sources" class="all-sources-link">All sources →</a>
+		</div>
+	</section>
+
+	<!-- Quiz banner -->
+	<section class="card-ink-shadow quiz-banner">
+		<svg width="320" height="160" viewBox="0 0 320 160" aria-hidden="true" class="banner-sun">
+			<defs>
+				<clipPath id="cta-sun">
+					<circle cx="160" cy="160" r="150" />
+				</clipPath>
+			</defs>
+			<circle cx="160" cy="160" r="150" fill="#E0A526" />
+			<g clip-path="url(#cta-sun)">
+				<rect x="0" y="60" width="320" height="18" fill="#D2691E" />
+				<rect x="0" y="92" width="320" height="18" fill="#B04E17" />
+				<rect x="0" y="124" width="320" height="40" fill="#3B2A1E" />
+			</g>
+		</svg>
+		<div class="banner-copy">
+			<h2 class="display banner-h2">How do your everyday brands stack up?</h2>
+			<p>
+				Answer a few questions, add what you buy, and get a report on how well it matches your
+				values. A few minutes, no account.
+			</p>
+		</div>
+		<a href="/quiz" class="btn btn-primary btn-lg banner-cta">Take the quiz</a>
 	</section>
 </main>
 
 <style>
 	.home-main {
 		padding-top: 56px;
-		padding-bottom: 72px;
+		padding-bottom: 80px;
 		display: flex;
 		flex-direction: column;
-		gap: 44px;
+		gap: 64px;
 	}
 
-	@media (min-width: 768px) {
-		.home-main {
-			padding-top: 72px;
-			gap: 48px;
-		}
+	.deleted-banner {
+		padding: 14px 18px;
+		border-radius: 14px;
+		background: var(--olive-soft);
+		color: var(--olive-ink);
+		border: 1.5px solid var(--olive);
+		font-weight: 600;
 	}
 
-	.deleted-notice {
-		max-width: var(--max-w-narrow);
-		padding: 12px 16px;
-		border-radius: 12px;
-		background: var(--accent-soft);
-		color: var(--accent-ink);
-		font-size: 14px;
-		font-weight: 500;
-	}
-
+	/* Hero */
 	.hero {
-		max-width: var(--max-w-narrow);
+		display: flex;
+		flex-wrap: wrap;
+		gap: 48px;
+		align-items: center;
+	}
+
+	.hero.single-col .hero-left {
+		max-width: 680px;
+	}
+
+	.hero-left {
+		flex: 1 1 500px;
+		min-width: 0;
 		display: flex;
 		flex-direction: column;
-		gap: 18px;
+		gap: 20px;
 	}
 
-	.hero h1 {
-		font-weight: 700;
-		font-size: clamp(34px, 6vw, 56px);
-		line-height: 1.03;
-		letter-spacing: -1.4px;
+	.hero-h1 {
+		font-size: clamp(40px, 5.5vw, 60px);
+		line-height: 1.02;
+		text-shadow: 3px 3px 0 var(--mustard);
 	}
 
-	.hero-sub {
+	.hero-lead {
 		font-size: 18px;
-		line-height: 1.5;
-		color: var(--ink-secondary);
+		line-height: 1.55;
+		color: var(--ink-2);
+		max-width: 540px;
 	}
 
-	.search-section {
-		max-width: var(--max-w-narrow);
-	}
-
-	.search-form {
+	.search-wrap {
+		position: relative;
 		display: flex;
 		flex-direction: column;
+		margin-top: 6px;
 	}
 
 	.search-label {
 		font-size: 13px;
 		font-weight: 600;
-		color: var(--ink-muted);
+		color: var(--muted);
 		margin-bottom: 8px;
 	}
 
-	.search-box {
-		height: 60px;
+	.search-bar {
+		height: 64px;
 		display: flex;
 		align-items: center;
-		gap: 10px;
-		padding: 0 8px 0 16px;
-		background: var(--surface);
-		border: 1.5px solid var(--accent);
-		border-radius: 14px;
+		gap: 12px;
+		padding: 0 8px 0 18px;
+		background: var(--card);
+		border: 2px solid var(--ink);
+		border-radius: 16px;
+		box-shadow: 4px 4px 0 var(--mustard);
 	}
 
-	.search-box.open {
-		border-radius: 14px 14px 0 0;
+	.search-bar.open {
+		border-radius: 16px 16px 0 0;
 	}
 
-	.search-icon {
-		color: var(--ink-muted);
-		flex: none;
-	}
-
-	.search-box input {
+	.search-bar input {
 		flex: 1;
 		min-width: 0;
 		border: none;
 		outline: none;
-		box-shadow: none;
-		font-size: 17px;
+		font-size: 18px;
 		background: transparent;
 		color: var(--ink);
 	}
 
 	.search-submit {
-		height: 44px;
-		padding: 0 16px;
-		border: none;
-		border-radius: 10px;
-		background: var(--accent);
-		color: #ffffff;
-		font-size: 14px;
+		height: 46px;
+		padding: 0 20px;
+		border-radius: 999px;
+		background: var(--orange);
+		border: 2px solid var(--ink);
+		color: var(--orange-ink);
+		font-size: 15px;
 		font-weight: 600;
-	}
-
-	.search-submit:hover {
-		background: var(--accent-hover);
-	}
-
-	.results-dropdown {
-		background: var(--surface);
-		border: 1.5px solid var(--accent);
-		border-top: 1px solid var(--border);
-		border-radius: 0 0 14px 14px;
-		display: flex;
-		flex-direction: column;
-		overflow: hidden;
-	}
-
-	.result-row {
-		min-height: 60px;
-		padding: 10px 16px;
-		display: flex;
-		align-items: center;
-		gap: 12px;
-		text-decoration: none;
-		color: var(--ink);
-		border-bottom: 1px solid var(--divider);
-	}
-
-	.result-row:hover {
-		background: var(--accent-tint);
-	}
-
-	.kind-badge {
-		font-size: 11px;
-		font-weight: 600;
-		letter-spacing: 0.4px;
-		text-transform: uppercase;
-		padding: 3px 8px;
-		border-radius: 6px;
 		flex: none;
 	}
 
-	.kind-company {
-		background: var(--invert-bg);
-		color: var(--invert-fg);
+	.search-submit:hover {
+		background: var(--orange-2);
 	}
 
-	.kind-brand {
-		background: var(--accent-soft);
-		color: var(--accent-ink);
+	.search-dropdown {
+		position: absolute;
+		top: calc(100% - 2px);
+		left: 0;
+		right: 0;
+		z-index: 20;
+		background: var(--card);
+		border: 2px solid var(--ink);
+		border-top: none;
+		border-radius: 0 0 16px 16px;
+		box-shadow: 4px 4px 0 var(--mustard);
+		overflow: hidden;
 	}
 
-	.result-text {
+	.drop-row {
+		min-height: 58px;
+		padding: 10px 18px;
+		display: flex;
+		align-items: center;
+		gap: 14px;
+		text-decoration: none;
+		color: var(--ink);
+		border-top: 1px solid var(--line-soft);
+	}
+
+	.drop-row:hover {
+		background: var(--selected-soft);
+		color: var(--ink);
+	}
+
+	.kind-pill {
+		font-size: 11px;
+		font-weight: 700;
+		letter-spacing: 0.5px;
+		text-transform: uppercase;
+		padding: 3px 8px;
+		border-radius: 999px;
+		background: var(--ink);
+		color: var(--card);
+		min-width: 78px;
+		text-align: center;
+		flex: none;
+	}
+
+	.kind-pill.brand {
+		background: var(--olive-soft);
+		color: var(--olive-ink);
+	}
+
+	.drop-text {
 		flex: 1;
 		min-width: 0;
 		display: flex;
@@ -322,85 +619,436 @@
 		gap: 2px;
 	}
 
-	.result-name {
+	.drop-name {
 		font-size: 16px;
 		font-weight: 600;
 	}
 
-	.result-sub {
+	.drop-sub {
 		font-size: 13px;
-		color: var(--ink-muted);
+		color: var(--muted);
 	}
 
-	.row-arrow {
-		color: var(--ink-faint);
-		flex: none;
+	.try-row {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px;
 	}
 
-	.empty-row,
-	.see-all-row {
-		padding: 14px 16px;
-		font-size: 14px;
-		color: var(--ink-muted);
+	.try-label {
+		font-size: 13px;
+		color: var(--muted);
+	}
+
+	.try-pill {
+		min-height: 36px;
+		padding: 0 14px;
+		border-radius: 999px;
+		border: 1.5px solid var(--control);
+		color: var(--ink);
+		display: inline-flex;
+		align-items: center;
+		font-size: 13px;
+		font-weight: 500;
 		text-decoration: none;
 	}
 
-	.see-all-row {
-		color: var(--accent);
+	.try-pill:hover {
+		background: var(--selected-soft);
+		border-color: var(--ink);
+		color: var(--ink);
+	}
+
+	/* Featured chain carousel */
+	.hero-carousel {
+		flex: 1 1 360px;
+		min-width: 0;
+		overflow: hidden;
+	}
+
+	.sunset-stripe {
+		height: 14px;
+		background: linear-gradient(var(--mustard) 0 33%, var(--orange-2) 33% 66%, var(--orange) 66%);
+	}
+
+	.carousel-body {
+		padding: 24px;
+		display: flex;
+		flex-direction: column;
+	}
+
+	.carousel-head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 12px;
+		margin-bottom: 14px;
+	}
+
+	.carousel-status {
+		font-size: 12px;
+		color: var(--muted);
+	}
+
+	.slide-body {
+		display: flex;
+		flex-direction: column;
+		min-height: 340px;
+	}
+
+	.rung-wrap {
+		display: flex;
+		flex-direction: column;
+	}
+
+	.rung-card {
+		display: flex;
+		align-items: center;
+		gap: 14px;
+		padding: 14px 16px;
+		border-radius: 14px;
+		border: 2px solid var(--ink);
+		background: var(--card);
+		text-decoration: none;
+		color: var(--ink);
+	}
+
+	.rung-card:hover {
+		background: var(--selected-soft);
+		color: var(--ink);
+	}
+
+	.rung-card.ultimate {
+		background: var(--selected-soft);
+	}
+
+	.rung-dot {
+		width: 40px;
+		height: 40px;
+		border-radius: 50%;
+		border: 2px solid var(--ink);
+		flex: none;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		font-size: 18px;
+	}
+
+	.rung-text {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		min-width: 0;
+	}
+
+	.rung-role {
+		font-size: 11px;
+		font-weight: 700;
+		letter-spacing: 0.6px;
+		text-transform: uppercase;
+		color: var(--muted);
+	}
+
+	.rung-name {
+		font-size: 17px;
+		font-weight: 600;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.rung-link {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		padding: 6px 0 6px 34px;
+		font-size: 12px;
+		color: var(--muted);
+	}
+
+	.slide-foot {
+		margin-top: auto;
+		padding: 14px 16px;
+		border-radius: 14px;
+		background: var(--orange-soft);
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 12px;
+	}
+
+	.slide-note {
+		font-size: 14px;
+		line-height: 1.4;
+	}
+
+	.record-link {
+		font-size: 14px;
+		font-weight: 600;
+		white-space: nowrap;
+	}
+
+	.carousel-controls {
+		margin-top: 14px;
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+	}
+
+	.ctrl-btn {
+		width: 44px;
+		height: 44px;
+		border-radius: 50%;
+		border: 2px solid var(--ink);
+		background: var(--card);
+		color: var(--ink);
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		padding: 0;
+	}
+
+	.ctrl-btn:hover {
+		background: var(--selected-soft);
+	}
+
+	.dot-strip {
+		display: flex;
+		align-items: center;
+		gap: 2px;
+		flex-wrap: wrap;
+		justify-content: center;
+	}
+
+	.dot-hit {
+		width: 28px;
+		height: 44px;
+		border: none;
+		background: transparent;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		padding: 0;
+	}
+
+	.dot-pill {
+		width: 10px;
+		height: 10px;
+		border-radius: 999px;
+		border: 2px solid var(--ink);
+		background: var(--card);
+		transition: width 200ms;
+	}
+
+	.dot-pill.active {
+		width: 22px;
+		background: var(--orange);
+	}
+
+	/* Saved reports strip */
+	.saved-sec {
+		display: flex;
+		flex-direction: column;
+		gap: 16px;
+	}
+
+	.saved-head {
+		display: flex;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 12px;
+	}
+
+	.saved-sub {
+		font-size: 13px;
+		color: var(--muted);
+	}
+
+	.saved-grid {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+		gap: 16px;
+	}
+
+	.saved-card {
+		padding: 18px 20px;
+		text-decoration: none;
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+	}
+
+	.saved-card:hover {
+		background: var(--selected-soft);
+		color: var(--ink);
+	}
+
+	.saved-label {
+		font-size: 16px;
 		font-weight: 600;
 	}
 
-	.cta-banner {
-		background: var(--invert-bg);
-		color: var(--invert-fg);
-		border-radius: var(--radius-xl);
-		padding: 28px;
+	.saved-meta {
+		font-size: 13px;
+		color: var(--muted);
+	}
+
+	/* How it works */
+	.how-sec {
+		display: flex;
+		flex-direction: column;
+		gap: 24px;
+	}
+
+	.sec-h2 {
+		font-size: 34px;
+	}
+
+	.how-grid {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+		gap: 20px;
+	}
+
+	.how-card {
+		padding: 24px;
+		display: flex;
+		flex-direction: column;
+		gap: 12px;
+	}
+
+	.how-num {
+		width: 48px;
+		height: 48px;
+		border-radius: 50%;
+		border: 2px solid var(--ink);
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		font-size: 22px;
+	}
+
+	.how-card h3 {
+		font-size: 18px;
+		font-weight: 600;
+	}
+
+	.how-card p {
+		font-size: 15px;
+		line-height: 1.5;
+		color: var(--ink-2);
+	}
+
+	/* Records strip */
+	.records-strip {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
 		justify-content: space-between;
 		gap: 20px;
+		padding: 24px 0;
+		border-top: 2px solid var(--ink);
+		border-bottom: 2px solid var(--ink);
 	}
 
-	@media (min-width: 640px) {
-		.cta-banner {
-			padding: 32px;
-		}
-	}
-
-	.cta-copy {
-		flex: 1 1 400px;
+	.records-copy {
 		display: flex;
 		flex-direction: column;
+		gap: 4px;
+		flex: 0 1 260px;
+	}
+
+	.records-copy h2 {
+		font-size: 16px;
+		font-weight: 700;
+	}
+
+	.records-copy span {
+		font-size: 14px;
+		color: var(--muted);
+	}
+
+	.records-pills {
+		flex: 1 1 520px;
+		display: flex;
+		flex-wrap: wrap;
 		gap: 8px;
+		justify-content: flex-end;
 	}
 
-	.cta-copy h2 {
-		font-size: 28px;
-		letter-spacing: -0.5px;
-		color: var(--invert-fg);
-	}
-
-	.cta-copy p {
-		font-size: 16px;
-		color: var(--invert-muted);
-	}
-
-	.cta-btn {
-		height: 52px;
-		padding: 0 24px;
-		border-radius: 12px;
-		background: var(--invert-fg);
-		color: var(--invert-bg);
-		font-weight: 600;
-		font-size: 16px;
+	.rec-pill {
+		height: 34px;
+		padding: 0 12px;
+		border-radius: 999px;
+		background: var(--fill);
 		display: inline-flex;
 		align-items: center;
-		text-decoration: none;
+		font-size: 13px;
+		font-weight: 600;
 	}
 
-	.cta-btn:hover {
-		opacity: 0.92;
-		color: var(--invert-bg);
+	.all-sources-link {
+		height: 34px;
+		padding: 0 6px;
+		display: inline-flex;
+		align-items: center;
+		font-size: 13px;
+		font-weight: 600;
+	}
+
+	/* Quiz banner */
+	.quiz-banner {
+		position: relative;
+		overflow: hidden;
+		background: var(--mustard-soft);
+		border-radius: 24px;
+		padding: 40px;
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 24px;
+	}
+
+	.banner-sun {
+		position: absolute;
+		right: -20px;
+		bottom: -2px;
+		pointer-events: none;
+	}
+
+	.banner-copy {
+		position: relative;
+		flex: 1 1 420px;
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+		max-width: 560px;
+	}
+
+	.banner-h2 {
+		font-size: clamp(28px, 3.5vw, 36px);
+		line-height: 1.1;
+	}
+
+	.banner-copy p {
+		font-size: 16px;
+		line-height: 1.5;
+	}
+
+	.banner-cta {
+		position: relative;
+		margin-right: 160px;
+	}
+
+	@media (max-width: 900px) {
+		.banner-cta {
+			margin-right: 0;
+		}
+		.records-pills {
+			justify-content: flex-start;
+		}
 	}
 </style>

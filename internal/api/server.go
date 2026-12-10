@@ -41,8 +41,9 @@ type Server struct {
 	narrative *narrative.Config
 	log       *slog.Logger
 
-	limiters *ipLimiter
-	metrics  *metrics
+	limiters          *ipLimiter
+	editTokenLimiters *ipLimiter
+	metrics           *metrics
 	// enqueue triggers an ingest from the admin route. It is nil when the API runs
 	// without a queue, in which case the route reports that plainly.
 	enqueue func(ctx context.Context, sourceName string) error
@@ -64,9 +65,10 @@ func New(o Options) *Server {
 	s := &Server{
 		db: o.DB, cfg: o.Config, scoring: o.Scoring, seeds: o.Seeds,
 		narrative: o.Narrative, log: o.Log,
-		resolver: &resolve.Resolver{DB: o.DB, Cfg: o.Scoring, Seeds: o.Seeds},
-		limiters: newIPLimiter(o.Config.RateLimitRPM),
-		metrics:  newMetrics(),
+		resolver:          &resolve.Resolver{DB: o.DB, Cfg: o.Scoring, Seeds: o.Seeds},
+		limiters:          newIPLimiter(o.Config.RateLimitRPM),
+		editTokenLimiters: newIPLimiter(10), // 10 failed edit-token checks per minute per IP (spec v3)
+		metrics:           newMetrics(),
 		enqueue:  o.Enqueue,
 	}
 	return s
@@ -89,6 +91,8 @@ func (s *Server) Handler() http.Handler {
 	r.Route("/v1", func(r chi.Router) {
 		r.Get("/issues", s.handleIssues)
 		r.Get("/categories", s.handleCategories)
+		r.Get("/quiz", s.handleQuiz)
+		r.Get("/featured_chains", s.handleFeaturedChains)
 		r.Get("/search", s.handleSearch)
 		r.Get("/products/gtin/{gtin}", s.handleProductByGTIN)
 
@@ -106,6 +110,7 @@ func (s *Server) Handler() http.Handler {
 		r.Patch("/profiles/{id}", s.handlePatchProfile)
 		r.Get("/profiles/{id}", s.handleGetProfile)
 		r.Get("/profiles/{id}/report", s.handleReport)
+		r.Get("/profiles/{id}/map", s.handleMap)
 		r.Delete("/profiles/{id}", s.handleDeleteProfile)
 
 		r.Get("/meta/sources", s.handleMetaSources)

@@ -1,7 +1,7 @@
 # All scoring constants live here and are versioned with the scores (spec 6).
 # Changing any value means bumping `version`: entity_issue_scores records the version
 # that produced each row, and the API returns it as `scoring_version`.
-version: "2026.12.2"
+version: "2026.12.3"
 
 # 6.2 Severity rubric. Severity is the HIGHEST rule that matches; `points` is the
 # base contribution of an incident at that severity.

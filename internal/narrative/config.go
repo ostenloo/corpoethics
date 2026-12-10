@@ -1,9 +1,8 @@
-// Package narrative builds the written analysis that opens a report (spec v2 §D).
+// Package narrative builds the written summary bullets that open a report (spec v3).
 //
-// Every sentence is a fixed template filled from the report payload, so the text is
+// Every bullet is a fixed template filled from the report payload, so the text is
 // instant, reproducible, and cannot assert anything the numbers do not. There is no
-// LLM here and there is not meant to be: the narrative is returned by the API, and
-// the API never calls a model.
+// LLM here and there is not meant to be.
 package narrative
 
 import (
@@ -13,30 +12,14 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Config is the parsed config/narrative.yaml.
+// Config is the parsed config/narrative.yaml (version 3).
 type Config struct {
-	Version        string            `yaml:"version"`
-	ValueTypes     map[string]string `yaml:"value_types"`
-	BalancedType   string            `yaml:"balanced_type"`
-	DominanceRatio float64           `yaml:"dominance_ratio"`
-	Bands          struct {
-		Aligned   Band `yaml:"aligned"`
-		Mixed     Band `yaml:"mixed"`
-		OutOfStep Band `yaml:"out_of_step"`
-	} `yaml:"bands"`
-	MinCoverageShare            float64           `yaml:"min_coverage_share"`
-	InsufficientBand            string            `yaml:"insufficient_band"`
+	Version                     int               `yaml:"version"`
 	StatusPhrases               map[string]string `yaml:"status_phrases"`
 	MaxWords                    int               `yaml:"max_words"`
 	GapScoreBelow               float64           `yaml:"gap_score_below"`
 	MinProductsForConcentration int               `yaml:"min_products_for_concentration"`
-	MinSwapGain                 float64           `yaml:"min_swap_gain"`
-}
-
-// Band is one alignment band.
-type Band struct {
-	MinScore float64 `yaml:"min_score"`
-	Label    string  `yaml:"label"`
+	MinSwapGain                 int               `yaml:"min_swap_gain"`
 }
 
 // LoadConfig reads and validates config/narrative.yaml.
@@ -56,30 +39,8 @@ func LoadConfig(path string) (*Config, error) {
 }
 
 func (c *Config) validate() error {
-	if c.Version == "" {
+	if c.Version <= 0 {
 		return fmt.Errorf("version is required: it is returned as narrative_version")
-	}
-	// Every issue group in the taxonomy needs a value-type name, or a user whose
-	// top group is missing here gets an empty profile type.
-	for _, group := range []string{"labor", "env", "consumer", "gov", "hr", "animals"} {
-		if c.ValueTypes[group] == "" {
-			return fmt.Errorf("value_types is missing the %q group", group)
-		}
-	}
-	if c.BalancedType == "" {
-		return fmt.Errorf("balanced_type is required")
-	}
-	if c.DominanceRatio <= 1 {
-		return fmt.Errorf("dominance_ratio must be greater than 1")
-	}
-	if c.Bands.Aligned.Label == "" || c.Bands.Mixed.Label == "" || c.Bands.OutOfStep.Label == "" {
-		return fmt.Errorf("every band needs a label")
-	}
-	if c.Bands.Aligned.MinScore <= c.Bands.Mixed.MinScore {
-		return fmt.Errorf("the aligned band must start above the mixed band")
-	}
-	if c.InsufficientBand == "" {
-		return fmt.Errorf("insufficient_band is required")
 	}
 	for _, status := range []string{"settled", "admitted", "adjudicated", "charged",
 		"allegation", "dismissed", "overturned"} {
@@ -90,12 +51,19 @@ func (c *Config) validate() error {
 	if c.MaxWords < 20 {
 		return fmt.Errorf("max_words must be at least 20")
 	}
+	if c.MinSwapGain <= 0 {
+		c.MinSwapGain = 5
+	}
+	if c.GapScoreBelow <= 0 {
+		c.GapScoreBelow = 50
+	}
+	if c.MinProductsForConcentration <= 0 {
+		c.MinProductsForConcentration = 3
+	}
 	return nil
 }
 
-// StatusPhrase renders an incident status as the fixed words the report uses.
-// A status with no phrase falls back to the status itself rather than being dropped,
-// so a new enum value degrades to something literal instead of silently vanishing.
+// StatusPhrase renders an incident status as the fixed words used on incident chips.
 func (c *Config) StatusPhrase(status string) string {
 	if p, ok := c.StatusPhrases[status]; ok {
 		return p

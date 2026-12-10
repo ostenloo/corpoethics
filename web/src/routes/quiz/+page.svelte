@@ -1,254 +1,445 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
+	import { browser } from '$app/environment';
 	import { createBrowserApi } from '$lib/api/client';
+	import {
+		formatDefaultLabel,
+		getEditToken,
+		isStorageAvailable,
+		saveReport
+	} from '$lib/reports';
 	import { humanizeIssue } from '$lib/format';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
 
-	const DRAFT_KEY = 'ce_quiz_draft_v2';
-
-	type GroupLevel = 0 | 1 | 2 | 3; // 0=Not really, 1=Somewhat, 2=A lot, 3=Dealbreaker
-	type SubLevel = 0 | 1 | 2; // 0=Some (0.33), 1=A lot (1), 2=Dealbreaker (1+db)
-	type PoliticsChoice = '' | 'none' | 'DEM' | 'REP' | 'BOTH';
+	type Mode = 'values' | 'politics' | 'both';
+	type Length = 'short' | 'medium' | 'long';
 	type Usage = 'daily' | 'weekly' | 'monthly' | 'rarely';
+	type Step = 'start' | 'values' | 'politics' | 'stuff' | 'check' | 'done';
 
-	interface SearchCandidate {
+	interface Candidate {
 		entity_id: string;
-		kind: string;
 		name: string;
-		country?: string | null;
+		kind: string;
 		match_confidence: number;
+		chain?: string;
 	}
 
-	interface PickedItem {
+	interface DraftItem {
 		id: string;
 		raw_input: string;
 		entity_id: string | null;
 		name: string;
 		chain: string;
 		usage: Usage;
-		unresolved?: boolean;
-		candidates?: SearchCandidate[];
+		candidates?: Candidate[];
 	}
 
-	const GROUP_DEFS = [
-		{ id: 'labor', name: 'Labor' },
-		{ id: 'env', name: 'Environment' },
-		{ id: 'consumer', name: 'Consumers' },
-		{ id: 'gov', name: 'Governance' },
-		{ id: 'hr', name: 'Human rights' },
-		{ id: 'animals', name: 'Animals' }
-	] as const;
+	const DRAFT_KEY = 'corpoethics.quiz.draft.v3';
 
-	const GROUP_LABELS = ['Not really', 'Somewhat', 'A lot', 'Dealbreaker'] as const;
-	const SUB_LABELS = ['Some', 'A lot', 'Dealbreaker'] as const;
-	const USAGE_LEVELS: { value: Usage; label: string }[] = [
-		{ value: 'daily', label: 'Daily' },
-		{ value: 'weekly', label: 'Weekly' },
-		{ value: 'monthly', label: 'Monthly' },
-		{ value: 'rarely', label: 'Rarely' }
+	const politicsAvailable = $derived(Boolean(data.quiz.politics?.available));
+	const allValuesQuestions = $derived(data.quiz.values?.questions ?? []);
+	const allPoliticsStatements = $derived(data.quiz.politics?.statements ?? []);
+
+	let mode = $state<Mode>('both');
+	let length = $state<Length>('medium');
+	let step = $state<Step>('start');
+
+	let valuesAnswers = $state<Record<string, number>>({});
+	let politicsAnswers = $state<Record<string, number | 'skip'>>({});
+	let items = $state<DraftItem[]>([]);
+	let draftReady = $state(false);
+
+	// Edit mode state
+	let editMode = $state(false);
+	let editId = $state<string | null>(null);
+	let editToken = $state<string | null>(null);
+	let editLoadError = $state('');
+	let loadingEdit = $state(false);
+
+	// Step 3 (Your stuff) search & category state
+	let searchQuery = $state('');
+	let searchResults = $state<Candidate[]>([]);
+	let searching = $state(false);
+	let selectedCat = $state<string>('');
+	let catResults = $state<Candidate[]>([]);
+	let loadingCat = $state(false);
+	let searchTimer: ReturnType<typeof setTimeout> | null = null;
+
+	// Step 4 (Check) inline entity changer
+	let changingItemId = $state<string | null>(null);
+	let changeQuery = $state('');
+	let changeResults = $state<Candidate[]>([]);
+	let submitting = $state(false);
+	let submitError = $state('');
+
+	// Step 5 (Done) state
+	let createdProfileId = $state('');
+	let createdEditToken = $state('');
+	let savedOnDevice = $state(true);
+	let copiedShare = $state(false);
+	let copiedEdit = $state(false);
+
+	const valueChoices: [number, string][] = [
+		[0, 'Not at all'],
+		[1, 'A little'],
+		[2, 'Somewhat'],
+		[3, 'A lot'],
+		[4, 'Top priority']
 	];
 
-	// Group leaf issues by top-level prefix
-	let leavesByGroup = $derived.by(() => {
-		const map: Record<string, typeof data.issues> = {};
-		for (const g of GROUP_DEFS) map[g.id] = [];
-		for (const iss of data.issues) {
-			if (!iss.parent_code) continue;
-			const grp = iss.code.split('.')[0];
-			if (map[grp]) map[grp].push(iss);
-		}
-		return map;
-	});
+	const politicsChoices: [number | 'skip', string][] = [
+		[-2, 'Strongly disagree'],
+		[-1, 'Disagree'],
+		[0, 'Neutral'],
+		[1, 'Agree'],
+		[2, 'Strongly agree'],
+		['skip', 'Skip']
+	];
 
-	let strongGroups = $derived.by(() => {
-		const out: Record<string, boolean> = {};
-		for (const g of GROUP_DEFS) {
-			const leaves = leavesByGroup[g.id] ?? [];
-			out[g.id] = leaves.some((iss) => Boolean(iss.covered_in_v1));
-		}
+	const usageOptions: { id: Usage; label: string }[] = [
+		{ id: 'daily', label: 'Daily' },
+		{ id: 'weekly', label: 'Weekly' },
+		{ id: 'monthly', label: 'Monthly' },
+		{ id: 'rarely', label: 'Rarely' }
+	];
+
+	const topCategories = $derived(
+		data.categories.filter((c) => !c.parent_code).slice(0, 8)
+	);
+
+	// Filtered lists for current length
+	const activeValuesQuestions = $derived(
+		allValuesQuestions.filter((q) => q.lists.includes(length))
+	);
+	const activePoliticsStatements = $derived(
+		allPoliticsStatements.filter((s) => s.lists.includes(length))
+	);
+
+	const valuesAnsweredCount = $derived(
+		activeValuesQuestions.filter((q) => valuesAnswers[q.id] !== undefined).length
+	);
+	const valuesComplete = $derived(
+		activeValuesQuestions.length > 0 && valuesAnsweredCount === activeValuesQuestions.length
+	);
+
+	const politicsAnsweredCount = $derived(
+		activePoliticsStatements.filter((s) => politicsAnswers[s.id] !== undefined).length
+	);
+	const politicsSkippedCount = $derived(
+		activePoliticsStatements.filter((s) => politicsAnswers[s.id] === 'skip').length
+	);
+	const politicsComplete = $derived(
+		activePoliticsStatements.length > 0 && politicsAnsweredCount === activePoliticsStatements.length
+	);
+
+	// Step list dynamically reflects only included steps for the chosen mode (spec v3).
+	const visibleSteps = $derived.by(() => {
+		const out: { id: Step; label: string }[] = [];
+		if (mode === 'values' || mode === 'both') out.push({ id: 'values', label: 'Values' });
+		if (mode === 'politics' || mode === 'both') out.push({ id: 'politics', label: 'Politics' });
+		out.push({ id: 'stuff', label: 'Your stuff' });
+		out.push({ id: 'check', label: 'Check' });
+		out.push({ id: 'done', label: 'Report' });
 		return out;
 	});
 
-	let topCategories = $derived.by(() => {
-		const leaves = data.categories.filter((c) => c.parent_code);
-		return leaves.length > 0 ? leaves.slice(0, 40) : data.categories.slice(0, 40);
-	});
+	const currentStepIndex = $derived(visibleSteps.findIndex((s) => s.id === step));
 
-	// Quiz state
-	let step = $state<1 | 2 | 3 | 4 | 5 | 6>(1);
-	let groupPicks = $state<Record<string, GroupLevel>>({
-		labor: 2,
-		env: 2,
-		consumer: 1,
-		gov: 1,
-		hr: 1,
-		animals: 0
-	});
-	let subPicks = $state<Record<string, SubLevel>>({});
-	let expandedGroup = $state<string | null>(null);
-	let politics = $state<PoliticsChoice>('');
-	let selectedCats = $state<Record<string, boolean>>({});
-	let items = $state<PickedItem[]>([]);
-
-	// Typeahead state (Step 4 & inline edit in Step 5)
-	let searchQuery = $state('');
-	let searchResults = $state<SearchCandidate[]>([]);
-	let searching = $state(false);
-	let searchTimer: ReturnType<typeof setTimeout> | undefined;
-
-	let editingItemId = $state<string | null>(null);
-	let editSearchQuery = $state('');
-	let editSearchResults = $state<SearchCandidate[]>([]);
-	let editTimer: ReturnType<typeof setTimeout> | undefined;
-
-	// Submit / Step 6 state
-	let submitting = $state(false);
-	let submitError = $state('');
-	let createdProfileId = $state<string | null>(null);
-	let copied = $state(false);
-
-	function hydrateFromExisting() {
-		const prof = data.existingProfile;
-		if (!prof) return;
-		step = 2;
-
-		const weights = prof.issue_weights ?? {};
-		const dbs = new Set(prof.dealbreakers ?? []);
-		const nextGroups: Record<string, GroupLevel> = {};
-		const nextSubs: Record<string, SubLevel> = {};
-
-		for (const g of GROUP_DEFS) {
-			const leaves = leavesByGroup[g.id] ?? [];
-			let maxW = 0;
-			let hasDb = false;
-			for (const lf of leaves) {
-				const w = weights[lf.code] ?? 0;
-				if (w > maxW) maxW = w;
-				if (dbs.has(lf.code)) {
-					hasDb = true;
-					nextSubs[lf.code] = 2;
-				} else if (w >= 0.8) {
-					nextSubs[lf.code] = 1;
-				} else if (w > 0) {
-					nextSubs[lf.code] = 0;
-				}
+	const availableModes = $derived.by(() => {
+		const defs: { id: Mode; label: string; desc: string }[] = [
+			{
+				id: 'values',
+				label: 'Values',
+				desc: 'How companies treat workers, customers, the planet and the law.'
 			}
-			if (hasDb) nextGroups[g.id] = 3;
-			else if (maxW >= 0.8) nextGroups[g.id] = 2;
-			else if (maxW > 0) nextGroups[g.id] = 1;
-			else nextGroups[g.id] = 0;
+		];
+		if (politicsAvailable) {
+			defs.push(
+				{
+					id: 'politics',
+					label: 'Politics',
+					desc: 'Your views on policy issues, matched to how companies’ political money lines up.'
+				},
+				{
+					id: 'both',
+					label: 'Values and politics',
+					desc: 'The full picture, side by side in one report.'
+				}
+			);
 		}
-		groupPicks = nextGroups;
-		subPicks = nextSubs;
+		return defs;
+	});
 
-		const opp = prof.political_prefs?.oppose_parties ?? [];
-		if (opp.includes('DEM') && opp.includes('REP')) politics = 'BOTH';
-		else if (opp.includes('DEM')) politics = 'DEM';
-		else if (opp.includes('REP')) politics = 'REP';
-		else politics = 'none';
+	const lengthCards = $derived.by(() => {
+		const vCounts = data.quiz.values?.counts ?? { short: 5, medium: 8, long: 10 };
+		const pCounts = data.quiz.politics?.counts ?? { short: 6, medium: 12, long: 20 };
+		const lens: { id: Length; label: string }[] = [
+			{ id: 'short', label: 'Short' },
+			{ id: 'medium', label: 'Medium' },
+			{ id: 'long', label: 'Long' }
+		];
+		return lens.map((l) => {
+			const v = vCounts[l.id] ?? 0;
+			const p = pCounts[l.id] ?? 0;
+			const n = mode === 'values' ? v : mode === 'politics' ? p : v + p;
+			const mins = Math.max(2, Math.round(n / 5) + 2);
+			return { ...l, count: `${n} questions`, time: `About ${mins} min` };
+		});
+	});
 
-		items = (prof.items ?? []).map((it, idx) => ({
-			id: `existing-${idx}`,
-			raw_input: it.raw_input ?? '',
-			entity_id: it.entity_id ?? null,
-			name: it.raw_input ?? '',
-			chain: it.entity_id ? data.existingChains[it.entity_id] || '' : '',
-			usage: (it.usage as Usage) || 'weekly',
-			unresolved: !it.entity_id
-		}));
+	function issueGroupLabel(issueCode: string): string {
+		const prefix = issueCode.split('.')[0];
+		switch (prefix) {
+			case 'labor':
+				return 'Labor';
+			case 'env':
+				return 'Environment';
+			case 'consumer':
+				return 'Consumers';
+			case 'gov':
+				return 'Business ethics';
+			case 'rights':
+				return 'Human rights';
+			default:
+				return 'Values';
+		}
 	}
 
-	onMount(() => {
-		if (data.existingProfile) {
-			hydrateFromExisting();
-			return;
-		}
-		try {
-			const raw = localStorage.getItem(DRAFT_KEY);
-			if (raw) {
-				const parsed = JSON.parse(raw);
-				if (parsed.step && parsed.step >= 1 && parsed.step <= 5) step = parsed.step;
-				if (parsed.groupPicks) groupPicks = { ...groupPicks, ...parsed.groupPicks };
-				if (parsed.subPicks) subPicks = parsed.subPicks;
-				if (typeof parsed.politics === 'string') politics = parsed.politics;
-				if (parsed.selectedCats) selectedCats = parsed.selectedCats;
-				if (Array.isArray(parsed.items)) items = parsed.items;
-			}
-		} catch {
-			// localStorage unavailable or corrupted; ignore gracefully (spec v2 §C.1)
-		}
-	});
+	function axisLabel(axis: string): string {
+		return axis === 'economy' ? 'Economy' : 'Personal choices';
+	}
+
+	function lengthTitle(l: Length): string {
+		return l.charAt(0).toUpperCase() + l.slice(1);
+	}
 
 	function persistDraft() {
-		if (data.editId) return;
+		if (!browser || !draftReady || editMode || step === 'done') return;
 		try {
-			localStorage.setItem(
+			window.sessionStorage.setItem(
 				DRAFT_KEY,
-				JSON.stringify({
-					step: step <= 5 ? step : 5,
-					groupPicks,
-					subPicks,
-					politics,
-					selectedCats,
-					items
-				})
+				JSON.stringify({ mode, length, step, valuesAnswers, politicsAnswers, items })
 			);
 		} catch {
-			// Ignore storage quota / private-browsing errors
+			// ignore storage errors
 		}
 	}
 
-	function setStep(next: 1 | 2 | 3 | 4 | 5 | 6) {
-		step = next;
-		persistDraft();
+	function clearDraft() {
+		if (!browser) return;
+		try {
+			window.sessionStorage.removeItem(DRAFT_KEY);
+		} catch {
+			// ignore
+		}
 	}
 
-	function pickGroupLevel(groupId: string, level: GroupLevel) {
-		groupPicks = { ...groupPicks, [groupId]: level };
-		const leaves = leavesByGroup[groupId] ?? [];
-		const nextSubs = { ...subPicks };
-		for (const lf of leaves) {
-			if (level === 0) {
-				delete nextSubs[lf.code];
-			} else if (level === 1) {
-				nextSubs[lf.code] = 0;
-			} else if (level === 2) {
-				nextSubs[lf.code] = 1;
-			} else if (level === 3) {
-				nextSubs[lf.code] = 2;
+	$effect(() => {
+		// Keep sessionStorage draft in sync on every state change.
+		void mode;
+		void length;
+		void step;
+		void valuesAnswers;
+		void politicsAnswers;
+		void items;
+		persistDraft();
+	});
+
+	onMount(async () => {
+		// Set default mode based on whether politics is available.
+		if (!politicsAvailable) {
+			mode = 'values';
+		}
+
+		// Handle ?edit={id}
+		if (data.editId) {
+			editId = data.editId;
+			const tok = getEditToken(data.editId);
+			if (!tok) {
+				editLoadError =
+					'This device does not have the private edit link for that report. Open the private edit link you saved, or start a new quiz.';
+				return;
 			}
+			editToken = tok;
+			editMode = true;
+			loadingEdit = true;
+			try {
+				const api = createBrowserApi();
+				const res = await api.GET('/v1/profiles/{id}', {
+					params: {
+						path: { id: data.editId },
+						header: { 'X-Edit-Token': tok }
+					}
+				});
+				if (res.error || !res.data?.profile) {
+					editLoadError =
+						res.response?.status === 403
+							? 'That edit token was not accepted for this report.'
+							: 'Could not load your saved answers.';
+					editMode = false;
+					return;
+				}
+				const prof = res.data.profile;
+				if (prof.mode === 'values' || prof.mode === 'politics' || prof.mode === 'both') {
+					mode = !politicsAvailable && prof.mode !== 'values' ? 'values' : prof.mode;
+				} else {
+					mode = 'values';
+				}
+				if (prof.length === 'short' || prof.length === 'medium' || prof.length === 'long') {
+					length = prof.length;
+				}
+				if (prof.values_answers) {
+					valuesAnswers = { ...prof.values_answers };
+				} else if (prof.issue_weights) {
+					// Backfill from issue_weights for legacy profiles
+					const mapped: Record<string, number> = {};
+					for (const q of allValuesQuestions) {
+						const w = prof.issue_weights[q.issue_code];
+						if (w !== undefined) mapped[q.id] = Math.round(w * 4);
+					}
+					valuesAnswers = mapped;
+				}
+				if (prof.politics_answers) {
+					const mappedPol: Record<string, number | 'skip'> = {};
+					for (const [k, v] of Object.entries(prof.politics_answers)) {
+						if (v === 'skip') mappedPol[k] = 'skip';
+						else if (typeof v === 'number') mappedPol[k] = v;
+					}
+					politicsAnswers = mappedPol;
+				}
+				const loadedItems: DraftItem[] = [];
+				for (const it of prof.items ?? []) {
+					const raw = it.raw_input || '';
+					if (!raw) continue;
+					let chain = '';
+					let name = raw;
+					if (it.entity_id) {
+						const [entRes, linRes] = await Promise.all([
+							api.GET('/v1/entities/{id}', { params: { path: { id: it.entity_id } } }),
+							api.GET('/v1/entities/{id}/lineage', { params: { path: { id: it.entity_id } } })
+						]);
+						if (entRes.data?.entity?.name) name = entRes.data.entity.name;
+						const linSteps = linRes.data?.lineage ?? [];
+						if (linSteps.length > 0) {
+							chain = linSteps.map((s) => s.name).join(' → ');
+						}
+					}
+					loadedItems.push({
+						id: crypto.randomUUID(),
+						raw_input: raw,
+						entity_id: it.entity_id ?? null,
+						name,
+						chain,
+						usage: (it.usage as Usage) || 'weekly'
+					});
+				}
+				items = loadedItems;
+				step = 'check';
+			} catch {
+				editLoadError = 'Network error while loading your saved answers.';
+				editMode = false;
+			} finally {
+				loadingEdit = false;
+			}
+			return;
 		}
-		subPicks = nextSubs;
-		if (level >= 2 && leaves.length > 1) {
-			expandedGroup = groupId;
-		} else if (expandedGroup === groupId) {
-			expandedGroup = null;
+
+		// Restore unfinished draft from sessionStorage (spec v3: reload preserves answers).
+		try {
+			const raw = window.sessionStorage.getItem(DRAFT_KEY);
+			if (raw) {
+				const saved = JSON.parse(raw);
+				if (saved.mode && (saved.mode === 'values' || politicsAvailable)) {
+					mode = saved.mode;
+				}
+				if (saved.length === 'short' || saved.length === 'medium' || saved.length === 'long') {
+					length = saved.length;
+				}
+				if (saved.valuesAnswers && typeof saved.valuesAnswers === 'object') {
+					valuesAnswers = saved.valuesAnswers;
+				}
+				if (saved.politicsAnswers && typeof saved.politicsAnswers === 'object') {
+					politicsAnswers = saved.politicsAnswers;
+				}
+				if (Array.isArray(saved.items)) {
+					items = saved.items;
+				}
+				if (
+					saved.step &&
+					['start', 'values', 'politics', 'stuff', 'check'].includes(saved.step)
+				) {
+					step = saved.step;
+				}
+			}
+		} catch {
+			// ignore invalid draft
 		}
-		persistDraft();
+
+		// Preload first category suggestions if categories exist
+		if (topCategories.length > 0) {
+			selectCategory(topCategories[0].code, topCategories[0].name);
+		}
+		draftReady = true;
+	});
+
+	function startQuiz() {
+		if (mode === 'politics') step = 'politics';
+		else step = 'values';
+		window.scrollTo({ top: 0, behavior: 'smooth' });
 	}
 
-	function pickSubLevel(code: string, level: SubLevel) {
-		subPicks = { ...subPicks, [code]: level };
-		persistDraft();
+	function goStep(target: Step) {
+		step = target;
+		if (browser) window.scrollTo({ top: 0, behavior: 'smooth' });
 	}
 
-	function pickPolitics(choice: PoliticsChoice) {
-		politics = choice;
-		persistDraft();
+	function goNextFromValues() {
+		if (!valuesComplete) return;
+		goStep(mode === 'both' ? 'politics' : 'stuff');
 	}
 
-	function toggleCategory(catName: string) {
-		const next = !selectedCats[catName];
-		selectedCats = { ...selectedCats, [catName]: next };
-		persistDraft();
+	function goBackFromPolitics() {
+		goStep(mode === 'both' ? 'values' : 'start');
 	}
 
-	function onSearchInput() {
-		const q = searchQuery.trim();
+	function goNextFromPolitics() {
+		if (!politicsComplete) return;
+		goStep('stuff');
+	}
+
+	function goBackFromStuff() {
+		if (mode === 'values') goStep('values');
+		else goStep('politics');
+	}
+
+	async function goNextFromStuff() {
+		// Look up candidates for any free-text item without entity_id so Check shows disambiguation inline.
+		const api = createBrowserApi();
+		const updated = await Promise.all(
+			items.map(async (it) => {
+				if (it.entity_id || (it.candidates && it.candidates.length > 0)) return it;
+				const res = await api.GET('/v1/search', {
+					params: { query: { q: it.raw_input, limit: 4 } }
+				});
+				const results = (res.data?.results ?? []).map((r) => ({
+					entity_id: r.entity_id,
+					name: r.name,
+					kind: r.kind,
+					match_confidence: r.match_confidence
+				}));
+				return { ...it, candidates: results };
+			})
+		);
+		items = updated;
+		goStep('check');
+	}
+
+	function handleSearchInput() {
 		if (searchTimer) clearTimeout(searchTimer);
+		const q = searchQuery.trim();
 		if (q.length < 2) {
 			searchResults = [];
 			searching = false;
@@ -258,62 +449,85 @@
 		searchTimer = setTimeout(async () => {
 			try {
 				const api = createBrowserApi();
-				const { data: res } = await api.GET('/v1/search', {
-					params: { query: { q, limit: 8 } }
+				const res = await api.GET('/v1/search', {
+					params: { query: { q, limit: 6 } }
 				});
-				searchResults = (res?.results as SearchCandidate[] | undefined) ?? [];
+				searchResults = (res.data?.results ?? []).map((r) => ({
+					entity_id: r.entity_id,
+					name: r.name,
+					kind: r.kind,
+					match_confidence: r.match_confidence
+				}));
 			} catch {
 				searchResults = [];
 			} finally {
 				searching = false;
 			}
-		}, 150);
+		}, 180);
 	}
 
-	async function fetchChainLabel(entityId: string, fallbackName: string): Promise<string> {
+	async function selectCategory(code: string, name: string) {
+		selectedCat = code;
+		loadingCat = true;
 		try {
 			const api = createBrowserApi();
-			const { data: lin } = await api.GET('/v1/entities/{id}/lineage', {
-				params: { path: { id: entityId } }
+			const res = await api.GET('/v1/search', {
+				params: { query: { q: name, limit: 6 } }
 			});
-			const steps = lin?.lineage ?? [];
-			if (steps.length > 1) {
-				return steps.map((s) => s.name).join(' → ');
-			}
-			if (steps.length === 1) return steps[0].name;
+			catResults = (res.data?.results ?? []).map((r) => ({
+				entity_id: r.entity_id,
+				name: r.name,
+				kind: r.kind,
+				match_confidence: r.match_confidence
+			}));
 		} catch {
-			// Fallback to entity name
+			catResults = [];
+		} finally {
+			loadingCat = false;
 		}
-		return fallbackName;
 	}
 
-	async function addCandidate(cand: SearchCandidate) {
-		if (items.some((it) => it.entity_id === cand.entity_id)) {
-			searchQuery = '';
-			searchResults = [];
+	function isEntityAdded(entityId: string): boolean {
+		return items.some((it) => it.entity_id === entityId);
+	}
+
+	function toggleCandidate(cand: Candidate) {
+		if (isEntityAdded(cand.entity_id)) {
+			items = items.filter((it) => it.entity_id !== cand.entity_id);
 			return;
 		}
-		const id = `item-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-		const newItem: PickedItem = {
-			id,
-			raw_input: cand.name,
-			entity_id: cand.entity_id,
-			name: cand.name,
-			chain: cand.kind === 'company' ? cand.name : 'Tracing ownership…',
-			usage: 'daily',
-			unresolved: false
-		};
-		items = [...items, newItem];
-		searchQuery = '';
-		searchResults = [];
-		persistDraft();
-
-		const chain = await fetchChainLabel(cand.entity_id, cand.name);
-		items = items.map((it) => (it.id === id ? { ...it, chain } : it));
-		persistDraft();
+		const newId = crypto.randomUUID();
+		items = [
+			...items,
+			{
+				id: newId,
+				raw_input: cand.name,
+				entity_id: cand.entity_id,
+				name: cand.name,
+				chain: cand.chain || (cand.kind === 'company' ? 'Company' : ''),
+				usage: 'weekly'
+			}
+		];
+		if (!cand.chain) {
+			const api = createBrowserApi();
+			api.GET('/v1/entities/{id}/lineage', {
+				params: { path: { id: cand.entity_id } }
+			})
+				.then((lin) => {
+					const steps = lin.data?.lineage ?? [];
+					const resolvedChain =
+						steps.length > 0
+							? steps.map((s) => s.name).join(' → ')
+							: cand.kind === 'company'
+								? 'Company'
+								: 'Independent';
+					items = items.map((it) => (it.id === newId ? { ...it, chain: resolvedChain } : it));
+				})
+				.catch(() => {});
+		}
 	}
 
-	function addFreeText() {
+	function addFreeTextItem() {
 		const raw = searchQuery.trim();
 		if (!raw) return;
 		if (items.some((it) => it.raw_input.toLowerCase() === raw.toLowerCase())) {
@@ -321,63 +535,41 @@
 			searchResults = [];
 			return;
 		}
-		const id = `free-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 		items = [
 			...items,
 			{
-				id,
+				id: crypto.randomUUID(),
 				raw_input: raw,
 				entity_id: null,
 				name: raw,
 				chain: '',
-				usage: 'weekly',
-				unresolved: true
+				usage: 'weekly'
 			}
 		];
 		searchQuery = '';
 		searchResults = [];
-		persistDraft();
 	}
 
 	function removeItem(id: string) {
 		items = items.filter((it) => it.id !== id);
-		persistDraft();
 	}
 
 	function setItemUsage(id: string, usage: Usage) {
 		items = items.map((it) => (it.id === id ? { ...it, usage } : it));
-		persistDraft();
 	}
 
-	function startInlineEdit(it: PickedItem) {
-		editingItemId = it.id;
-		editSearchQuery = it.raw_input;
-		editSearchResults = [];
-		onEditSearchInput();
-	}
-
-	function onEditSearchInput() {
-		const q = editSearchQuery.trim();
-		if (editTimer) clearTimeout(editTimer);
-		if (q.length < 2) {
-			editSearchResults = [];
-			return;
+	async function pickCandidateForItem(itemId: string, cand: Candidate) {
+		let chain = '';
+		try {
+			const api = createBrowserApi();
+			const lin = await api.GET('/v1/entities/{id}/lineage', {
+				params: { path: { id: cand.entity_id } }
+			});
+			const steps = lin.data?.lineage ?? [];
+			chain = steps.length > 0 ? steps.map((s) => s.name).join(' → ') : 'Independent';
+		} catch {
+			chain = '';
 		}
-		editTimer = setTimeout(async () => {
-			try {
-				const api = createBrowserApi();
-				const { data: res } = await api.GET('/v1/search', {
-					params: { query: { q, limit: 6 } }
-				});
-				editSearchResults = (res?.results as SearchCandidate[] | undefined) ?? [];
-			} catch {
-				editSearchResults = [];
-			}
-		}, 150);
-	}
-
-	async function replaceItemWithCandidate(itemId: string, cand: SearchCandidate) {
-		const chain = await fetchChainLabel(cand.entity_id, cand.name);
 		items = items.map((it) =>
 			it.id === itemId
 				? {
@@ -385,810 +577,942 @@
 						entity_id: cand.entity_id,
 						name: cand.name,
 						chain,
-						unresolved: false,
 						candidates: undefined
 					}
 				: it
 		);
-		editingItemId = null;
-		editSearchResults = [];
-		persistDraft();
+		changingItemId = null;
+		changeQuery = '';
+		changeResults = [];
 	}
 
-	function buildProfilePayload() {
-		const issue_weights: Record<string, number> = {};
-		const dealbreakers: string[] = [];
-
-		for (const g of GROUP_DEFS) {
-			const level = groupPicks[g.id] ?? 0;
-			const leaves = leavesByGroup[g.id] ?? [];
-			for (const lf of leaves) {
-				if (level === 0) continue;
-				const sub = subPicks[lf.code];
-				if (sub !== undefined) {
-					issue_weights[lf.code] = sub === 0 ? 0.33 : 1;
-					if (sub === 2) dealbreakers.push(lf.code);
-				} else {
-					issue_weights[lf.code] = level === 1 ? 0.33 : 1;
-					if (level === 3) dealbreakers.push(lf.code);
-				}
-			}
+	async function searchReplacement() {
+		const q = changeQuery.trim();
+		if (q.length < 2) {
+			changeResults = [];
+			return;
 		}
-
-		// Ensure at least one weight is set so the API never rejects an all-zero quiz.
-		if (Object.keys(issue_weights).length === 0) {
-			for (const iss of data.issues) {
-				if (iss.parent_code && iss.polarity === 'harm') {
-					issue_weights[iss.code] = 0.33;
-				}
-			}
-		}
-
-		let political_prefs: { oppose_parties: string[] } | null = null;
-		if (politics === 'DEM') political_prefs = { oppose_parties: ['DEM'] };
-		else if (politics === 'REP') political_prefs = { oppose_parties: ['REP'] };
-		else if (politics === 'BOTH') political_prefs = { oppose_parties: ['DEM', 'REP'] };
-
-		return {
-			issue_weights,
-			dealbreakers,
-			political_prefs,
-			items: items.map((it) => ({
-				raw_input: it.raw_input,
-				entity_id: it.entity_id,
-				usage: it.usage
-			}))
-		};
+		const api = createBrowserApi();
+		const res = await api.GET('/v1/search', { params: { query: { q, limit: 5 } } });
+		changeResults = (res.data?.results ?? []).map((r) => ({
+			entity_id: r.entity_id,
+			name: r.name,
+			kind: r.kind,
+			match_confidence: r.match_confidence
+		}));
 	}
 
 	async function submitQuiz() {
-		submitError = '';
 		submitting = true;
+		submitError = '';
+
+		// Only submit answers for the active questions in the chosen mode & length.
+		const activeValPayload: Record<string, number> = {};
+		if (mode === 'values' || mode === 'both') {
+			for (const q of activeValuesQuestions) {
+				if (valuesAnswers[q.id] !== undefined) {
+					activeValPayload[q.id] = valuesAnswers[q.id];
+				}
+			}
+		}
+
+		const activePolPayload: Record<string, number | 'skip'> = {};
+		if (mode === 'politics' || mode === 'both') {
+			for (const s of activePoliticsStatements) {
+				if (politicsAnswers[s.id] !== undefined) {
+					activePolPayload[s.id] = politicsAnswers[s.id];
+				}
+			}
+		}
+
+		const payloadItems = items.map((it) => ({
+			raw_input: it.raw_input,
+			entity_id: it.entity_id,
+			usage: it.usage
+		}));
+
 		try {
 			const api = createBrowserApi();
-			const payload = buildProfilePayload();
-
-			if (data.editId) {
+			if (editMode && editId && editToken) {
 				const { data: res, error } = await api.PATCH('/v1/profiles/{id}', {
-					params: { path: { id: data.editId } },
-					body: payload
+					params: {
+						path: { id: editId },
+						header: { 'X-Edit-Token': editToken }
+					},
+					body: {
+						mode,
+						length,
+						values_answers: mode === 'politics' ? undefined : activeValPayload,
+						politics_answers: mode === 'values' ? undefined : activePolPayload,
+						items: payloadItems,
+						replace_items: true
+					}
 				});
-				if (error || !res?.profile?.id) {
-					submitError = error?.detail || 'Could not update your profile.';
+				if (error || !res?.profile) {
+					submitError = error?.detail || 'Could not save your changes.';
 					return;
 				}
-				await goto(`/r/${res.profile.id}`);
+				saveReport({
+					id: editId,
+					edit_token: editToken,
+					created_at: res.profile.created_at || new Date().toISOString(),
+					updated_at: res.profile.updated_at || new Date().toISOString(),
+					mode,
+					length,
+					label: formatDefaultLabel(items.map((i) => i.name))
+				});
+				clearDraft();
+				await goto(`/r/${editId}`);
 				return;
 			}
 
 			const { data: res, error } = await api.POST('/v1/profiles', {
-				body: payload
+				body: {
+					mode,
+					length,
+					values_answers: mode === 'politics' ? undefined : activeValPayload,
+					politics_answers: mode === 'values' ? undefined : activePolPayload,
+					items: payloadItems
+				}
 			});
-			if (error || !res?.profile?.id) {
-				submitError = error?.detail || 'Could not build your report. Please check your answers.';
+			if (error || !res?.profile) {
+				submitError = error?.detail || 'Could not create your report right now.';
 				return;
 			}
 			createdProfileId = res.profile.id;
-			try {
-				localStorage.removeItem(DRAFT_KEY);
-			} catch {
-				// Ignore
-			}
-			step = 6;
+			createdEditToken = res.edit_token || '';
+			const ok =
+				isStorageAvailable() &&
+				saveReport({
+					id: createdProfileId,
+					edit_token: createdEditToken,
+					created_at: res.profile.created_at || new Date().toISOString(),
+					updated_at: res.profile.updated_at || new Date().toISOString(),
+					mode,
+					length,
+					label: formatDefaultLabel(items.map((i) => i.name))
+				});
+			savedOnDevice = ok;
+			clearDraft();
+			goStep('done');
 		} catch {
-			submitError = 'Network error while saving your profile.';
+			submitError = 'Network error while building your report.';
 		} finally {
 			submitting = false;
 		}
 	}
 
-	let topValuePills = $derived.by(() => {
-		const pills: { label: string; dealbreaker: boolean }[] = [];
-		for (const g of GROUP_DEFS) {
-			const lvl = groupPicks[g.id] ?? 0;
-			if (lvl === 3) pills.push({ label: `${g.name} · dealbreaker`, dealbreaker: true });
-			else if (lvl === 2) pills.push({ label: g.name, dealbreaker: false });
-		}
-		return pills;
-	});
-
-	let reportUrl = $derived(
-		createdProfileId
-			? `${typeof window !== 'undefined' ? window.location.origin : ''}/r/${createdProfileId}`
+	const shareUrl = $derived(
+		browser && createdProfileId ? `${window.location.origin}/r/${createdProfileId}` : `/r/${createdProfileId}`
+	);
+	const editUrl = $derived(
+		browser && createdProfileId && createdEditToken
+			? `${window.location.origin}/r/${createdProfileId}#edit=${encodeURIComponent(createdEditToken)}`
 			: ''
 	);
 
-	async function copyReportLink() {
-		if (!reportUrl) return;
+	async function copyText(text: string, which: 'share' | 'edit') {
+		if (!browser || !text) return;
 		try {
-			await navigator.clipboard.writeText(reportUrl);
-			copied = true;
-			setTimeout(() => (copied = false), 2000);
+			await navigator.clipboard.writeText(text);
+			if (which === 'share') {
+				copiedShare = true;
+				setTimeout(() => (copiedShare = false), 2000);
+			} else {
+				copiedEdit = true;
+				setTimeout(() => (copiedEdit = false), 2000);
+			}
 		} catch {
-			// Fallback: select input
+			// fallback ignored
 		}
 	}
 
-	let progressPct = $derived(Math.round((step / 6) * 100));
+	const topRatedValues = $derived.by(() => {
+		const labels = ['Not at all', 'A little', 'Somewhat', 'A lot', 'Top priority'];
+		return activeValuesQuestions
+			.filter((q) => (valuesAnswers[q.id] ?? 0) >= 3)
+			.slice(0, 4)
+			.map((q) => ({
+				id: q.id,
+				text: `${humanizeIssue(q.issue_code)} · ${labels[valuesAnswers[q.id]]}`
+			}));
+	});
+
+	const matchedItems = $derived(items.filter((it) => it.entity_id !== null));
+	const ambiguousItems = $derived(
+		items.filter((it) => it.entity_id === null && (it.candidates?.length ?? 0) > 0)
+	);
+	const unmatchedItems = $derived(
+		items.filter((it) => it.entity_id === null && (it.candidates?.length ?? 0) === 0)
+	);
+
+	const activeSuggestions = $derived(searchQuery.trim().length >= 2 ? searchResults : catResults);
+	const selectedCatName = $derived(
+		topCategories.find((c) => c.code === selectedCat)?.name || 'Popular'
+	);
 </script>
 
 <svelte:head>
-	<title>Quiz — Corpoethics</title>
-	<meta
-		name="description"
-		content="Tell us what you care about and which brands you use. We trace who owns them and check their public enforcement records."
-	/>
+	<title>{editMode ? 'Edit your answers' : 'Take the quiz'} · corpoethics</title>
 </svelte:head>
 
-<div class="quiz-shell">
-	<main id="main-content" class="quiz-frame">
-		{#if step === 1}
-			<!-- Step 1: Intro -->
-			<div class="quiz-brand-row">
-				<a href="/" class="quiz-brand">corpoethics</a>
+<main class="wrap quiz-main">
+	{#if editLoadError}
+		<section class="card-shadow notice-box" role="alert">
+			<h1 class="display notice-title">Can’t edit this report from here</h1>
+			<p>{editLoadError}</p>
+			<div class="notice-actions">
+				<button
+					type="button"
+					class="btn btn-primary"
+					onclick={() => {
+						editLoadError = '';
+						editId = null;
+						step = 'start';
+					}}
+				>
+					Start a new quiz
+				</button>
+				<a href="/" class="btn btn-secondary">Back home</a>
 			</div>
-
-			<div class="intro-body">
-				<div class="eyebrow">A 5-minute quiz</div>
-				<h1 class="intro-title">Who’s really behind the stuff you buy?</h1>
-				<p class="intro-copy">
-					Tell us what you care about and which brands you use. We’ll trace who owns them and check
-					their public enforcement records.
+		</section>
+	{:else if loadingEdit}
+		<section class="card-shadow notice-box" aria-live="polite">
+			<h1 class="display notice-title">Loading your saved answers…</h1>
+		</section>
+	{:else if step === 'start'}
+		<div class="start-grid">
+			<section class="start-copy">
+				<div class="eyebrow">The corpoethics quiz</div>
+				<h1 class="display start-h1">Who’s really behind the stuff you buy?</h1>
+				<p class="start-lead">
+					Answer a few questions about what you care about and add the brands you use. We’ll trace
+					who owns them and show how well they match your answers.
 				</p>
-
-				<ul class="intro-points">
-					<li>
-						<svg
-							width="22"
-							height="22"
-							viewBox="0 0 24 24"
-							fill="none"
-							stroke="var(--accent)"
-							stroke-width="2"
-							stroke-linecap="round"
-							stroke-linejoin="round"
-							aria-hidden="true"
-						>
-							<circle cx="12" cy="12" r="9" />
-							<path d="M12 7v5l3 2" />
-						</svg>
-						<span>About 5 minutes, six short steps.</span>
-					</li>
-					<li>
-						<svg
-							width="22"
-							height="22"
-							viewBox="0 0 24 24"
-							fill="none"
-							stroke="var(--accent)"
-							stroke-width="2"
-							stroke-linecap="round"
-							stroke-linejoin="round"
-							aria-hidden="true"
-						>
+				<div class="start-points">
+					<div class="start-point">
+						<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
 							<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1" />
 							<path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />
 						</svg>
 						<span>No account. Your report lives at a private link.</span>
-					</li>
-					<li>
-						<svg
-							width="22"
-							height="22"
-							viewBox="0 0 24 24"
-							fill="none"
-							stroke="var(--warn)"
-							stroke-width="2"
-							stroke-linecap="round"
-							stroke-linejoin="round"
-							aria-hidden="true"
-						>
-							<path d="M12 3l10 18H2z" />
-							<path d="M12 10v5M12 18h.01" />
-						</svg>
-						<span>Some issues have limited data. We’ll always say so instead of guessing.</span>
-					</li>
-				</ul>
-			</div>
-
-			<div class="intro-actions">
-				<button type="button" class="btn btn-primary btn-lg full" onclick={() => setStep(2)}>
-					Start the quiz
-				</button>
-				<a href="/about" class="subtle-link">How scores work</a>
-			</div>
-		{:else}
-			<!-- Progress header for Steps 2-6 -->
-			<div class="step-header">
-				{#if step < 6}
-					<button
-						type="button"
-						class="back-btn"
-						aria-label="Back"
-						onclick={() => setStep((step - 1) as 1 | 2 | 3 | 4 | 5)}
-					>
-						<svg
-							width="20"
-							height="20"
-							viewBox="0 0 24 24"
-							fill="none"
-							stroke="currentColor"
-							stroke-width="2"
-							stroke-linecap="round"
-							stroke-linejoin="round"
-							aria-hidden="true"
-						>
-							<path d="M15 18l-6-6 6-6" />
-						</svg>
-					</button>
-				{/if}
-				<div class="progress-wrap">
-					<div class="step-label">
-						Step {step} of 6{step === 3 ? ' · Optional' : ''}
 					</div>
-					<div
-						class="progress-track"
-						role="progressbar"
-						aria-valuenow={step}
-						aria-valuemin={1}
-						aria-valuemax={6}
-					>
-						<div class="progress-fill" style="width: {progressPct}%"></div>
+					<div class="start-point">
+						<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+							<circle cx="12" cy="12" r="9" />
+							<path d="M12 11v6M12 7.5h.01" />
+						</svg>
+						<span>
+							We never label you or a company left or right. Political results come from your
+							answers and public voting records.
+						</span>
 					</div>
 				</div>
-			</div>
+			</section>
 
-			{#if step === 2}
-				<!-- Step 2: Values -->
-				<div class="step-title-block">
-					<h1>What matters to you?</h1>
-					<p>Pick how much each one counts. “A lot” or “Dealbreaker” opens the details.</p>
-				</div>
-
-				<div class="group-list">
-					{#each GROUP_DEFS as g (g.id)}
-						{@const lvl = groupPicks[g.id] ?? 0}
-						{@const leaves = leavesByGroup[g.id] ?? []}
-						{@const isOpen = expandedGroup === g.id && leaves.length > 1}
-						<div class="card group-card" class:group-open={isOpen}>
-							<div class="group-top">
-								<button
-									type="button"
-									class="group-name-btn"
-									aria-expanded={isOpen}
-									onclick={() => {
-										if (leaves.length > 1) {
-											expandedGroup = isOpen ? null : g.id;
-										}
-									}}
-								>
-									<span>{g.name}</span>
-								</button>
-								<span
-									class="chip"
-									class:chip-strong={strongGroups[g.id]}
-									class:chip-limited={!strongGroups[g.id]}
-								>
-									{strongGroups[g.id] ? 'Strong data' : 'Limited data'}
-								</span>
-							</div>
-
-							<div class="level-grid" role="group" aria-label={g.name}>
-								{#each GROUP_LABELS as label, idx (label)}
-									{@const active = lvl === idx}
-									{@const isDeal = idx === 3}
-									<button
-										type="button"
-										class="level-btn"
-										class:active-teal={active && !isDeal}
-										class:active-deal={active && isDeal}
-										aria-pressed={active}
-										onclick={() => pickGroupLevel(g.id, idx as GroupLevel)}
-									>
-										{label}
-									</button>
-								{/each}
-							</div>
-
-							{#if isOpen}
-								<div class="sub-list">
-									{#each leaves as lf (lf.code)}
-										{@const sub = subPicks[lf.code] ?? (lvl === 3 ? 2 : 1)}
-										<div class="sub-row">
-											<div class="sub-name">{lf.name || humanizeIssue(lf.code)}</div>
-											<div class="sub-grid" role="group" aria-label={lf.name}>
-												{#each SUB_LABELS as slabel, sidx (slabel)}
-													{@const sactive = sub === sidx}
-													{@const sdeal = sidx === 2}
-													<button
-														type="button"
-														class="sub-btn"
-														class:active-teal={sactive && !sdeal}
-														class:active-deal={sactive && sdeal}
-														aria-pressed={sactive}
-														onclick={() => pickSubLevel(lf.code, sidx as SubLevel)}
-													>
-														{slabel}
-													</button>
-												{/each}
-											</div>
-										</div>
-									{/each}
-								</div>
-							{/if}
-						</div>
-					{/each}
-				</div>
-
-				<button type="button" class="btn btn-primary btn-lg full mt-14" onclick={() => setStep(3)}>
-					Continue
-				</button>
-			{:else if step === 3}
-				<!-- Step 3: Politics (optional) -->
-				<div class="step-title-block">
-					<h1>Political spending</h1>
-					<p>
-						Companies give money to political parties through PACs. Do you want us to flag when the
-						companies you use fund a party you oppose?
-					</p>
-				</div>
-
-				<fieldset class="radio-fieldset">
-					<legend class="sr-only">Which party, if any, do you oppose?</legend>
-					{#each [
-						{ value: 'none', label: 'No, leave politics out' },
-						{ value: 'DEM', label: 'Flag money to the Democratic Party' },
-						{ value: 'REP', label: 'Flag money to the Republican Party' },
-						{ value: 'BOTH', label: 'Flag money to both parties' }
-					] as opt (opt.value)}
-						{@const selected = politics === opt.value}
+			<section aria-label="Set up your quiz" class="card-shadow setup-card">
+				<fieldset class="setup-group">
+					<legend class="display setup-legend">What do you want to compare?</legend>
+					{#each availableModes as m (m.id)}
 						<button
 							type="button"
-							role="radio"
-							aria-checked={selected}
-							class="radio-card"
-							class:radio-selected={selected}
-							onclick={() => pickPolitics(opt.value as PoliticsChoice)}
+							class="mode-pill"
+							class:selected={mode === m.id}
+							aria-pressed={mode === m.id}
+							onclick={() => (mode = m.id)}
 						>
-							<span class="radio-ring" class:on={selected}>
-								{#if selected}<span class="radio-dot"></span>{/if}
+							<span class="radio-ring" aria-hidden="true">
+								<span class="radio-dot"></span>
 							</span>
-							<span class="radio-label">{opt.label}</span>
+							<span class="mode-text">
+								<span class="mode-label">{m.label}</span>
+								<span class="mode-desc">{m.desc}</span>
+							</span>
 						</button>
 					{/each}
 				</fieldset>
 
-				<div class="info-note">
-					<svg
-						width="18"
-						height="18"
-						viewBox="0 0 24 24"
-						fill="none"
-						stroke="var(--ink-secondary)"
-						stroke-width="2"
-						stroke-linecap="round"
-						aria-hidden="true"
-					>
-						<circle cx="12" cy="12" r="9" />
-						<path d="M12 11v6M12 7.5h.01" />
-					</svg>
-					<div>
-						We show these as dollar amounts from FEC filings. We never score a party as good or bad,
-						and this doesn’t change your other results.
-					</div>
-				</div>
-
-				<div class="spacer"></div>
-				<div class="split-actions">
-					<button
-						type="button"
-						class="btn btn-outline btn-lg"
-						onclick={() => {
-							pickPolitics('none');
-							setStep(4);
-						}}
-					>
-						Skip
-					</button>
-					<button type="button" class="btn btn-primary btn-lg grow-2" onclick={() => setStep(4)}>
-						Continue
-					</button>
-				</div>
-			{:else if step === 4}
-				<!-- Step 4: Your stuff -->
-				<div class="step-title-block">
-					<h1>What do you use?</h1>
-					<p>Add the brands you buy, and how often. We’ll trace who owns them.</p>
-				</div>
-
-				{#if topCategories.length > 0}
-					<div class="cat-strip" role="group" aria-label="Everyday categories">
-						{#each topCategories as cat (cat.code)}
-							{@const on = Boolean(selectedCats[cat.name])}
+				<fieldset class="setup-group">
+					<legend class="display setup-legend">How long?</legend>
+					<div class="length-grid">
+						{#each lengthCards as l (l.id)}
 							<button
 								type="button"
-								class="cat-pill"
-								class:on
-								aria-pressed={on}
-								onclick={() => toggleCategory(cat.name)}
+								class="length-card"
+								class:selected={length === l.id}
+								aria-pressed={length === l.id}
+								onclick={() => (length = l.id)}
 							>
-								{cat.name}
+								<span class="len-label">{l.label}</span>
+								<span class="len-meta">{l.count}</span>
+								<span class="len-meta">{l.time}</span>
 							</button>
 						{/each}
 					</div>
-				{/if}
+				</fieldset>
 
-				<div class="search-field">
-					<label for="quiz-add-brand" class="small-label">Add a brand or product</label>
-					<div class="add-input-box">
-						<svg
-							width="18"
-							height="18"
-							viewBox="0 0 24 24"
-							fill="none"
-							stroke="var(--ink-muted)"
-							stroke-width="2"
-							stroke-linecap="round"
-							aria-hidden="true"
-						>
-							<circle cx="11" cy="11" r="7" />
-							<path d="M20 20l-3.5-3.5" />
-						</svg>
-						<input
-							id="quiz-add-brand"
-							type="search"
-							autocomplete="off"
-							placeholder="e.g. your coffee, phone, bank"
-							bind:value={searchQuery}
-							oninput={onSearchInput}
-							onkeydown={(e) => {
-								if (e.key === 'Enter') {
-									e.preventDefault();
-									if (searchResults.length > 0) addCandidate(searchResults[0]);
-									else addFreeText();
-								}
-							}}
-						/>
-						{#if searchQuery.trim()}
-							<button type="button" class="add-raw-btn" onclick={addFreeText}>Add</button>
-						{/if}
-					</div>
+				<button type="button" class="btn btn-primary btn-lg full-btn" onclick={startQuiz}>
+					{editMode ? 'Continue editing' : 'Start the quiz'}
+				</button>
+			</section>
+		</div>
+	{:else}
+		<!-- Step progress bar -->
+		<ol
+			aria-label="Quiz steps"
+			class="step-bar"
+			style="grid-template-columns: repeat({visibleSteps.length}, minmax(0, 1fr))"
+		>
+			{#each visibleSteps as s, i (s.id)}
+				<li aria-current={i === currentStepIndex ? 'step' : undefined} class="step-item">
+					<div
+						class="step-line"
+						class:active={i === currentStepIndex}
+						class:done={i < currentStepIndex || step === 'done'}
+					></div>
+					<span
+						class="step-label"
+						class:active={i === currentStepIndex}
+						class:done={i < currentStepIndex || step === 'done'}
+					>
+						{i + 1}. {s.label}
+					</span>
+				</li>
+			{/each}
+		</ol>
 
-					{#if searchResults.length > 0 || (searchQuery.trim().length >= 2 && !searching)}
-						<div class="typeahead-list card" role="listbox" aria-label="Brand suggestions">
-							{#each searchResults as cand (cand.entity_id)}
+		{#if step === 'values'}
+			<div class="step-head">
+				<h1 class="display step-h1">How much does it matter to you if a company…</h1>
+				<p class="step-lead">
+					Pick how much each one matters to you. Answer every question to continue; “Not at all” is
+					a fine answer.
+				</p>
+			</div>
+
+			<div class="q-list">
+				<div class="q-progress">
+					{lengthTitle(length)} quiz · {valuesAnsweredCount} of {activeValuesQuestions.length} answered
+				</div>
+				{#each activeValuesQuestions as q (q.id)}
+					<fieldset class="q-row">
+						<legend class="sr-only">
+							How much does it matter to you if a company {q.text.replace(/^…/, '')}
+						</legend>
+						<div class="q-prompt">
+							<div class="q-text">{q.text}</div>
+							<div class="q-cat">{issueGroupLabel(q.issue_code)}</div>
+						</div>
+						<div class="val-opts">
+							{#each valueChoices as [val, label] (val)}
 								<button
 									type="button"
-									class="typeahead-row"
-									role="option"
-									aria-selected="false"
-									onclick={() => addCandidate(cand)}
+									class="opt-pill"
+									class:active={valuesAnswers[q.id] === val}
+									aria-pressed={valuesAnswers[q.id] === val}
+									onclick={() => {
+										valuesAnswers = { ...valuesAnswers, [q.id]: val };
+									}}
 								>
-									<span class="ta-name">{cand.name}</span>
-									<span class="ta-meta">{cand.kind}{cand.country ? ` · ${cand.country}` : ''}</span>
+									{label}
 								</button>
 							{/each}
-							<button type="button" class="typeahead-row typeahead-raw" onclick={addFreeText}>
-								Add “{searchQuery.trim()}” as typed
-							</button>
+						</div>
+					</fieldset>
+				{/each}
+			</div>
+
+			<div class="step-footer">
+				<button
+					type="button"
+					class="btn btn-secondary btn-lg"
+					onclick={() => goStep(editMode ? 'check' : 'start')}
+				>
+					{editMode ? 'Back to check' : 'Back'}
+				</button>
+				<div class="footer-right">
+					<span class="left-text">
+						{valuesComplete
+							? 'All answered.'
+							: `${activeValuesQuestions.length - valuesAnsweredCount} left to answer`}
+					</span>
+					<button
+						type="button"
+						class="btn btn-lg {valuesComplete ? 'btn-primary' : 'btn-locked'}"
+						disabled={!valuesComplete}
+						onclick={goNextFromValues}
+					>
+						Continue
+					</button>
+				</div>
+			</div>
+		{:else if step === 'politics'}
+			<div class="step-head">
+				<h1 class="display step-h1">Where do you stand?</h1>
+				<p class="step-lead">
+					Tell us how much you agree with each statement. We compare your answers with how the
+					lawmakers each company funds actually voted. Answer every statement to continue, or choose
+					“Skip” to leave one out.
+				</p>
+			</div>
+
+			<div class="q-list">
+				<div class="q-progress">
+					{lengthTitle(length)} quiz · {politicsAnsweredCount} of {activePoliticsStatements.length} answered
+				</div>
+				{#each activePoliticsStatements as st (st.id)}
+					<fieldset class="q-row">
+						<legend class="sr-only">{st.text}</legend>
+						<div class="q-prompt">
+							<div class="q-text">{st.text}</div>
+							<div class="q-cat">{axisLabel(st.axis)}</div>
+						</div>
+						<div class="pol-opts">
+							{#each politicsChoices as [val, label] (String(val))}
+								<button
+									type="button"
+									class="pol-pill"
+									class:skip={val === 'skip'}
+									class:active={politicsAnswers[st.id] === val}
+									aria-pressed={politicsAnswers[st.id] === val}
+									onclick={() => {
+										politicsAnswers = { ...politicsAnswers, [st.id]: val };
+									}}
+								>
+									{label}
+								</button>
+							{/each}
+						</div>
+					</fieldset>
+				{/each}
+			</div>
+
+			<div class="step-footer">
+				<button
+					type="button"
+					class="btn btn-secondary btn-lg"
+					onclick={() => (editMode ? goStep('check') : goBackFromPolitics())}
+				>
+					{editMode ? 'Back to check' : 'Back'}
+				</button>
+				<div class="footer-right">
+					<span class="left-text">
+						{politicsComplete
+							? 'All answered.'
+							: `${activePoliticsStatements.length - politicsAnsweredCount} left to answer`}
+					</span>
+					<button
+						type="button"
+						class="btn btn-lg {politicsComplete ? 'btn-primary' : 'btn-locked'}"
+						disabled={!politicsComplete}
+						onclick={goNextFromPolitics}
+					>
+						Continue
+					</button>
+				</div>
+			</div>
+		{:else if step === 'stuff'}
+			<div class="step-head">
+				<h1 class="display step-h1">What do you use?</h1>
+				<p class="step-lead">
+					Add the brands you buy and how often. Things you use daily count more in your report.
+				</p>
+			</div>
+
+			<div class="stuff-grid">
+				<section class="stuff-left">
+					<div class="field-block">
+						<label for="add-brand" class="field-label">Add a brand or product</label>
+						<form
+							class="search-shell"
+							onsubmit={(e) => {
+								e.preventDefault();
+								if (searchResults.length > 0 && searchResults[0].match_confidence >= 0.9) {
+									toggleCandidate(searchResults[0]);
+									searchQuery = '';
+									searchResults = [];
+								} else {
+									addFreeTextItem();
+								}
+							}}
+						>
+							<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#6E5A48" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+								<circle cx="11" cy="11" r="7" />
+								<path d="M20 20l-3.5-3.5" />
+							</svg>
+							<input
+								id="add-brand"
+								type="text"
+								bind:value={searchQuery}
+								oninput={handleSearchInput}
+								placeholder="e.g. your coffee, phone, bank"
+								autocomplete="off"
+							/>
+							{#if searchQuery.trim()}
+								<button type="button" class="add-raw-btn" onclick={addFreeTextItem}>
+									Add “{searchQuery.trim()}”
+								</button>
+							{/if}
+						</form>
+					</div>
+
+					{#if topCategories.length > 0}
+						<div class="field-block">
+							<div class="field-label">Or browse by category</div>
+							<div class="cat-pills">
+								{#each topCategories as c (c.code)}
+									<button
+										type="button"
+										class="cat-pill"
+										class:active={selectedCat === c.code}
+										aria-pressed={selectedCat === c.code}
+										onclick={() => selectCategory(c.code, c.name)}
+									>
+										{c.name}
+									</button>
+								{/each}
+							</div>
 						</div>
 					{/if}
-				</div>
 
-				<div class="list-head">
-					<span class="small-label">Your list</span>
-					<span class="count-txt">{items.length} {items.length === 1 ? 'item' : 'items'}</span>
-				</div>
-
-				<div class="picked-list">
-					{#if items.length === 0}
-						<div class="empty-picks">
-							Search above to add a few everyday brands you buy. You can add as few as one or up to
-							30+.
+					<div class="card-shadow suggest-card">
+						<div class="suggest-head">
+							{#if searchQuery.trim().length >= 2}
+								{searching ? 'Searching…' : `Matches for “${searchQuery.trim()}”`}
+							{:else}
+								{loadingCat ? 'Loading…' : `Popular in ${selectedCatName}`}
+							{/if}
 						</div>
-					{:else}
-						{#each items as it (it.id)}
-							{#if it.unresolved}
-								<div class="unresolved-card">
-									<div class="picked-info">
-										<div class="picked-name">{it.name}</div>
-										<div class="unresolved-note">
-											We couldn’t find this yet. We’ll keep it and look again.
-										</div>
+						{#if activeSuggestions.length === 0}
+							<div class="suggest-empty">
+								{#if searchQuery.trim().length >= 2 && !searching}
+									No exact match found. Press Enter or click “Add” above to keep it on your list.
+								{:else}
+									Search for any brand, product, or company above.
+								{/if}
+							</div>
+						{:else}
+							{#each activeSuggestions as g (g.entity_id)}
+								{@const added = isEntityAdded(g.entity_id)}
+								<div class="suggest-row">
+									<div class="suggest-info">
+										<div class="suggest-name">{g.name}</div>
+										<div class="suggest-sub">{g.kind}</div>
 									</div>
 									<button
 										type="button"
-										class="icon-btn"
-										aria-label="Remove {it.name}"
-										onclick={() => removeItem(it.id)}
+										class="add-btn"
+										class:added
+										aria-label="{added ? 'Remove' : 'Add'} {g.name}"
+										onclick={() => toggleCandidate(g)}
 									>
-										<svg
-											width="18"
-											height="18"
-											viewBox="0 0 24 24"
-											fill="none"
-											stroke="currentColor"
-											stroke-width="2"
-											stroke-linecap="round"
-											aria-hidden="true"
-										>
-											<path d="M6 6l12 12M18 6L6 18" />
-										</svg>
+										{added ? 'Added' : 'Add'}
 									</button>
 								</div>
-							{:else}
-								<div class="card picked-card">
-									<div class="picked-top">
-										<div class="picked-info">
-											<div class="picked-name">{it.name}</div>
-											<div class="picked-chain">{it.chain}</div>
+							{/each}
+						{/if}
+					</div>
+				</section>
+
+				<section class="stuff-right">
+					<div class="list-head">
+						<h2>Your list</h2>
+						<span class="list-count">{items.length} {items.length === 1 ? 'item' : 'items'}</span>
+					</div>
+
+					{#if items.length === 0}
+						<div class="empty-list">
+							Add at least one brand or product you buy regularly.
+						</div>
+					{:else}
+						{#each items as it (it.id)}
+							{#if it.entity_id}
+								<div class="item-card">
+									<div class="item-top">
+										<div class="item-info">
+											<div class="item-name">{it.name}</div>
+											{#if it.chain}
+												<div class="item-chain">{it.chain}</div>
+											{/if}
 										</div>
 										<button
 											type="button"
-											class="icon-btn"
+											class="icon-x"
 											aria-label="Remove {it.name}"
 											onclick={() => removeItem(it.id)}
 										>
-											<svg
-												width="18"
-												height="18"
-												viewBox="0 0 24 24"
-												fill="none"
-												stroke="currentColor"
-												stroke-width="2"
-												stroke-linecap="round"
-												aria-hidden="true"
-											>
+											<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
 												<path d="M6 6l12 12M18 6L6 18" />
 											</svg>
 										</button>
 									</div>
-									<div class="level-grid" role="group" aria-label="Usage frequency for {it.name}">
-										{#each USAGE_LEVELS as u (u.value)}
+									<div role="group" aria-label="How often you use {it.name}" class="usage-grid">
+										{#each usageOptions as u (u.id)}
 											<button
 												type="button"
-												class="level-btn"
-												class:active-teal={it.usage === u.value}
-												aria-pressed={it.usage === u.value}
-												onclick={() => setItemUsage(it.id, u.value)}
+												class="usage-pill"
+												class:active={it.usage === u.id}
+												aria-pressed={it.usage === u.id}
+												onclick={() => setItemUsage(it.id, u.id)}
 											>
 												{u.label}
 											</button>
 										{/each}
 									</div>
 								</div>
+							{:else}
+								<div class="unmatched-card">
+									<div class="item-info">
+										<div class="item-name">{it.raw_input}</div>
+										<div class="unmatched-note">
+											We’ll check for matches on the next step — or keep it on your list and look again.
+										</div>
+									</div>
+									<button
+										type="button"
+										class="icon-x"
+										aria-label="Remove {it.raw_input}"
+										onclick={() => removeItem(it.id)}
+									>
+										<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+											<path d="M6 6l12 12M18 6L6 18" />
+										</svg>
+									</button>
+								</div>
 							{/if}
 						{/each}
 					{/if}
-				</div>
+				</section>
+			</div>
 
-				<button
-					type="button"
-					class="btn btn-primary btn-lg full mt-14"
-					disabled={items.length === 0}
-					onclick={() => setStep(5)}
-				>
-					Check my list
+			<div class="step-footer">
+				<button type="button" class="btn btn-secondary btn-lg" onclick={goBackFromStuff}>
+					Back
 				</button>
-			{:else if step === 5}
-				<!-- Step 5: Check -->
-				<div class="step-title-block">
-					<h1>Does this look right?</h1>
-					<p>Check who we think owns each one. Fix anything that’s off.</p>
+				<div class="footer-right">
+					{#if items.length === 0}
+						<span class="left-text">Add at least 1 item to continue</span>
+					{/if}
+					<button
+						type="button"
+						class="btn btn-lg {items.length > 0 ? 'btn-primary' : 'btn-locked'}"
+						disabled={items.length === 0}
+						onclick={goNextFromStuff}
+					>
+						Check my list
+					</button>
 				</div>
+			</div>
+		{:else if step === 'check'}
+			<div class="step-head">
+				<h1 class="display step-h1">Does this look right?</h1>
+				<p class="step-lead">
+					Check who we think owns each one, and fix anything that’s off.
+				</p>
+			</div>
 
-				<div class="check-list">
-					{#each items as it (it.id)}
-						<div class="card check-card" class:check-warn={it.unresolved}>
+			<div class="check-grid">
+				<div class="check-left">
+					{#each matchedItems as it (it.id)}
+						<div class="check-card">
 							<div class="check-row">
-								{#if !it.unresolved}
-									<svg
-										width="18"
-										height="18"
-										viewBox="0 0 24 24"
-										fill="none"
-										stroke="var(--accent)"
-										stroke-width="2.5"
-										stroke-linecap="round"
-										stroke-linejoin="round"
-										aria-hidden="true"
-									>
-										<path d="M5 12l5 5 9-10" />
-									</svg>
-								{/if}
-								<div class="picked-info">
-									<div class="picked-name">{it.name}</div>
-									<div class="picked-chain">
-										{it.unresolved
-											? 'Unmatched — we will keep it and look again'
-											: it.chain || it.name}
-									</div>
+								<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#3B2A1E" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="check-ico">
+									<path d="M5 12l5 5 9-10" />
+								</svg>
+								<div class="item-info">
+									<div class="item-name">{it.name}</div>
+									<div class="item-chain">{it.chain || 'Matched'} · Used {it.usage}</div>
 								</div>
 								<button
 									type="button"
 									class="change-btn"
-									onclick={() =>
-										editingItemId === it.id ? (editingItemId = null) : startInlineEdit(it)}
+									onclick={() => {
+										changingItemId = changingItemId === it.id ? null : it.id;
+										changeQuery = it.name;
+										searchReplacement();
+									}}
 								>
-									{editingItemId === it.id ? 'Cancel' : 'Change'}
+									{changingItemId === it.id ? 'Close' : 'Change'}
 								</button>
 							</div>
-
-							{#if editingItemId === it.id}
-								<div class="inline-fix">
+							{#if changingItemId === it.id}
+								<div class="inline-change">
 									<input
-										type="search"
-										aria-label="Search replacement for {it.name}"
-										bind:value={editSearchQuery}
-										oninput={onEditSearchInput}
-										placeholder="Search for the right brand or company…"
+										type="text"
+										bind:value={changeQuery}
+										oninput={searchReplacement}
+										placeholder="Search replacement company or brand…"
+										class="change-input"
 									/>
-									{#if editSearchResults.length > 0}
-										<div class="fix-options">
-											{#each editSearchResults as cand (cand.entity_id)}
-												<button
-													type="button"
-													class="fix-opt"
-													onclick={() => replaceItemWithCandidate(it.id, cand)}
-												>
-													<strong>{cand.name}</strong>
-													<span>{cand.kind}{cand.country ? ` · ${cand.country}` : ''}</span>
-												</button>
-											{/each}
-										</div>
-									{/if}
+									<div class="choice-grid">
+										{#each changeResults as c (c.entity_id)}
+											<button
+												type="button"
+												class="choice-pill"
+												onclick={() => pickCandidateForItem(it.id, c)}
+											>
+												<span class="choice-name">{c.name}</span>
+												<span class="choice-sub">{c.kind}</span>
+											</button>
+										{/each}
+									</div>
 								</div>
 							{/if}
 						</div>
 					{/each}
+
+					{#each ambiguousItems as it (it.id)}
+						<div class="ambiguous-card">
+							<div class="item-name">“{it.raw_input}”</div>
+							<div class="ambiguous-prompt">Which one did you mean?</div>
+							<div class="choice-grid">
+								{#each it.candidates ?? [] as c (c.entity_id)}
+									<button
+										type="button"
+										class="choice-pill"
+										onclick={() => pickCandidateForItem(it.id, c)}
+									>
+										<span class="choice-name">{c.name}</span>
+										<span class="choice-sub">{c.kind}</span>
+									</button>
+								{/each}
+							</div>
+						</div>
+					{/each}
+
+					{#each unmatchedItems as it (it.id)}
+						<div class="unmatched-card">
+							<div class="item-info">
+								<div class="item-name">{it.raw_input}</div>
+								<div class="unmatched-note">
+									Not found yet. It won’t count toward your score until we match it.
+								</div>
+							</div>
+						</div>
+					{/each}
 				</div>
 
-				{#if topValuePills.length > 0}
-					<div class="summary-values">
-						<div class="small-label">You care most about</div>
-						<div class="pill-wrap">
-							{#each topValuePills as p (p.label)}
-								<span
-									class="chip"
-									class:chip-limited={p.dealbreaker}
-									class:chip-strong={!p.dealbreaker}
-								>
-									{p.label}
-								</span>
-							{/each}
+				<aside class="card-shadow check-aside">
+					<h2>Your answers</h2>
+					<div class="aside-sec">
+						<div class="aside-meta">Quiz setup</div>
+						<div class="aside-val">
+							{mode === 'both' ? 'Values and politics' : mode === 'politics' ? 'Politics' : 'Values'} · {lengthTitle(length)} quiz
 						</div>
+						<button type="button" class="aside-link" onclick={() => goStep('start')}>
+							Change quiz type or length
+						</button>
 					</div>
-				{/if}
 
-				{#if submitError}
-					<div class="err-box" role="alert">{submitError}</div>
-				{/if}
+					{#if mode === 'values' || mode === 'both'}
+						<div class="aside-sec">
+							<div class="aside-meta">Values · {length} quiz</div>
+							<div class="aside-val">
+								{valuesAnsweredCount} of {activeValuesQuestions.length} answered.
+								{#if topRatedValues.length > 0}
+									You care most about:
+								{/if}
+							</div>
+							{#if topRatedValues.length > 0}
+								<div class="chip-wrap">
+									{#each topRatedValues as tv (tv.id)}
+										<span class="chip chip-olive">{tv.text}</span>
+									{/each}
+								</div>
+							{/if}
+							<button type="button" class="aside-link" onclick={() => goStep('values')}>
+								Edit values answers
+							</button>
+						</div>
+					{/if}
 
-				<div class="spacer"></div>
+					{#if mode === 'politics' || mode === 'both'}
+						<div class="aside-sec">
+							<div class="aside-meta">Politics · {length} quiz</div>
+							<div class="aside-val">
+								{politicsAnsweredCount} of {activePoliticsStatements.length} answered
+								{#if politicsSkippedCount > 0}
+									· {politicsSkippedCount} skipped
+								{/if}
+							</div>
+							<button type="button" class="aside-link" onclick={() => goStep('politics')}>
+								Edit political answers
+							</button>
+						</div>
+					{/if}
+
+					<div class="aside-sec">
+						<div class="aside-meta">Your list</div>
+						<div class="aside-val">
+							{matchedItems.length} matched
+							{#if ambiguousItems.length > 0}
+								· {ambiguousItems.length} to pick
+							{/if}
+							{#if unmatchedItems.length > 0}
+								· {unmatchedItems.length} not found
+							{/if}
+						</div>
+						<button type="button" class="aside-link" onclick={() => goStep('stuff')}>
+							Edit your list
+						</button>
+					</div>
+				</aside>
+			</div>
+
+			{#if submitError}
+				<div class="err-banner" role="alert">{submitError}</div>
+			{/if}
+
+			<div class="step-footer">
+				<button type="button" class="btn btn-secondary btn-lg" onclick={() => goStep('stuff')}>
+					Back
+				</button>
 				<button
 					type="button"
-					class="btn btn-primary btn-lg full"
-					disabled={submitting}
+					class="btn btn-primary btn-lg"
+					disabled={submitting || items.length === 0}
 					onclick={submitQuiz}
 				>
-					{submitting
-						? 'Building your report…'
-						: data.editId
-							? 'Save changes and update report'
-							: 'See my report'}
+					{#if submitting}
+						{editMode ? 'Saving…' : 'Building report…'}
+					{:else}
+						{editMode ? 'Save changes' : 'See my report'}
+					{/if}
 				</button>
-			{:else if step === 6}
-				<!-- Step 6: Report ready -->
-				<div class="ready-body">
-					<div class="ready-check" aria-hidden="true">
-						<svg
-							width="28"
-							height="28"
-							viewBox="0 0 24 24"
-							fill="none"
-							stroke="var(--accent)"
-							stroke-width="2.5"
-							stroke-linecap="round"
-							stroke-linejoin="round"
-						>
-							<path d="M5 12l5 5 9-10" />
-						</svg>
-					</div>
-					<h1 class="ready-title">Your report is ready</h1>
-					<p class="intro-copy">
-						Save this link. There’s no account, so it’s the only way back to your report.
-					</p>
+			</div>
+		{:else if step === 'done'}
+			<section class="card-shadow done-card">
+				<div class="done-badge" aria-hidden="true">
+					<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#3B2A1E" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+						<path d="M5 12l5 5 9-10" />
+					</svg>
+				</div>
+				<h1 class="display step-h1">Your report is ready</h1>
 
-					<div class="link-box">
-						<label for="private-link" class="small-label">Your private link</label>
+				{#if savedOnDevice}
+					<div class="saved-pill">Saved on this device</div>
+					<p class="done-lead">
+						Your report is saved on this browser under <strong>Your reports</strong>. Copy a link
+						below if you want to share it or edit it on another device.
+					</p>
+				{:else}
+					<div class="warn-pill">Not saved on this browser</div>
+					<p class="done-lead">
+						Your browser blocked local storage (for example in private browsing). Copy your private
+						edit link now — there’s no account, so it’s the only way to edit or delete this report
+						later.
+					</p>
+				{/if}
+
+				<div class="link-field">
+					<label for="share-link" class="field-label">Share link (view only)</label>
+					<div class="link-row">
+						<input id="share-link" type="text" readonly value={shareUrl} class="link-input" />
+						<button
+							type="button"
+							class="copy-btn"
+							onclick={() => copyText(shareUrl, 'share')}
+						>
+							{copiedShare ? 'Copied!' : 'Copy share link'}
+						</button>
+					</div>
+				</div>
+
+				{#if editUrl}
+					<div class="link-field">
+						<label for="edit-link" class="field-label">
+							Private edit link (lets you edit on another device)
+						</label>
 						<div class="link-row">
-							<input id="private-link" readonly value={reportUrl} />
-							<button type="button" class="btn btn-dark" onclick={copyReportLink}>
-								{copied ? 'Copied' : 'Copy'}
+							<input id="edit-link" type="text" readonly value={editUrl} class="link-input" />
+							<button
+								type="button"
+								class="copy-btn copy-btn-secondary"
+								onclick={() => copyText(editUrl, 'edit')}
+							>
+								{copiedEdit ? 'Copied!' : 'Copy private edit link'}
 							</button>
 						</div>
 					</div>
+				{/if}
 
-					<p class="retention-note">
-						Reports nobody opens for 12 months are deleted. You can delete yours any time from the
-						report.
-					</p>
-				</div>
+				<p class="retention-note">
+					Reports nobody opens for 12 months are deleted. You can delete yours any time from the
+					report.
+				</p>
 
-				<a href="/r/{createdProfileId}" class="btn btn-primary btn-lg full">Open my report</a>
-			{/if}
+				<a href="/r/{createdProfileId}" class="btn btn-primary btn-lg full-btn">Open my report</a>
+			</section>
 		{/if}
-	</main>
-</div>
+	{/if}
+</main>
 
 <style>
-	.quiz-shell {
-		min-height: 100vh;
-		display: flex;
-		justify-content: center;
-		padding: 16px 16px 28px;
-	}
-
-	.quiz-frame {
-		width: 100%;
-		max-width: var(--max-w-quiz);
+	.quiz-main {
+		padding-top: 40px;
+		padding-bottom: 72px;
 		display: flex;
 		flex-direction: column;
-		min-height: calc(100vh - 44px);
+		gap: 32px;
 	}
 
-	.quiz-brand-row {
-		padding: 8px 0 12px;
-	}
-
-	.quiz-brand {
-		font-family: var(--font-display);
-		font-weight: 700;
-		font-size: 20px;
-		letter-spacing: -0.3px;
-		color: var(--ink);
-		text-decoration: none;
-	}
-
-	.intro-body {
-		flex: 1;
+	.notice-box {
+		max-width: 600px;
+		margin: 24px auto;
+		padding: 32px;
 		display: flex;
 		flex-direction: column;
-		justify-content: center;
+		gap: 16px;
+	}
+
+	.notice-title {
+		font-size: 32px;
+		line-height: 1.1;
+	}
+
+	.notice-actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 12px;
+	}
+
+	/* Start step */
+	.start-grid {
+		padding-top: 20px;
+		display: flex;
+		flex-wrap: wrap;
+		gap: 56px;
+		align-items: flex-start;
+	}
+
+	.start-copy {
+		flex: 1 1 420px;
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
 		gap: 20px;
-		padding-block: 20px;
 	}
 
-	.eyebrow {
-		font-size: 13px;
-		font-weight: 600;
-		letter-spacing: 0.6px;
-		text-transform: uppercase;
-		color: var(--accent);
+	.start-h1 {
+		font-size: clamp(38px, 5vw, 56px);
+		line-height: 1.03;
+		text-shadow: 3px 3px 0 var(--mustard);
 	}
 
-	.intro-title {
-		font-size: clamp(32px, 8vw, 42px);
-		line-height: 1.05;
-		letter-spacing: -1px;
-	}
-
-	.intro-copy {
-		font-size: 16px;
+	.start-lead {
+		font-size: 18px;
 		line-height: 1.5;
-		color: var(--ink-secondary);
+		color: var(--ink-2);
 	}
 
-	.intro-points {
-		list-style: none;
-		padding: 0;
-		margin: 6px 0 0;
+	.start-points {
 		display: flex;
 		flex-direction: column;
-		gap: 14px;
+		gap: 12px;
+		margin-top: 8px;
 	}
 
-	.intro-points li {
+	.start-point {
 		display: flex;
 		gap: 12px;
 		align-items: flex-start;
@@ -1196,428 +1520,497 @@
 		line-height: 1.4;
 	}
 
-	.intro-points svg {
+	.start-point svg {
 		flex: none;
-		margin-top: 1px;
+		margin-top: 2px;
 	}
 
-	.intro-actions {
+	.setup-card {
+		flex: 1 1 440px;
+		min-width: 0;
+		padding: 28px;
 		display: flex;
 		flex-direction: column;
-		gap: 6px;
+		gap: 24px;
 	}
 
-	.subtle-link {
-		height: 44px;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		font-size: 14px;
-		font-weight: 500;
-		text-decoration: none;
-	}
-
-	.step-header {
-		display: flex;
-		align-items: center;
-		gap: 10px;
-		min-height: 44px;
-	}
-
-	.back-btn {
-		width: 44px;
-		height: 44px;
-		border: none;
-		border-radius: 10px;
-		background: transparent;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		color: var(--ink);
-		flex: none;
-	}
-
-	.back-btn:hover {
-		background: var(--bg-subtle);
-	}
-
-	.progress-wrap {
-		flex: 1;
-		display: flex;
-		flex-direction: column;
-		gap: 6px;
-	}
-
-	.step-label {
-		font-size: 12px;
-		font-weight: 500;
-		color: var(--ink-muted);
-	}
-
-	.progress-track {
-		height: 4px;
-		background: var(--border);
-		border-radius: 2px;
-		overflow: hidden;
-	}
-
-	.progress-fill {
-		height: 100%;
-		background: var(--accent);
-		border-radius: 2px;
-		transition: width 160ms ease;
-	}
-
-	.step-title-block {
-		display: flex;
-		flex-direction: column;
-		gap: 6px;
-		padding: 14px 0;
-	}
-
-	.step-title-block h1 {
-		font-size: 28px;
-		line-height: 1.1;
-		letter-spacing: -0.5px;
-	}
-
-	.step-title-block p {
-		font-size: 14px;
-		line-height: 1.45;
-		color: var(--ink-muted);
-	}
-
-	.group-list {
-		flex: 1;
-		display: flex;
-		flex-direction: column;
-		gap: 8px;
-	}
-
-	.group-card {
-		border-radius: 12px;
-		padding: 10px 10px 10px 12px;
-		display: flex;
-		flex-direction: column;
-		gap: 8px;
-	}
-
-	.group-card.group-open {
-		border-color: var(--accent);
-		border-width: 1.5px;
-	}
-
-	.group-top {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 8px;
-	}
-
-	.group-name-btn {
-		border: none;
-		background: transparent;
-		padding: 2px 0;
-		font-size: 15px;
-		font-weight: 600;
-		text-align: left;
-	}
-
-	.level-grid {
-		display: grid;
-		grid-template-columns: repeat(4, minmax(0, 1fr));
-		gap: 4px;
-	}
-
-	.level-btn,
-	.sub-btn {
-		min-height: 44px;
-		border-radius: 8px;
-		border: 1px solid var(--border-strong);
-		background: var(--surface);
-		color: var(--ink);
-		font-size: 12px;
-		font-weight: 600;
-		padding: 0 4px;
-	}
-
-	.level-btn.active-teal,
-	.sub-btn.active-teal {
-		background: var(--accent);
-		border-color: var(--accent);
-		color: #ffffff;
-	}
-
-	.level-btn.active-deal,
-	.sub-btn.active-deal {
-		background: var(--warn);
-		border-color: var(--warn);
-		color: #ffffff;
-	}
-
-	.sub-list {
-		border-top: 1px solid var(--divider);
-		padding-top: 8px;
-		display: flex;
-		flex-direction: column;
-		gap: 6px;
-	}
-
-	.sub-row {
-		display: flex;
-		align-items: center;
-		gap: 8px;
-	}
-
-	.sub-name {
-		width: 128px;
-		font-size: 13px;
-		font-weight: 500;
-		line-height: 1.25;
-		flex: none;
-	}
-
-	.sub-grid {
-		flex: 1;
-		display: grid;
-		grid-template-columns: repeat(3, minmax(0, 1fr));
-		gap: 4px;
-	}
-
-	.sub-btn {
-		font-size: 11px;
-	}
-
-	.radio-fieldset {
+	.setup-group {
 		border: none;
 		margin: 0;
 		padding: 0;
 		display: flex;
 		flex-direction: column;
-		gap: 8px;
+		gap: 10px;
 	}
 
-	.radio-card {
-		min-height: 56px;
-		border-radius: 12px;
-		border: 1.5px solid var(--border);
-		background: var(--surface);
+	.setup-legend {
+		font-size: 20px;
+		padding: 0;
+		margin-bottom: 10px;
+	}
+
+	.mode-pill {
+		min-height: 64px;
+		border-radius: 999px;
+		border: 1.5px solid var(--line);
+		background: var(--card);
 		display: flex;
 		align-items: center;
-		gap: 12px;
-		padding: 10px 14px;
+		gap: 14px;
+		padding: 10px 16px;
 		text-align: left;
 		color: var(--ink);
 	}
 
-	.radio-card.radio-selected {
-		background: var(--accent-tint);
-		border-color: var(--accent);
+	.mode-pill.selected {
+		border-color: var(--ink);
+		background: var(--selected-soft);
 	}
 
 	.radio-ring {
 		width: 20px;
 		height: 20px;
 		border-radius: 50%;
-		border: 2px solid var(--ink-faint);
+		border: 2px solid var(--control);
 		display: flex;
 		align-items: center;
 		justify-content: center;
 		flex: none;
 	}
 
-	.radio-ring.on {
-		border-color: var(--accent);
+	.mode-pill.selected .radio-ring {
+		border-color: var(--ink);
 	}
 
 	.radio-dot {
 		width: 10px;
 		height: 10px;
 		border-radius: 50%;
-		background: var(--accent);
+		background: transparent;
 	}
 
-	.radio-label {
-		font-size: 15px;
-		font-weight: 500;
+	.mode-pill.selected .radio-dot {
+		background: var(--ink);
 	}
 
-	.info-note {
-		display: flex;
-		gap: 10px;
-		align-items: flex-start;
-		margin-top: 16px;
-		padding: 12px;
-		background: var(--bg-subtle);
-		border-radius: 12px;
-		font-size: 13px;
-		line-height: 1.45;
-		color: var(--ink-secondary);
-	}
-
-	.info-note svg {
-		flex: none;
-		margin-top: 2px;
-	}
-
-	.cat-strip {
-		display: flex;
-		gap: 6px;
-		overflow-x: auto;
-		padding-bottom: 4px;
-	}
-
-	.cat-pill {
-		flex: none;
-		height: 40px;
-		padding: 0 14px;
-		border-radius: var(--radius-pill);
-		border: 1px solid var(--border-strong);
-		background: var(--surface);
-		color: var(--ink);
-		font-size: 13px;
-		font-weight: 500;
-	}
-
-	.cat-pill.on {
-		background: var(--invert-bg);
-		border-color: var(--invert-bg);
-		color: var(--invert-fg);
-	}
-
-	.search-field {
-		margin-top: 10px;
+	.mode-text {
 		display: flex;
 		flex-direction: column;
-		gap: 6px;
-		position: relative;
+		gap: 2px;
 	}
 
-	.small-label {
-		font-size: 12px;
+	.mode-label {
+		font-size: 16px;
 		font-weight: 600;
-		color: var(--ink-muted);
 	}
 
-	.add-input-box {
-		height: 48px;
+	.mode-desc {
+		font-size: 13px;
+		line-height: 1.4;
+		color: var(--muted);
+	}
+
+	.length-grid {
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: 8px;
+	}
+
+	.length-card {
+		min-height: 76px;
+		border-radius: 12px;
+		border: 1.5px solid var(--line);
+		background: var(--card);
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		justify-content: center;
+		gap: 4px;
+		padding: 10px 14px;
+		text-align: left;
+	}
+
+	.length-card.selected {
+		border-color: var(--ink);
+		background: var(--selected-soft);
+	}
+
+	.len-label {
+		font-size: 16px;
+		font-weight: 600;
+	}
+
+	.len-meta {
+		font-size: 13px;
+		color: var(--muted);
+	}
+
+	.full-btn {
+		width: 100%;
+	}
+
+	/* Progress bar */
+	.step-bar {
+		list-style: none;
+		padding: 0;
+		display: grid;
+		gap: 8px;
+	}
+
+	.step-item {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+	}
+
+	.step-line {
+		height: 4px;
+		border-radius: 2px;
+		background: var(--line);
+	}
+
+	.step-line.done {
+		background: var(--ink);
+	}
+
+	.step-line.active {
+		background: var(--orange-2);
+	}
+
+	.step-label {
+		font-size: 13px;
+		line-height: 1.3;
+		font-weight: 500;
+		color: var(--muted);
+	}
+
+	.step-label.done,
+	.step-label.active {
+		color: var(--ink);
+	}
+
+	.step-label.active {
+		font-weight: 600;
+	}
+
+	/* Step headers */
+	.step-head {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+		max-width: 640px;
+	}
+
+	.step-h1 {
+		font-size: clamp(32px, 4.5vw, 40px);
+		line-height: 1.08;
+	}
+
+	.step-lead {
+		font-size: 16px;
+		line-height: 1.5;
+		color: var(--ink-2);
+	}
+
+	/* Questions (Values + Politics) */
+	.q-list {
+		display: flex;
+		flex-direction: column;
+	}
+
+	.q-progress {
+		font-size: 13px;
+		font-weight: 600;
+		color: var(--muted);
+		padding: 0 4px 12px;
+		border-bottom: 1px solid var(--line);
+	}
+
+	.q-row {
+		margin: 0;
+		border: none;
+		border-bottom: 1px solid var(--line);
+		padding: 16px 4px;
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 12px 24px;
+	}
+
+	.q-prompt {
+		flex: 1 1 340px;
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+	}
+
+	.q-text {
+		font-size: 16px;
+		font-weight: 500;
+		line-height: 1.35;
+	}
+
+	.q-cat {
+		font-size: 12px;
+		color: var(--muted);
+	}
+
+	.val-opts {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px;
+	}
+
+	.opt-pill {
+		min-height: 44px;
+		min-width: 92px;
+		padding: 0 12px;
+		border-radius: 999px;
+		border: 1.5px solid var(--control);
+		background: var(--card);
+		color: var(--ink);
+		font-size: 13px;
+		font-weight: 600;
+	}
+
+	.opt-pill.active {
+		background: var(--ink);
+		color: var(--card);
+		border-color: var(--ink);
+	}
+
+	.pol-opts {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px;
+	}
+
+	.pol-pill {
+		width: 78px;
+		min-height: 48px;
+		padding: 4px;
+		border-radius: 999px;
+		border: 1.5px solid var(--control);
+		background: var(--card);
+		color: var(--ink);
+		font-size: 11px;
+		line-height: 1.2;
+		font-weight: 600;
+		flex: none;
+	}
+
+	.pol-pill.skip {
+		margin-left: 12px;
+		border-style: dashed;
+	}
+
+	.pol-pill.active {
+		background: var(--ink);
+		color: var(--card);
+		border-color: var(--ink);
+	}
+
+	.pol-pill.skip.active {
+		background: var(--ink-2);
+		border-color: var(--ink-2);
+	}
+
+	/* Your stuff */
+	.stuff-grid {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 32px;
+		align-items: flex-start;
+	}
+
+	.stuff-left {
+		flex: 1 1 400px;
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 16px;
+	}
+
+	.stuff-right {
+		flex: 1 1 480px;
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+	}
+
+	.field-block {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+	}
+
+	.field-label {
+		font-size: 13px;
+		font-weight: 600;
+		color: var(--muted);
+	}
+
+	.search-shell {
+		min-height: 52px;
 		display: flex;
 		align-items: center;
-		gap: 8px;
-		padding: 0 8px 0 12px;
-		background: var(--surface);
-		border: 1.5px solid var(--accent);
+		gap: 10px;
+		padding: 4px 8px 4px 14px;
+		background: var(--card);
+		border: 1.5px solid var(--ink);
 		border-radius: 12px;
 	}
 
-	.add-input-box input {
+	.search-shell input {
 		flex: 1;
 		min-width: 0;
 		border: none;
 		outline: none;
-		box-shadow: none;
 		background: transparent;
-		font-size: 15px;
+		font-size: 16px;
+		color: var(--ink);
 	}
 
 	.add-raw-btn {
-		height: 34px;
+		min-height: 38px;
 		padding: 0 12px;
-		border: none;
-		border-radius: 8px;
-		background: var(--accent);
-		color: #ffffff;
+		border-radius: 999px;
+		border: 1.5px solid var(--ink);
+		background: var(--selected-soft);
 		font-size: 13px;
 		font-weight: 600;
+		white-space: nowrap;
 	}
 
-	.typeahead-list {
-		overflow: hidden;
-		border-radius: 12px;
-		border-color: var(--accent);
-	}
-
-	.typeahead-row {
-		width: 100%;
-		padding: 10px 14px;
-		border: none;
-		border-bottom: 1px solid var(--divider);
-		background: var(--surface);
+	.cat-pills {
 		display: flex;
-		justify-content: space-between;
-		align-items: center;
-		gap: 10px;
-		text-align: left;
+		flex-wrap: wrap;
+		gap: 6px;
+	}
+
+	.cat-pill {
+		min-height: 44px;
+		padding: 0 14px;
+		border-radius: 999px;
+		border: 1px solid var(--control);
+		background: var(--card);
+		color: var(--ink);
 		font-size: 14px;
+		font-weight: 500;
 	}
 
-	.typeahead-row:last-child {
-		border-bottom: none;
+	.cat-pill.active {
+		background: var(--ink);
+		color: var(--card);
+		border-color: var(--ink);
 	}
 
-	.typeahead-row:hover {
-		background: var(--accent-tint);
+	.suggest-card {
+		border-radius: 14px;
+		overflow: hidden;
 	}
 
-	.ta-name {
+	.suggest-head {
+		padding: 14px 16px 8px;
+		font-size: 13px;
+		font-weight: 600;
+		color: var(--muted);
+	}
+
+	.suggest-empty {
+		padding: 14px 16px 18px;
+		font-size: 14px;
+		color: var(--muted);
+		border-top: 1px solid var(--fill);
+	}
+
+	.suggest-row {
+		min-height: 60px;
+		padding: 8px 10px 8px 16px;
+		display: flex;
+		align-items: center;
+		gap: 12px;
+		border-top: 1px solid var(--fill);
+	}
+
+	.suggest-info {
+		flex: 1;
+		min-width: 0;
+	}
+
+	.suggest-name {
+		font-size: 15px;
 		font-weight: 600;
 	}
 
-	.ta-meta {
+	.suggest-sub {
 		font-size: 12px;
-		color: var(--ink-muted);
+		color: var(--muted);
+		text-transform: capitalize;
 	}
 
-	.typeahead-raw {
-		color: var(--accent);
+	.add-btn {
+		min-height: 44px;
+		padding: 0 14px;
+		border-radius: 999px;
+		border: 1px solid var(--control);
+		background: var(--card);
+		color: var(--ink);
+		font-size: 14px;
 		font-weight: 600;
+	}
+
+	.add-btn.added {
+		background: var(--olive-soft);
+		color: var(--olive-ink);
+		border-color: var(--olive);
 	}
 
 	.list-head {
 		display: flex;
 		justify-content: space-between;
 		align-items: baseline;
-		margin-top: 12px;
 	}
 
-	.count-txt {
-		font-size: 12px;
-		color: var(--ink-muted);
+	.list-head h2 {
+		font-size: 16px;
+		font-weight: 600;
 	}
 
-	.picked-list {
-		flex: 1;
-		display: flex;
-		flex-direction: column;
-		gap: 8px;
-		margin-top: 6px;
+	.list-count {
+		font-size: 13px;
+		color: var(--muted);
 	}
 
-	.empty-picks {
-		padding: 18px;
-		border: 1px dashed var(--border-dashed);
+	.empty-list {
+		border: 1.5px dashed var(--control);
 		border-radius: 12px;
+		padding: 24px 16px;
 		font-size: 14px;
-		color: var(--ink-muted);
+		color: var(--muted);
 		text-align: center;
 	}
 
-	.picked-card {
+	.item-card {
+		background: var(--card);
+		border: 1px solid var(--line);
 		border-radius: 12px;
-		padding: 8px 8px 8px 12px;
+		padding: 10px 8px 12px 16px;
 		display: flex;
 		flex-direction: column;
-		gap: 8px;
+		gap: 10px;
 	}
 
-	.picked-top {
+	.item-top {
 		display: flex;
 		align-items: center;
 		gap: 8px;
-		min-height: 44px;
 	}
 
-	.picked-info {
+	.item-info {
 		flex: 1;
 		min-width: 0;
 		display: flex;
@@ -1625,222 +2018,383 @@
 		gap: 2px;
 	}
 
-	.picked-name {
+	.item-name {
 		font-size: 15px;
 		font-weight: 600;
 	}
 
-	.picked-chain {
+	.item-chain {
 		font-size: 12px;
-		color: var(--ink-muted);
-		white-space: nowrap;
-		overflow: hidden;
-		text-overflow: ellipsis;
+		color: var(--muted);
 	}
 
-	.unresolved-card {
-		border: 1px dashed var(--border-dashed);
-		border-radius: 12px;
-		padding: 8px 8px 8px 12px;
-		display: flex;
-		align-items: center;
-		gap: 8px;
-	}
-
-	.unresolved-note {
-		font-size: 12px;
-		line-height: 1.35;
-		color: var(--warn-ink);
-	}
-
-	.icon-btn {
+	.icon-x {
 		width: 44px;
 		height: 44px;
 		border: none;
-		border-radius: 8px;
 		background: transparent;
-		color: var(--ink-muted);
+		color: var(--muted);
 		display: flex;
 		align-items: center;
 		justify-content: center;
+		padding: 0;
 		flex: none;
 	}
 
-	.check-list {
+	.usage-grid {
+		display: grid;
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+		gap: 6px;
+		padding-right: 8px;
+	}
+
+	.usage-pill {
+		min-height: 44px;
+		border-radius: 999px;
+		border: 1px solid var(--control);
+		background: var(--card);
+		color: var(--ink);
+		font-size: 13px;
+		font-weight: 600;
+		padding: 0;
+	}
+
+	.usage-pill.active {
+		background: var(--ink);
+		color: var(--card);
+		border-color: var(--ink);
+	}
+
+	.unmatched-card {
+		border: 1px dashed var(--control);
+		border-radius: 12px;
+		padding: 12px 12px 12px 16px;
+		display: flex;
+		align-items: center;
+		gap: 8px;
+	}
+
+	.unmatched-note {
+		font-size: 12px;
+		line-height: 1.35;
+		color: var(--orange);
+	}
+
+	/* Check step */
+	.check-grid {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 32px;
+		align-items: flex-start;
+	}
+
+	.check-left {
+		flex: 999 1 540px;
+		min-width: 0;
 		display: flex;
 		flex-direction: column;
-		gap: 8px;
+		gap: 10px;
 	}
 
 	.check-card {
+		background: var(--card);
+		border: 1px solid var(--line);
 		border-radius: 12px;
-		padding: 6px 6px 6px 12px;
+		padding: 8px 10px 8px 16px;
 		display: flex;
 		flex-direction: column;
-		gap: 8px;
-	}
-
-	.check-card.check-warn {
-		border-color: var(--warn);
-		border-width: 1.5px;
+		gap: 10px;
 	}
 
 	.check-row {
 		display: flex;
 		align-items: center;
-		gap: 10px;
-		min-height: 44px;
+		gap: 12px;
 	}
 
-	.change-btn {
-		height: 44px;
-		padding: 0 12px;
-		border: none;
-		background: transparent;
-		color: var(--accent);
-		font-size: 13px;
-		font-weight: 600;
+	.check-ico {
 		flex: none;
 	}
 
-	.inline-fix {
-		padding: 4px 6px 8px 0;
-		display: flex;
-		flex-direction: column;
-		gap: 6px;
+	.change-btn {
+		min-height: 44px;
+		padding: 0 14px;
+		border: none;
+		background: transparent;
+		color: var(--ink);
+		font-size: 14px;
+		font-weight: 600;
 	}
 
-	.inline-fix input {
-		height: 42px;
+	.inline-change {
+		padding: 8px 6px 8px 0;
+		border-top: 1px solid var(--fill);
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+	}
+
+	.change-input {
+		height: 44px;
 		padding: 0 12px;
 		border-radius: 10px;
-		border: 1px solid var(--border-strong);
-		background: var(--surface);
+		border: 1.5px solid var(--control);
+		background: var(--paper);
 		font-size: 14px;
 	}
 
-	.fix-options {
+	.ambiguous-card {
+		background: var(--card);
+		border: 1.5px solid var(--orange);
+		border-radius: 12px;
+		padding: 16px;
 		display: flex;
 		flex-direction: column;
-		gap: 4px;
+		gap: 10px;
 	}
 
-	.fix-opt {
-		min-height: 44px;
-		padding: 6px 12px;
-		border-radius: 10px;
-		border: 1px solid var(--border);
-		background: var(--bg-subtle);
-		text-align: left;
-		display: flex;
-		flex-direction: column;
-		gap: 2px;
-		font-size: 13px;
+	.ambiguous-prompt {
+		font-size: 14px;
+		color: var(--orange);
+		font-weight: 600;
 	}
 
-	.fix-opt span {
-		font-size: 12px;
-		color: var(--ink-muted);
-	}
-
-	.summary-values {
-		margin-top: 14px;
-		display: flex;
-		flex-direction: column;
+	.choice-grid {
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
 		gap: 8px;
 	}
 
-	.pill-wrap {
+	.choice-pill {
+		min-height: 54px;
+		border-radius: 999px;
+		border: 1.5px solid var(--line);
+		background: var(--card);
+		text-align: left;
+		padding: 8px 14px;
+		display: flex;
+		flex-direction: column;
+		justify-content: center;
+		gap: 2px;
+	}
+
+	.choice-pill:hover {
+		border-color: var(--ink);
+		background: var(--selected-soft);
+	}
+
+	.choice-name {
+		font-size: 14px;
+		font-weight: 600;
+	}
+
+	.choice-sub {
+		font-size: 12px;
+		color: var(--muted);
+		text-transform: capitalize;
+	}
+
+	.check-aside {
+		flex: 1 1 280px;
+		min-width: 0;
+		padding: 20px;
+		display: flex;
+		flex-direction: column;
+		gap: 14px;
+	}
+
+	.check-aside h2 {
+		font-size: 16px;
+		font-weight: 600;
+	}
+
+	.aside-sec {
+		border-top: 1px solid var(--fill);
+		padding-top: 12px;
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+		align-items: flex-start;
+	}
+
+	.aside-sec:first-of-type {
+		border-top: none;
+		padding-top: 0;
+	}
+
+	.aside-meta {
+		font-size: 12px;
+		font-weight: 600;
+		color: var(--muted);
+	}
+
+	.aside-val {
+		font-size: 14px;
+	}
+
+	.chip-wrap {
 		display: flex;
 		flex-wrap: wrap;
 		gap: 6px;
 	}
 
-	.ready-body {
-		flex: 1;
-		display: flex;
-		flex-direction: column;
-		justify-content: center;
-		gap: 18px;
-		padding-block: 24px;
+	.aside-link {
+		background: none;
+		border: none;
+		padding: 6px 0;
+		font-size: 14px;
+		font-weight: 600;
+		color: var(--ink);
+		text-decoration: underline;
 	}
 
-	.ready-check {
+	.aside-link:hover {
+		color: var(--orange);
+	}
+
+	.err-banner {
+		padding: 12px 16px;
+		border-radius: 12px;
+		background: var(--rust-soft);
+		color: var(--rust);
+		font-size: 14px;
+		font-weight: 600;
+	}
+
+	/* Footer nav */
+	.step-footer {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 16px;
+		border-top: 1px solid var(--line);
+		padding-top: 24px;
+	}
+
+	.footer-right {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 16px;
+	}
+
+	.left-text {
+		font-size: 14px;
+		color: var(--muted);
+	}
+
+	.btn-locked {
+		background: var(--fill);
+		border: 2px dashed var(--control);
+		color: var(--muted);
+		box-shadow: none;
+	}
+
+	/* Done step */
+	.done-card {
+		align-self: center;
+		width: 100%;
+		max-width: 600px;
+		padding: 36px;
+		display: flex;
+		flex-direction: column;
+		gap: 18px;
+	}
+
+	.done-badge {
 		width: 56px;
 		height: 56px;
 		border-radius: 50%;
-		background: var(--accent-soft);
+		background: var(--olive-soft);
 		display: flex;
 		align-items: center;
 		justify-content: center;
 	}
 
-	.ready-title {
-		font-size: 34px;
-		line-height: 1.1;
-		letter-spacing: -0.8px;
+	.saved-pill {
+		align-self: flex-start;
+		padding: 4px 12px;
+		border-radius: 999px;
+		background: var(--olive-soft);
+		color: var(--olive-ink);
+		font-size: 13px;
+		font-weight: 600;
 	}
 
-	.link-box {
+	.warn-pill {
+		align-self: flex-start;
+		padding: 4px 12px;
+		border-radius: 999px;
+		background: var(--orange-soft);
+		color: var(--orange);
+		font-size: 13px;
+		font-weight: 600;
+	}
+
+	.done-lead {
+		font-size: 16px;
+		line-height: 1.5;
+		color: var(--ink-2);
+	}
+
+	.link-field {
 		display: flex;
 		flex-direction: column;
-		gap: 8px;
+		gap: 6px;
 	}
 
 	.link-row {
 		display: flex;
 		gap: 8px;
+		flex-wrap: wrap;
 	}
 
-	.link-row input {
-		flex: 1;
+	.link-input {
+		flex: 1 1 240px;
 		min-width: 0;
 		height: 48px;
-		border: 1px solid var(--border-strong);
+		border: 1px solid var(--control);
 		border-radius: 10px;
 		padding: 0 12px;
 		font-size: 14px;
-		background: var(--surface);
+		background: var(--paper);
+		color: var(--ink);
+	}
+
+	.copy-btn {
+		height: 48px;
+		padding: 0 18px;
+		border: none;
+		border-radius: 999px;
+		background: var(--ink);
+		color: var(--card);
+		font-size: 14px;
+		font-weight: 600;
+		white-space: nowrap;
+	}
+
+	.copy-btn-secondary {
+		background: var(--card);
+		color: var(--ink);
+		border: 1.5px solid var(--ink);
 	}
 
 	.retention-note {
 		font-size: 13px;
-		line-height: 1.45;
-		color: var(--ink-muted);
+		line-height: 1.5;
+		color: var(--muted);
 	}
 
-	.err-box {
-		margin-top: 12px;
-		padding: 10px 14px;
-		border-radius: 10px;
-		background: var(--danger-soft);
-		color: var(--danger-ink);
-		font-size: 14px;
-	}
-
-	.spacer {
-		flex: 1;
-		min-height: 16px;
-	}
-
-	.split-actions {
-		display: flex;
-		gap: 8px;
-	}
-
-	.split-actions > .btn {
-		flex: 1;
-	}
-
-	.split-actions > .grow-2 {
-		flex: 2;
-	}
-
-	.full {
-		width: 100%;
-	}
-
-	.mt-14 {
-		margin-top: 14px;
+	@media (max-width: 640px) {
+		.length-grid {
+			grid-template-columns: 1fr;
+		}
+		.pol-pill.skip {
+			margin-left: 0;
+		}
+		.done-card {
+			padding: 24px;
+		}
 	}
 </style>

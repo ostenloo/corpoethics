@@ -183,3 +183,12 @@ sources:
     max_staleness: 45 days
     phase: 2
     enabled: false
+
+  - name: rollcall
+    license_id: public-domain
+    attribution: "Voteview congressional roll-call votes and congress-legislators FEC crosswalk (public domain / CC0)"
+    homepage_url: https://voteview.com/data
+    schedule_cron: "0 5 * * 1"
+    max_staleness: 14 days
+    phase: 2
+    enabled: true

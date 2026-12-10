@@ -529,3 +529,11 @@ fixtures in `testdata/raw/` so the normal test run never touches the network.
 
 When an endpoint changes, update the constant in the adapter, re-record the fixture,
 and add a line here with the date.
+
+---
+
+### rollcall (Voteview + congress-legislators) — public domain / CC0, weekly
+
+- **Roll-call bulk CSVs:** `https://voteview.com/static/data/out/rollcalls/HS<congress>_rollcalls.csv`, `.../votes/HS<congress>_votes.csv`, `.../members/HS<congress>_members.csv` (UCLA Voteview, public domain / CC0, keyless).
+- **Legislator FEC crosswalk:** `https://unitedstates.github.io/congress-legislators/legislators-current.yaml` and `legislators-historical.yaml` (CC0 / public domain, keyless). Maps `bioguide_id` to `fec` candidate IDs (`H`/`S` prefixes) so FEC corporate PAC disbursements (`pac_candidate_flows`) join directly onto congressional roll-call votes (`member_votes`).
+- **Placement threshold:** Ultimate parents receive a position on an axis only with ≥ 3 distinct lawmakers with mapped votes across the current and previous FEC cycles and a 200-iteration dollar-weighted bootstrap standard deviation ≤ `POLITICS_MAX_SD` (default 15 points).

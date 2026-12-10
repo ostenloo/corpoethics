@@ -51,9 +51,11 @@ type Source struct {
 	Cycles []int
 }
 
-// New builds the adapter.
+// New builds the adapter. By default it pulls both the current and previous cycle
+// so company political positions cover two cycles (spec v3).
 func New(base *sources.Base, log *slog.Logger) *Source {
-	s := &Source{Base: base, Log: log, Cycles: []int{currentCycle(time.Now())}}
+	cur := currentCycle(time.Now())
+	s := &Source{Base: base, Log: log, Cycles: []int{cur, cur - 2}}
 	if v := os.Getenv("FEC_CYCLES"); v != "" {
 		s.Cycles = nil
 		for _, part := range strings.Split(v, ",") {
@@ -169,7 +171,7 @@ func (s *Source) Parse(ctx context.Context, batch sources.RawBatch) iter.Seq2[so
 			s.Log.Info("bulk masters read", "source", s.Name(), "cycle", cycle,
 				"corporate_pacs", len(corp), "candidates", len(parties))
 
-			totals, skipped, err := s.readContributions(ctx, contributions.Path, corp, byID, parties)
+			totals, candTotals, skipped, err := s.readContributions(ctx, contributions.Path, corp, byID, parties)
 			if err != nil {
 				if !yield(nil, err) {
 					return
@@ -177,14 +179,13 @@ func (s *Source) Parse(ctx context.Context, batch sources.RawBatch) iter.Seq2[so
 				continue
 			}
 			s.Log.Info("contributions aggregated", "source", s.Name(), "cycle", cycle,
-				"aggregates", len(totals), "non_corporate_or_opposition_rows", skipped)
+				"aggregates", len(totals), "candidate_pairs", len(candTotals),
+				"non_corporate_or_opposition_rows", skipped)
 
 			keys := make([]aggKey, 0, len(totals))
 			for k := range totals {
 				keys = append(keys, k)
 			}
-			// Deterministic order, so a re-run writes the same rows in the same
-			// sequence.
 			sort.Slice(keys, func(i, j int) bool {
 				if keys[i].committee != keys[j].committee {
 					return keys[i].committee < keys[j].committee
@@ -201,11 +202,32 @@ func (s *Source) Parse(ctx context.Context, batch sources.RawBatch) iter.Seq2[so
 					Channel:   db.ChannelPAC,
 					Party:     &party,
 					AmountUSD: totals[k],
-					// The PAC is attached to the company behind it. Once the FEC
-					// committee id has been linked, it resolves deterministically.
-					// The company is never created from a PAC name: a PAC matching
-					// nothing in the graph is rejected rather than inventing a
-					// company (spec v1 priority 1).
+					Entity: sources.EntityRef{
+						Scheme: db.SchemeFECCommittee, Value: k.committee,
+						Name: c.Company(), Kind: db.KindCompany, CreateIfMissing: false,
+					},
+				}, nil) {
+					return
+				}
+			}
+
+			candKeys := make([]candAggKey, 0, len(candTotals))
+			for k := range candTotals {
+				candKeys = append(candKeys, k)
+			}
+			sort.Slice(candKeys, func(i, j int) bool {
+				if candKeys[i].committee != candKeys[j].committee {
+					return candKeys[i].committee < candKeys[j].committee
+				}
+				return candKeys[i].candID < candKeys[j].candID
+			})
+			for _, k := range candKeys {
+				c := corp[k.committee]
+				if !yield(sources.PACCandidateFlowRecord{
+					ID:             fmt.Sprintf("paccand|%s|%d|%s", k.committee, cycle, k.candID),
+					Cycle:          cycle,
+					FECCandidateID: k.candID,
+					AmountUSD:      candTotals[k],
 					Entity: sources.EntityRef{
 						Scheme: db.SchemeFECCommittee, Value: k.committee,
 						Name: c.Company(), Kind: db.KindCompany, CreateIfMissing: false,
@@ -267,10 +289,16 @@ type aggKey struct {
 	party     string
 }
 
+type candAggKey struct {
+	committee string
+	candID    string
+}
+
 // readContributions streams the contribution file and totals support money per
-// (corporate PAC, recipient party).
-func (s *Source) readContributions(ctx context.Context, path string, corp, all map[string]committee, parties map[string]string) (map[aggKey]float64, int, error) {
+// (corporate PAC, recipient party) and per (corporate PAC, recipient candidate).
+func (s *Source) readContributions(ctx context.Context, path string, corp, all map[string]committee, parties map[string]string) (map[aggKey]float64, map[candAggKey]float64, int, error) {
 	totals := map[aggKey]float64{}
+	candTotals := map[candAggKey]float64{}
 	skipped := 0
 
 	err := eachBulkRow(path, "itpas2.txt", func(f []string) {
@@ -292,7 +320,12 @@ func (s *Source) readContributions(ctx context.Context, path string, corp, all m
 			return
 		}
 
-		party := parties[at(f, 16)]
+		candID := strings.ToUpper(strings.TrimSpace(at(f, 16)))
+		if candID != "" {
+			candTotals[candAggKey{committee: cmte, candID: candID}] += *amount
+		}
+
+		party := parties[candID]
 		if party == "" {
 			// Money to another committee rather than a candidate: take that
 			// committee's own party affiliation.
@@ -306,9 +339,9 @@ func (s *Source) readContributions(ctx context.Context, path string, corp, all m
 		totals[aggKey{committee: cmte, party: party}] += *amount
 	})
 	if err != nil {
-		return nil, skipped, err
+		return nil, nil, skipped, err
 	}
-	return totals, skipped, ctx.Err()
+	return totals, candTotals, skipped, ctx.Err()
 }
 
 // eachBulkRow streams a pipe-delimited FEC bulk file out of its zip.
