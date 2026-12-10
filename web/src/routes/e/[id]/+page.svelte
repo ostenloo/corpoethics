@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/stores';
 	import { createBrowserApi } from '$lib/api/client';
@@ -21,6 +22,8 @@
 
 	let errorModalOpen = $state(false);
 	let issueFilter = $state('');
+	let issueMenuOpen = $state(false);
+	let issueMenuWrap = $state<HTMLDivElement | null>(null);
 
 	type SubRow = PageData['subsidiaries'][number];
 	let subsidiaries = $state<SubRow[]>([]);
@@ -29,6 +32,78 @@
 	let subsCollapsed = $state(false);
 	let subFilter = $state('');
 	let initialSubCount = $state(25);
+
+	onMount(() => {
+		const onDocClick = (e: MouseEvent) => {
+			if (issueMenuOpen && issueMenuWrap && !issueMenuWrap.contains(e.target as Node)) {
+				issueMenuOpen = false;
+			}
+		};
+		const onKey = (e: KeyboardEvent) => {
+			if (e.key === 'Escape' && issueMenuOpen) {
+				issueMenuOpen = false;
+			}
+		};
+		document.addEventListener('click', onDocClick);
+		document.addEventListener('keydown', onKey);
+		return () => {
+			document.removeEventListener('click', onDocClick);
+			document.removeEventListener('keydown', onKey);
+		};
+	});
+
+	// Group leaf issues under their parent category for a clean dropdown menu
+	const groupedIssues = $derived.by(() => {
+		const all = data.issues ?? [];
+		const parents = new Map<string, string>();
+		for (const iss of all) {
+			if (!iss.parent_code) parents.set(iss.code, iss.name);
+		}
+		const groups = new Map<string, { group: string; items: typeof all }>();
+		for (const iss of all) {
+			if (!iss.parent_code) continue;
+			const gName = parents.get(iss.parent_code) || 'Other';
+			let bucket = groups.get(iss.parent_code);
+			if (!bucket) {
+				bucket = { group: gName, items: [] };
+				groups.set(iss.parent_code, bucket);
+			}
+			bucket.items.push(iss);
+		}
+		// Fallback if fixture only supplies flat issues without parent_code
+		if (groups.size === 0 && all.length > 0) {
+			return [{ group: '', items: all }];
+		}
+		return Array.from(groups.values());
+	});
+
+	const activeIssueLabel = $derived(
+		issueFilter ? issueName(issueFilter) : 'All issues'
+	);
+
+	function pickIssue(code: string) {
+		issueFilter = code;
+		issueMenuOpen = false;
+		applyFilter({ issue: code || null });
+	}
+
+	function formatSignalMetric(metric: string): string {
+		const map: Record<string, string> = {
+			ghgrp_co2e_tonnes: 'Greenhouse gas emissions (t CO₂e)',
+			b_impact_score: 'B Impact Score'
+		};
+		return map[metric] || metric.replace(/_/g, ' ');
+	}
+
+	function formatSignalValue(metric: string, val: number | null | undefined): string {
+		if (val == null) return 'Certified';
+		if (metric === 'ghgrp_co2e_tonnes') {
+			if (val >= 1e6) return `${(val / 1e6).toFixed(1)}M t`;
+			if (val >= 1e3) return `${Math.round(val / 1e3).toLocaleString('en-US')}K t`;
+			return `${Math.round(val).toLocaleString('en-US')} t`;
+		}
+		return Number.isInteger(val) ? String(val) : val.toFixed(1);
+	}
 
 	$effect(() => {
 		issueFilter = data.filters.issue || '';
@@ -331,18 +406,73 @@
 				<h2 class="display sec-h2">Incidents</h2>
 
 				<div class="filter-bar">
-					<label for="inc-issue" class="filter-label">Issue</label>
-					<select
-						id="inc-issue"
-						class="filter-select"
-						bind:value={issueFilter}
-						onchange={() => applyFilter({ issue: issueFilter || null })}
-					>
-						<option value="">All issues</option>
-						{#each data.issues as iss (iss.code)}
-							<option value={iss.code}>{iss.name}</option>
-						{/each}
-					</select>
+					<div class="issue-dropdown" bind:this={issueMenuWrap}>
+						<button
+							type="button"
+							class="issue-trigger"
+							class:active={Boolean(issueFilter)}
+							aria-haspopup="listbox"
+							aria-expanded={issueMenuOpen}
+							onclick={() => (issueMenuOpen = !issueMenuOpen)}
+						>
+							<span class="issue-prefix">Issue:</span>
+							<span class="issue-val">{activeIssueLabel}</span>
+							<svg
+								width="14"
+								height="14"
+								viewBox="0 0 24 24"
+								fill="none"
+								stroke="currentColor"
+								stroke-width="2.5"
+								stroke-linecap="round"
+								stroke-linejoin="round"
+								aria-hidden="true"
+								class="chev"
+								class:open={issueMenuOpen}
+							>
+								<path d="M6 9l6 6 6-6" />
+							</svg>
+						</button>
+
+						{#if issueMenuOpen}
+							<div role="listbox" aria-label="Filter incidents by issue" class="issue-popover">
+								<button
+									type="button"
+									role="option"
+									aria-selected={issueFilter === ''}
+									class="issue-opt"
+									class:selected={issueFilter === ''}
+									onclick={() => pickIssue('')}
+								>
+									<span class="opt-check" aria-hidden="true">
+										{#if issueFilter === ''}✓{/if}
+									</span>
+									<span>All issues</span>
+								</button>
+
+								{#each groupedIssues as grp (grp.group)}
+									{#if grp.group}
+										<div class="issue-group-label">{grp.group}</div>
+									{/if}
+									{#each grp.items as iss (iss.code)}
+										<button
+											type="button"
+											role="option"
+											aria-selected={issueFilter === iss.code}
+											class="issue-opt"
+											class:selected={issueFilter === iss.code}
+											onclick={() => pickIssue(iss.code)}
+										>
+											<span class="opt-check" aria-hidden="true">
+												{#if issueFilter === iss.code}✓{/if}
+											</span>
+											<span>{iss.name}</span>
+										</button>
+									{/each}
+								{/each}
+							</div>
+						{/if}
+					</div>
 
 					<button
 						type="button"
@@ -495,9 +625,11 @@
 					<p class="side-sub">Reported separately — never netted against harms.</p>
 					{#each data.positiveSignals as sig (sig.source + '-' + sig.metric)}
 						<div class="score-row">
-							<span class="score-name">{humanizeSource(sig.source)} · {sig.metric}</span>
+							<span class="score-name">
+								{humanizeSource(sig.source)} · {formatSignalMetric(sig.metric)}
+							</span>
 							<span class="score-num">
-								{sig.value != null ? sig.value : 'Certified'}
+								{formatSignalValue(sig.metric, sig.value)}
 							</span>
 						</div>
 					{/each}
@@ -816,18 +948,120 @@
 		align-items: center;
 	}
 
-	.filter-label {
+	.issue-dropdown {
+		position: relative;
+	}
+
+	.issue-trigger {
+		height: 44px;
+		padding: 0 14px;
+		border-radius: 999px;
+		border: 1.5px solid var(--control);
+		background: var(--card);
+		color: var(--ink);
 		font-size: 13px;
+		font-weight: 600;
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		max-width: 280px;
+	}
+
+	.issue-trigger:hover {
+		border-color: var(--ink);
+		background: var(--selected-soft);
+	}
+
+	.issue-trigger.active {
+		background: var(--ink);
+		color: var(--card);
+		border-color: var(--ink);
+	}
+
+	.issue-trigger.active .issue-prefix {
+		color: var(--line);
+	}
+
+	.issue-prefix {
+		color: var(--muted);
+		font-weight: 500;
+		flex: none;
+	}
+
+	.issue-val {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.chev {
+		flex: none;
+		transition: transform 150ms ease;
+	}
+
+	.chev.open {
+		transform: rotate(180deg);
+	}
+
+	.issue-popover {
+		position: absolute;
+		left: 0;
+		top: calc(100% + 6px);
+		z-index: 30;
+		min-width: 260px;
+		max-width: min(320px, calc(100vw - 32px));
+		max-height: 340px;
+		overflow-y: auto;
+		background: var(--card);
+		border: 2px solid var(--ink);
+		border-radius: 14px;
+		box-shadow: 4px 4px 0 var(--ink);
+		padding: 6px;
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+	}
+
+	.issue-group-label {
+		padding: 8px 10px 4px;
+		font-size: 11px;
+		font-weight: 700;
+		letter-spacing: 0.6px;
+		text-transform: uppercase;
 		color: var(--muted);
 	}
 
-	.filter-select {
-		height: 44px;
-		border-radius: 10px;
-		border: 1.5px solid var(--control);
-		background: var(--card);
-		padding: 0 12px;
+	.issue-opt {
+		min-height: 38px;
+		padding: 6px 10px;
+		border: none;
+		border-radius: 8px;
+		background: transparent;
+		color: var(--ink);
 		font-size: 14px;
+		font-weight: 500;
+		text-align: left;
+		display: flex;
+		align-items: center;
+		gap: 8px;
+	}
+
+	.issue-opt:hover {
+		background: var(--selected-soft);
+	}
+
+	.issue-opt.selected {
+		background: var(--selected-soft);
+		font-weight: 600;
+	}
+
+	.opt-check {
+		width: 16px;
+		font-size: 13px;
+		font-weight: 700;
+		color: var(--orange);
+		flex: none;
+		text-align: center;
 	}
 
 	.filter-pill {
