@@ -408,9 +408,9 @@ Each political statement needs an agree direction and 1–3 matching congression
 There is no fixed dollar minimum. A company gets a political position only when the data pins it down:
 
 - It funded at least 3 different lawmakers with mapped votes, and
-- the position is stable: resample the company's recipients with replacement 200 times (weighted by dollars), recompute the position each time, and require the standard deviation to be ≤ 15 points on each axis.
+- the position is stable: resample the company's recipients with replacement 200 times (weighted by dollars), recompute the position each time, and require the standard deviation to be ≤ `POLITICS_MAX_SD` points on each axis (default 15).
 
-After the first full roll-call run, the job logs how many companies pass at 10, 15 and 20 points and how many fail only because of too few recipients; the 15-point default is changed in config (`POLITICS_MAX_SD`) if that report shows it is too strict or too loose. Store `position_sd` per axis in `company_political_positions`.
+After the first full roll-call run, the job logs how many companies pass at 10, 15 and 20 points and how many fail only because of too few recipients; that report was reviewed on 2026-12-10 and the 15-point default was kept: it sits at the knee of the curve, where the median bootstrap SD is well inside the threshold, while relaxing to 20 adds only a modest number of noticeably noisier placements. It can still be changed in config (`POLITICS_MAX_SD`). Store `position_sd` per axis in `company_political_positions`.
 
 ### API
 
@@ -457,5 +457,5 @@ Steps 1–4 ship without step 5. Politics mode stays hidden until step 6 passes 
 
 ### Open questions
 
-- [ ] After the first roll-call run, check the placement-threshold report and keep or adjust `POLITICS_MAX_SD` (default 15).
+- [x] After the first roll-call run, check the placement-threshold report and keep or adjust `POLITICS_MAX_SD` (reviewed 2026-12-10; kept at 15).
 - [ ] Skim `ce politics review` once after the first statement-mapping run (optional).
