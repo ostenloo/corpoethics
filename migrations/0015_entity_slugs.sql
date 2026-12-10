@@ -73,39 +73,67 @@ CREATE UNIQUE INDEX entities_slug_idx ON entities (slug);
 -- a sub-second loop into a table-locking stall. Costs milliseconds, prevents that.
 ANALYZE entities;
 
--- Backfill pass 2: disambiguate colliding names with -2, -3, ... skipping any slug
--- already taken by an entity whose own name ended in that number.
+-- Backfill pass 2: give every remaining entity a "-N" suffix.
+--
+-- This is deliberately set-based. The original did it with a per-row cursor that
+-- probed `WHERE slug = cand` one candidate at a time; that is ~11k individually
+-- planned lookups, and if the planner picks a seq scan for them it degrades by
+-- more than 100x and holds ACCESS EXCLUSIVE on entities while it does. Two set
+-- operations per round let the planner hash-join instead, which it costs reliably.
+--
+-- Priority ordering is intentionally omitted here: pass 1 already decided who wins
+-- the bare slug, so the order suffixes are handed out in is cosmetic.
 -- +goose StatementBegin
 DO $$
 DECLARE
-  rec  RECORD;
-  n    int;
-  cand text;
+  bumped bigint;
+  guard  int := 0;
 BEGIN
-  FOR rec IN
-    SELECT e.id, entity_base_slug(e.name, e.id) AS base
-    FROM entities e
-    WHERE e.slug IS NULL
-    ORDER BY
-      (e.wikidata_qid IS NOT NULL) DESC,
-      CASE e.kind WHEN 'company' THEN 0 WHEN 'brand' THEN 1 WHEN 'product' THEN 2 ELSE 3 END ASC,
-      EXISTS (SELECT 1 FROM ownership_closure c WHERE c.ancestor_id = e.id) DESC,
-      NOT EXISTS (SELECT 1 FROM ownership_closure c WHERE c.descendant_id = e.id) DESC,
-      (e.is_public IS TRUE) DESC,
-      e.revenue_usd DESC NULLS LAST,
-      e.updated_at ASC,
-      e.id ASC
+  CREATE TEMP TABLE _slug_pending ON COMMIT DROP AS
+  SELECT e.id,
+         entity_base_slug(e.name, e.id) AS base,
+         row_number() OVER (
+           PARTITION BY entity_base_slug(e.name, e.id)
+           ORDER BY e.id
+         ) + 1 AS n
+  FROM entities e
+  WHERE e.slug IS NULL;
+
+  ALTER TABLE _slug_pending ADD COLUMN cand text;
+  UPDATE _slug_pending SET cand = base || '-' || n::text;
+  CREATE INDEX ON _slug_pending (cand);
+  ANALYZE _slug_pending;
+
+  -- Bump any candidate that collides with a slug pass 1 already handed out (an
+  -- entity whose own name ended in that number) or with another pending candidate.
+  -- Each round strictly reduces collisions, so this converges in a few passes.
   LOOP
-    n := 2;
-    LOOP
-      cand := rec.base || '-' || n::text;
-      IF NOT EXISTS (SELECT 1 FROM entities WHERE slug = cand) THEN
-        UPDATE entities SET slug = cand WHERE id = rec.id;
-        EXIT;
-      END IF;
-      n := n + 1;
-    END LOOP;
+    guard := guard + 1;
+    IF guard > 100 THEN
+      RAISE EXCEPTION 'slug disambiguation did not converge after % rounds', guard - 1;
+    END IF;
+
+    WITH dup AS (
+      SELECT f.id
+        FROM _slug_pending f
+        JOIN entities e ON e.slug = f.cand
+      UNION
+      SELECT f.id
+        FROM (SELECT id, row_number() OVER (PARTITION BY cand ORDER BY id) AS rk
+                FROM _slug_pending) f
+       WHERE f.rk > 1
+    )
+    UPDATE _slug_pending f
+       SET n = f.n + 1,
+           cand = f.base || '-' || (f.n + 1)::text
+      FROM dup
+     WHERE dup.id = f.id;
+
+    GET DIAGNOSTICS bumped = ROW_COUNT;
+    EXIT WHEN bumped = 0;
   END LOOP;
+
+  UPDATE entities e SET slug = f.cand FROM _slug_pending f WHERE f.id = e.id;
 END $$;
 -- +goose StatementEnd
 
