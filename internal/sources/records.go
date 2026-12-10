@@ -34,6 +34,7 @@ type EntityRef struct {
 	Value           string
 	Name            string
 	Kind            db.Kind
+	Country         string // optional ISO-2 country hint (e.g. "US" for FEC)
 	CreateIfMissing bool
 }
 

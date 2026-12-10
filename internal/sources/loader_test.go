@@ -206,3 +206,124 @@ func TestIdentifierRefFallsBackToName(t *testing.T) {
 		t.Errorf("%d entities invented for an unmatched PAC, want 0", n)
 	}
 }
+
+// TestResolveDisambiguatesCompanyFromBrandAndCountry verifies that lookup-only
+// company references (such as FEC corporate PACs) do not fail as ambiguous when
+// a same-named brand or foreign subsidiary also exists, and collapse regional
+// subsidiaries that share one ultimate parent.
+func TestResolveDisambiguatesCompanyFromBrandAndCountry(t *testing.T) {
+	ctx := context.Background()
+	d := dbtest.New(t)
+
+	cfg, err := score.LoadConfig("../../config/scoring.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sourceID, err := d.UpsertSource(ctx, db.Source{
+		Name: "fec", LicenseID: "public-domain", Attribution: "FEC", HomepageURL: "https://fec.gov",
+		ScheduleCron: "0 8 3 * *", MaxStaleness: 45 * 24 * 3600 * 1e9, Phase: 1, Enabled: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	loader := sources.NewLoader(d, cfg, sourceID, "fec",
+		slog.New(slog.NewTextHandler(io.Discard, nil)))
+
+	us, it := "US", "IT"
+	// Case 1: Company + same-named brand ("Gap Inc." + "GAP").
+	gapCo, err := d.InsertEntity(ctx, db.Entity{Kind: db.KindCompany, Name: "Gap Inc.", Country: &us})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gapBrand, err := d.InsertEntity(ctx, db.Entity{Kind: db.KindBrand, Name: "GAP"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.UpsertAlias(ctx, gapCo, "Gap Inc.", "gap", db.AliasLabel, sourceID); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.UpsertAlias(ctx, gapBrand, "GAP", "gap", db.AliasLabel, sourceID); err != nil {
+		t.Fatal(err)
+	}
+
+	// Case 2: US company + foreign company with same normalized alias.
+	disneyUS, err := d.InsertEntity(ctx, db.Entity{Kind: db.KindCompany, Name: "The Walt Disney Company", Country: &us})
+	if err != nil {
+		t.Fatal(err)
+	}
+	disneyIT, err := d.InsertEntity(ctx, db.Entity{Kind: db.KindCompany, Name: "Walt Disney", Country: &it})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.UpsertAlias(ctx, disneyUS, "The Walt Disney Company", "walt disney", db.AliasLabel, sourceID); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.UpsertAlias(ctx, disneyIT, "Walt Disney", "walt disney", db.AliasLabel, sourceID); err != nil {
+		t.Fatal(err)
+	}
+
+	// Case 3: Two US subsidiaries sharing one ultimate parent.
+	parent, err := d.InsertEntity(ctx, db.Entity{Kind: db.KindCompany, Name: "Wal-Mart Stores Inc", Country: &us})
+	if err != nil {
+		t.Fatal(err)
+	}
+	subEast, err := d.InsertEntity(ctx, db.Entity{Kind: db.KindCompany, Name: "Wal-Mart Stores East, LP", Country: &us})
+	if err != nil {
+		t.Fatal(err)
+	}
+	subTexas, err := d.InsertEntity(ctx, db.Entity{Kind: db.KindCompany, Name: "Wal-Mart Stores Texas, LLC", Country: &us})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.UpsertAlias(ctx, subEast, "Walmart", "walmart", db.AliasLabel, sourceID); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.UpsertAlias(ctx, subTexas, "Walmart", "walmart", db.AliasLabel, sourceID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Pool.Exec(ctx, `
+		INSERT INTO ownership_closure (ancestor_id, descendant_id, depth, effective_weight)
+		VALUES ($1, $2, 1, 1.0), ($1, $3, 1, 1.0)
+	`, parent, subEast, subTexas); err != nil {
+		t.Fatal(err)
+	}
+
+	tx, err := d.Pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+
+	gotGap, err := loader.Resolve(ctx, tx, sources.EntityRef{
+		Scheme: db.SchemeFECCommittee, Value: "C00257246",
+		Name: "GAP INC.", Kind: db.KindCompany, Country: "US", CreateIfMissing: false,
+	})
+	if err != nil {
+		t.Fatalf("resolve Gap Inc.: %v", err)
+	}
+	if gotGap != gapCo {
+		t.Errorf("Gap resolved to %v, want %v", gotGap, gapCo)
+	}
+
+	gotDisney, err := loader.Resolve(ctx, tx, sources.EntityRef{
+		Scheme: db.SchemeFECCommittee, Value: "C00197749",
+		Name: "THE WALT DISNEY COMPANY", Kind: db.KindCompany, Country: "US", CreateIfMissing: false,
+	})
+	if err != nil {
+		t.Fatalf("resolve Disney: %v", err)
+	}
+	if gotDisney != disneyUS {
+		t.Errorf("Disney resolved to %v, want %v", gotDisney, disneyUS)
+	}
+
+	gotWalmart, err := loader.Resolve(ctx, tx, sources.EntityRef{
+		Scheme: db.SchemeFECCommittee, Value: "C00093054",
+		Name: "WALMART INC.", Kind: db.KindCompany, Country: "US", CreateIfMissing: false,
+	})
+	if err != nil {
+		t.Fatalf("resolve Walmart: %v", err)
+	}
+	if gotWalmart != parent {
+		t.Errorf("Walmart resolved to %v, want ultimate parent %v", gotWalmart, parent)
+	}
+}

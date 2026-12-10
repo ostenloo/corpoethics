@@ -115,11 +115,14 @@ type committee struct {
 // Company is the name this PAC's money should be attributed to. FEC's own
 // CONNECTED_ORG_NM is used when present — it is the sponsoring organisation, stated
 // by the filer — and the PAC name with its boilerplate stripped only as a fallback.
+// Placeholder strings like "NONE" or "N/A" are treated as absent.
 func (c committee) Company() string {
-	if n := strings.TrimSpace(c.ConnectedOrg); n != "" {
-		return n
+	n := strings.TrimSpace(c.ConnectedOrg)
+	switch strings.ToUpper(n) {
+	case "", "NONE", "N/A", "NA", "NOT APPLICABLE", "NONE/NA":
+		return strippedPACName(c.Name)
 	}
-	return strippedPACName(c.Name)
+	return n
 }
 
 // supportTypes are the transaction types that put money behind a candidate.
@@ -204,7 +207,7 @@ func (s *Source) Parse(ctx context.Context, batch sources.RawBatch) iter.Seq2[so
 					AmountUSD: totals[k],
 					Entity: sources.EntityRef{
 						Scheme: db.SchemeFECCommittee, Value: k.committee,
-						Name: c.Company(), Kind: db.KindCompany, CreateIfMissing: false,
+						Name: c.Company(), Kind: db.KindCompany, Country: "US", CreateIfMissing: false,
 					},
 				}, nil) {
 					return
@@ -230,7 +233,7 @@ func (s *Source) Parse(ctx context.Context, batch sources.RawBatch) iter.Seq2[so
 					AmountUSD:      candTotals[k],
 					Entity: sources.EntityRef{
 						Scheme: db.SchemeFECCommittee, Value: k.committee,
-						Name: c.Company(), Kind: db.KindCompany, CreateIfMissing: false,
+						Name: c.Company(), Kind: db.KindCompany, Country: "US", CreateIfMissing: false,
 					},
 				}, nil) {
 					return
@@ -397,8 +400,14 @@ func normalizeParty(p string) string {
 var pacSuffixes = []string{
 	"political action committee", "federal political action committee",
 	"employees political action committee", "employee political action committee",
+	"voluntary political action committee",
+	"separate segregated fund", "employees separate segregated fund", "employee separate segregated fund",
+	"nonpartisan committee for good government", "committee for good government",
+	"committee for responsible government", "pac for responsible government",
+	"stakeholders voluntary pac", "employees pac", "employee pac",
 	"pac", "fed pac", "federal pac", "good government fund",
 	"civic action program", "political fund", "employees fund",
+	"political action", "ssf",
 }
 
 // strippedPACName recovers a company name from a PAC's registered name. It is only a

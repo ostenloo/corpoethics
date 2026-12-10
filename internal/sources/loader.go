@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -204,7 +205,12 @@ func (l *Loader) resolveUncached(ctx context.Context, tx pgx.Tx, ref EntityRef) 
 	if err != nil {
 		return uuid.Nil, err
 	}
-	var matches []uuid.UUID
+	type aliasCand struct {
+		id      uuid.UUID
+		kind    string
+		country string
+	}
+	var cands []aliasCand
 	for rows.Next() {
 		var id uuid.UUID
 		var k, name, aliasType string
@@ -213,18 +219,63 @@ func (l *Loader) resolveUncached(ctx context.Context, tx pgx.Tx, ref EntityRef) 
 			rows.Close()
 			return uuid.Nil, err
 		}
-		matches = append(matches, id)
+		var cc string
+		if country != nil {
+			cc = *country
+		}
+		cands = append(cands, aliasCand{id: id, kind: k, country: cc})
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return uuid.Nil, err
 	}
 
+	// Narrow to the requested kind (e.g. a corporate PAC must resolve to a
+	// company, never collide with a same-named consumer brand).
+	if ref.Kind != "" && len(cands) > 0 {
+		var byKind []aliasCand
+		for _, c := range cands {
+			if c.kind == string(ref.Kind) {
+				byKind = append(byKind, c)
+			}
+		}
+		cands = byKind
+	}
+
+	// If multiple entities still match and the caller gave a country hint (e.g.
+	// US for federal FEC PACs), prefer candidates in that country.
+	if len(cands) > 1 && ref.Country != "" {
+		var byCountry []aliasCand
+		for _, c := range cands {
+			if strings.EqualFold(c.country, ref.Country) {
+				byCountry = append(byCountry, c)
+			}
+		}
+		if len(byCountry) > 0 {
+			cands = byCountry
+		}
+	}
+
+	// If multiple companies still match a lookup-only reference, resolve cleanly
+	// when they all share one ultimate parent (e.g. regional subsidiaries) or
+	// when exactly one candidate is a public company.
+	if len(cands) > 1 && !ref.CreateIfMissing {
+		ids := make([]uuid.UUID, len(cands))
+		for i, c := range cands {
+			ids[i] = c.id
+		}
+		if resolved, ok, err := resolveAmbiguousByParentOrPublic(ctx, tx, ids); err != nil {
+			return uuid.Nil, err
+		} else if ok {
+			return resolved, nil
+		}
+	}
+
 	switch {
-	case len(matches) == 1:
-		return matches[0], nil
-	case len(matches) > 1:
-		return uuid.Nil, fmt.Errorf("%w: %q matches %d entities", ErrAmbiguousEntity, ref.Name, len(matches))
+	case len(cands) == 1:
+		return cands[0].id, nil
+	case len(cands) > 1:
+		return uuid.Nil, fmt.Errorf("%w: %q matches %d entities", ErrAmbiguousEntity, ref.Name, len(cands))
 	case !ref.CreateIfMissing:
 		return uuid.Nil, fmt.Errorf("%w: %q", ErrUnknownEntity, ref.Name)
 	}
@@ -236,6 +287,56 @@ func (l *Loader) resolveUncached(ctx context.Context, tx pgx.Tx, ref EntityRef) 
 		return uuid.Nil, err
 	}
 	return id, nil
+}
+
+// resolveAmbiguousByParentOrPublic disambiguates multiple same-name company
+// candidates when either (a) every candidate rolls up to the same ultimate
+// controlling parent in ownership_closure, or (b) exactly one candidate is a
+// public company.
+func resolveAmbiguousByParentOrPublic(ctx context.Context, tx pgx.Tx, ids []uuid.UUID) (uuid.UUID, bool, error) {
+	rows, err := tx.Query(ctx, `
+		SELECT e.id,
+		       COALESCE(e.is_public, false) AS is_public,
+		       COALESCE((
+		           SELECT oc.ancestor_id
+		           FROM ownership_closure oc
+		           WHERE oc.descendant_id = e.id AND oc.depth > 0
+		           ORDER BY oc.depth DESC
+		           LIMIT 1
+		       ), e.id) AS ultimate_id
+		FROM entities e
+		WHERE e.id = ANY($1)
+	`, ids)
+	if err != nil {
+		return uuid.Nil, false, err
+	}
+	defer rows.Close()
+
+	ultimates := map[uuid.UUID]bool{}
+	var publicIDs []uuid.UUID
+	for rows.Next() {
+		var id, ult uuid.UUID
+		var isPub bool
+		if err := rows.Scan(&id, &isPub, &ult); err != nil {
+			return uuid.Nil, false, err
+		}
+		ultimates[ult] = true
+		if isPub {
+			publicIDs = append(publicIDs, id)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return uuid.Nil, false, err
+	}
+	if len(ultimates) == 1 {
+		for ult := range ultimates {
+			return ult, true, nil
+		}
+	}
+	if len(publicIDs) == 1 {
+		return publicIDs[0], true, nil
+	}
+	return uuid.Nil, false, nil
 }
 
 func (l *Loader) insertEntity(ctx context.Context, tx pgx.Tx, kind db.Kind, name string) (uuid.UUID, error) {

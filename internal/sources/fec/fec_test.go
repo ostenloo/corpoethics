@@ -17,12 +17,26 @@ func TestCompanyPrefersFECsOwnConnectedOrg(t *testing.T) {
 	}
 }
 
+func TestCompanyIgnoresPlaceholderConnectedOrg(t *testing.T) {
+	for _, placeholder := range []string{"NONE", "none", "N/A", "NA", "Not Applicable"} {
+		c := committee{
+			Name:         "AMAZON.COM SERVICES LLC SEPARATE SEGREGATED FUND (AMAZON PAC)",
+			ConnectedOrg: placeholder,
+		}
+		if got := c.Company(); got != "AMAZON.COM SERVICES LLC" {
+			t.Errorf("Company(ConnectedOrg=%q) = %q, want AMAZON.COM SERVICES LLC", placeholder, got)
+		}
+	}
+}
+
 func TestCompanyFallsBackToStrippedPACName(t *testing.T) {
 	cases := map[string]string{
-		"OSCAR HEALTH, INC. POLITICAL ACTION COMMITTEE":          "OSCAR HEALTH, INC.",
-		"TYSON FOODS INC PAC":                                    "TYSON FOODS INC",
-		"GENERAL MILLS INC EMPLOYEES POLITICAL ACTION COMMITTEE": "GENERAL MILLS INC",
-		"ACME CORP GOOD GOVERNMENT FUND":                         "ACME CORP",
+		"OSCAR HEALTH, INC. POLITICAL ACTION COMMITTEE":                 "OSCAR HEALTH, INC.",
+		"TYSON FOODS INC PAC":                                           "TYSON FOODS INC",
+		"GENERAL MILLS INC EMPLOYEES POLITICAL ACTION COMMITTEE":        "GENERAL MILLS INC",
+		"ACME CORP GOOD GOVERNMENT FUND":                                "ACME CORP",
+		"AMAZON.COM SERVICES LLC SEPARATE SEGREGATED FUND (AMAZON PAC)": "AMAZON.COM SERVICES LLC",
+		"THE COCA-COLA COMPANY NONPARTISAN COMMITTEE FOR GOOD GOVERNMENT": "THE COCA-COLA COMPANY",
 		"PIVOTAL HEALTH TECHNOLOGIES, INC. POLITICAL ACTION COMMITTEE (PIVOTAL HEALTH POLITICAL ACTION COMMITTEE)": "PIVOTAL HEALTH TECHNOLOGIES, INC.",
 		"A COMPANY WITH NO SUFFIX": "A COMPANY WITH NO SUFFIX",
 	}
