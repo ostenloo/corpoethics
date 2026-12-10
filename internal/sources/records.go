@@ -29,12 +29,22 @@ func (r EntityRecord) RecordID() string { return r.ID }
 // EntityRef says how to find or create the entity a record is about. Exactly one
 // field is used, in this order: QID, then an identifier, then the name.
 type EntityRef struct {
-	QID             string
-	Scheme          string
-	Value           string
-	Name            string
-	Kind            db.Kind
-	Country         string // optional ISO-2 country hint (e.g. "US" for FEC)
+	QID     string
+	Scheme  string
+	Value   string
+	Name    string
+	Kind    db.Kind
+	Country string // optional ISO-2 country hint (e.g. "US" for FEC)
+
+	// AltNames are further names for the same entity, tried in order after Name
+	// when Name matches nothing (e.g. an FEC PAC's registered name after its
+	// connected organisation). An entity is only ever created under Name.
+	AltNames []string
+	// AllowFuzzy lets a lookup-only reference (CreateIfMissing false) fall back to
+	// a strict trigram match when no name matches exactly. It is ignored for
+	// references that may create.
+	AllowFuzzy bool
+
 	CreateIfMissing bool
 }
 

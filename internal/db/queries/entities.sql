@@ -170,3 +170,43 @@ SELECT id FROM entities WHERE kind IN ('company', 'brand', 'product');
 
 -- name: EntityByQID
 SELECT id FROM entities WHERE wikidata_qid = $1;
+
+-- name: CollapsedAliasCandidates
+-- ExactAliasCandidates with spaces removed from both sides, so "exxon mobil" meets
+-- "exxonmobil" and "lowe s companies" meets "lowes companies". Served by
+-- entity_aliases_norm_nospace_idx.
+SELECT e.id, e.kind::text, e.name, e.country, e.industry_code,
+       max(a.alias_type) AS alias_type
+FROM entity_aliases a
+JOIN entities e ON e.id = a.entity_id
+WHERE replace(a.norm, ' ', '') = $1
+  AND a.alias_type <> 'ticker'
+  AND e.kind IN ('company','brand','product')
+GROUP BY e.id, e.kind, e.name, e.country, e.industry_code;
+
+-- name: ExactAliasCandidatesAny
+-- ExactAliasCandidates over several normalized forms at once (e.g. the SEC conformed
+-- name variants "valero energy corp tx", "hormel foods corp de").
+SELECT e.id, e.kind::text, e.name, e.country, e.industry_code,
+       max(a.alias_type) AS alias_type
+FROM entity_aliases a
+JOIN entities e ON e.id = a.entity_id
+WHERE a.norm = ANY($1::text[])
+  AND a.alias_type <> 'ticker'
+  AND e.kind IN ('company','brand','product')
+GROUP BY e.id, e.kind, e.name, e.country, e.industry_code;
+
+-- name: FuzzyAliasCandidatesByKind
+-- FuzzyAliasCandidates restricted to one kind, with what the loader's fuzzy
+-- acceptance rules need (country, is_public). The % operator uses the GIN index.
+SELECT e.id, e.name, e.country, coalesce(e.is_public, false) AS is_public,
+       max(similarity(a.norm, $1))::float8 AS score
+FROM entity_aliases a
+JOIN entities e ON e.id = a.entity_id
+WHERE a.norm % $1
+  AND a.alias_type <> 'ticker'
+  AND e.kind = $3::entity_kind
+GROUP BY e.id, e.name, e.country, e.is_public
+HAVING max(similarity(a.norm, $1)) >= $2
+ORDER BY score DESC, e.name
+LIMIT $4;

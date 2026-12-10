@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -97,7 +96,11 @@ func refKey(r EntityRef) string {
 	case r.Scheme != "" && r.Value != "":
 		return r.Scheme + ":" + r.Value
 	default:
-		return "name:" + string(r.Kind) + ":" + resolve.Normalize(r.Name)
+		key := "name:" + string(r.Kind) + ":" + resolve.Normalize(r.Name)
+		for _, alt := range r.AltNames {
+			key += "|" + resolve.Normalize(alt)
+		}
+		return key
 	}
 }
 
@@ -164,7 +167,7 @@ func (l *Loader) resolveUncached(ctx context.Context, tx pgx.Tx, ref EntityRef) 
 		// name falls through to the name path and claims the identifier on the way
 		// out. Without this an FEC committee id — which nothing else ever
 		// registers — could never match on a first run, and every PAC was rejected.
-		if ref.Name != "" {
+		if ref.Name != "" || len(ref.AltNames) > 0 {
 			byName := ref
 			byName.Scheme, byName.Value = "", ""
 			if id, nameErr := l.resolveUncached(ctx, tx, byName); nameErr == nil {
@@ -196,97 +199,10 @@ func (l *Loader) resolveUncached(ctx context.Context, tx pgx.Tx, ref EntityRef) 
 		return id, nil
 	}
 
-	// By name, through the exact normalized alias.
-	norm := resolve.Normalize(ref.Name)
-	if norm == "" {
-		return uuid.Nil, fmt.Errorf("%w: empty name", ErrUnknownEntity)
-	}
-	rows, err := tx.Query(ctx, l.DB.SQL("ExactAliasCandidates"), norm)
-	if err != nil {
-		return uuid.Nil, err
-	}
-	type aliasCand struct {
-		id      uuid.UUID
-		kind    string
-		country string
-	}
-	var cands []aliasCand
-	for rows.Next() {
-		var id uuid.UUID
-		var k, name, aliasType string
-		var country, industry *string
-		if err := rows.Scan(&id, &k, &name, &country, &industry, &aliasType); err != nil {
-			rows.Close()
-			return uuid.Nil, err
-		}
-		var cc string
-		if country != nil {
-			cc = *country
-		}
-		cands = append(cands, aliasCand{id: id, kind: k, country: cc})
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return uuid.Nil, err
-	}
-
-	// Narrow to the requested kind (e.g. a corporate PAC must resolve to a
-	// company, never collide with a same-named consumer brand).
-	if ref.Kind != "" && len(cands) > 0 {
-		var byKind []aliasCand
-		for _, c := range cands {
-			if c.kind == string(ref.Kind) {
-				byKind = append(byKind, c)
-			}
-		}
-		cands = byKind
-	}
-
-	// If multiple entities still match and the caller gave a country hint (e.g.
-	// US for federal FEC PACs), prefer candidates in that country.
-	if len(cands) > 1 && ref.Country != "" {
-		var byCountry []aliasCand
-		for _, c := range cands {
-			if strings.EqualFold(c.country, ref.Country) {
-				byCountry = append(byCountry, c)
-			}
-		}
-		if len(byCountry) > 0 {
-			cands = byCountry
-		}
-	}
-
-	// If multiple companies still match a lookup-only reference, resolve cleanly
-	// when they all share one ultimate parent (e.g. regional subsidiaries) or
-	// when exactly one candidate is a public company.
-	if len(cands) > 1 && !ref.CreateIfMissing {
-		ids := make([]uuid.UUID, len(cands))
-		for i, c := range cands {
-			ids[i] = c.id
-		}
-		if resolved, ok, err := resolveAmbiguousByParentOrPublic(ctx, tx, ids); err != nil {
-			return uuid.Nil, err
-		} else if ok {
-			return resolved, nil
-		}
-	}
-
-	switch {
-	case len(cands) == 1:
-		return cands[0].id, nil
-	case len(cands) > 1:
-		return uuid.Nil, fmt.Errorf("%w: %q matches %d entities", ErrAmbiguousEntity, ref.Name, len(cands))
-	case !ref.CreateIfMissing:
-		return uuid.Nil, fmt.Errorf("%w: %q", ErrUnknownEntity, ref.Name)
-	}
-	id, err := l.insertEntity(ctx, tx, kind, ref.Name)
-	if err != nil {
-		return uuid.Nil, err
-	}
-	if err := l.insertAlias(ctx, tx, id, ref.Name, db.AliasLabel); err != nil {
-		return uuid.Nil, err
-	}
-	return id, nil
+	// By name: exact normalized alias across every candidate name, then (for
+	// lookup-only references) looser exact forms and, if allowed, a strict fuzzy
+	// match. See match.go.
+	return l.resolveByName(ctx, tx, ref, kind)
 }
 
 // resolveAmbiguousByParentOrPublic disambiguates multiple same-name company
@@ -294,6 +210,42 @@ func (l *Loader) resolveUncached(ctx context.Context, tx pgx.Tx, ref EntityRef) 
 // controlling parent in ownership_closure, or (b) exactly one candidate is a
 // public company.
 func resolveAmbiguousByParentOrPublic(ctx context.Context, tx pgx.Tx, ids []uuid.UUID) (uuid.UUID, bool, error) {
+	facts, err := candidateFacts(ctx, tx, ids)
+	if err != nil {
+		return uuid.Nil, false, err
+	}
+	ultimates := map[uuid.UUID]bool{}
+	var publicIDs []uuid.UUID
+	for _, id := range ids {
+		f, ok := facts[id]
+		if !ok {
+			continue
+		}
+		ultimates[f.ultimate] = true
+		if f.public {
+			publicIDs = append(publicIDs, id)
+		}
+	}
+	if len(ultimates) == 1 {
+		for ult := range ultimates {
+			return ult, true, nil
+		}
+	}
+	if len(publicIDs) == 1 {
+		return publicIDs[0], true, nil
+	}
+	return uuid.Nil, false, nil
+}
+
+// entityFacts is what candidate disambiguation needs to know about an entity.
+type entityFacts struct {
+	public   bool
+	ultimate uuid.UUID // the top of its ownership chain, or itself
+}
+
+// candidateFacts reads is_public and the ultimate controlling parent (deepest
+// ancestor in ownership_closure) for each id.
+func candidateFacts(ctx context.Context, tx pgx.Tx, ids []uuid.UUID) (map[uuid.UUID]entityFacts, error) {
 	rows, err := tx.Query(ctx, `
 		SELECT e.id,
 		       COALESCE(e.is_public, false) AS is_public,
@@ -308,35 +260,19 @@ func resolveAmbiguousByParentOrPublic(ctx context.Context, tx pgx.Tx, ids []uuid
 		WHERE e.id = ANY($1)
 	`, ids)
 	if err != nil {
-		return uuid.Nil, false, err
+		return nil, err
 	}
 	defer rows.Close()
-
-	ultimates := map[uuid.UUID]bool{}
-	var publicIDs []uuid.UUID
+	out := make(map[uuid.UUID]entityFacts, len(ids))
 	for rows.Next() {
 		var id, ult uuid.UUID
 		var isPub bool
 		if err := rows.Scan(&id, &isPub, &ult); err != nil {
-			return uuid.Nil, false, err
+			return nil, err
 		}
-		ultimates[ult] = true
-		if isPub {
-			publicIDs = append(publicIDs, id)
-		}
+		out[id] = entityFacts{public: isPub, ultimate: ult}
 	}
-	if err := rows.Err(); err != nil {
-		return uuid.Nil, false, err
-	}
-	if len(ultimates) == 1 {
-		for ult := range ultimates {
-			return ult, true, nil
-		}
-	}
-	if len(publicIDs) == 1 {
-		return publicIDs[0], true, nil
-	}
-	return uuid.Nil, false, nil
+	return out, rows.Err()
 }
 
 func (l *Loader) insertEntity(ctx context.Context, tx pgx.Tx, kind db.Kind, name string) (uuid.UUID, error) {

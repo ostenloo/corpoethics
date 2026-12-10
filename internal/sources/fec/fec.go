@@ -21,12 +21,15 @@ import (
 	"iter"
 	"log/slog"
 	"os"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/ostenloo/corpoethics/internal/db"
+	"github.com/ostenloo/corpoethics/internal/resolve"
 	"github.com/ostenloo/corpoethics/internal/sources"
 )
 
@@ -112,17 +115,120 @@ type committee struct {
 	Party        string
 }
 
-// Company is the name this PAC's money should be attributed to. FEC's own
-// CONNECTED_ORG_NM is used when present — it is the sponsoring organisation, stated
-// by the filer — and the PAC name with its boilerplate stripped only as a fallback.
-// Placeholder strings like "NONE" or "N/A" are treated as absent.
+// Company is the name this PAC's money should be attributed to: the first of
+// CandidateNames. FEC's own CONNECTED_ORG_NM is used when present — it is the
+// sponsoring organisation, stated by the filer — and the PAC name with its
+// boilerplate stripped only as a fallback. Placeholder strings like "NONE" or "N/A"
+// are treated as absent.
 func (c committee) Company() string {
-	n := strings.TrimSpace(c.ConnectedOrg)
-	switch strings.ToUpper(n) {
-	case "", "NONE", "N/A", "NA", "NOT APPLICABLE", "NONE/NA":
-		return strippedPACName(c.Name)
+	if names := c.CandidateNames(); len(names) > 0 {
+		return names[0]
 	}
-	return n
+	return ""
+}
+
+// CandidateNames returns the company names this PAC may be filed under, best
+// first and deduplicated by normalized form:
+//
+//  1. CONNECTED_ORG_NM with PAC boilerplate and parenthetical notes removed (many
+//     filers type the PAC's own name there, e.g. "CENTENE CORPORATION POLITICAL
+//     ACTION COMMITTEE (CENTENE PAC)");
+//  2. the PAC's registered name, cleaned the same way ("DELTA AIR LINES PAC" when
+//     the connected organisation is spelled "DELTA AIRLINES");
+//  3. any AKA / DBA names declared in the PAC name ("... AKA 'THE WALT DISNEY
+//     COMPANY EMPLOYEES PAC'");
+//  4. 1 and 2 with a trailing US-unit qualifier removed ("UBS AMERICAS INC." ->
+//     "UBS", "TD BANK US HOLDING COMPANY" -> "TD BANK").
+//
+// The loader tries each in order and only falls back to fuzzy matching when none of
+// them matches exactly.
+func (c committee) CandidateNames() []string {
+	var out []string
+	seen := map[string]bool{}
+	add := func(name string) {
+		name = strings.Join(strings.Fields(name), " ")
+		key := resolve.Normalize(name)
+		if key == "" || seen[key] || junkCandidate(key) {
+			return
+		}
+		seen[key] = true
+		out = append(out, name)
+	}
+
+	var org string
+	var orgAKAs []string
+	if !placeholderOrg(c.ConnectedOrg) {
+		base, akas := splitAKA(c.ConnectedOrg)
+		org, orgAKAs = strippedPACName(base), akas
+	}
+	nameBase, nameAKAs := splitAKA(c.Name)
+	fromName := strippedPACName(nameBase)
+
+	add(org)
+	add(fromName)
+	for _, a := range append(orgAKAs, nameAKAs...) {
+		add(strippedPACName(a))
+	}
+	add(regionalStripped(org))
+	add(regionalStripped(fromName))
+	return out
+}
+
+// placeholderOrg reports whether a CONNECTED_ORG_NM value says "nobody".
+func placeholderOrg(s string) bool {
+	switch strings.ToUpper(strings.Join(strings.Fields(s), " ")) {
+	case "", "NONE", "N/A", "NA", "NOT APPLICABLE", "NONE/NA":
+		return true
+	}
+	return false
+}
+
+// junkCandidate rejects a normalized candidate that names nothing in particular,
+// such as the "THE" left over from "ELECT - THE PAC OF THE ALABAMA FARMERS FEDERATION".
+func junkCandidate(norm string) bool {
+	if len(norm) < 2 {
+		return true
+	}
+	switch norm {
+	case "the", "a", "an", "and", "of", "for", "elect", "friends", "employees", "employee",
+		"federal", "committee", "political", "action", "pac", "fund", "none", "na", "n a":
+		return true
+	}
+	return false
+}
+
+// akaMarker finds an "also known as" / "doing business as" clause in a PAC name.
+var akaMarker = regexp.MustCompile(`(?i)\s+(?:A/K/A|A\.K\.A\.?|AKA|D/B/A|D\.B\.A\.?|DBA)\s+`)
+
+// quoted pulls the quoted names out of an AKA clause.
+var quoted = regexp.MustCompile(`['"\x{2018}\x{2019}\x{201C}\x{201D}]([^'"\x{2018}\x{2019}\x{201C}\x{201D}]{2,})['"\x{2018}\x{2019}\x{201C}\x{201D}]`)
+
+// akaSeparator splits an unquoted AKA clause into names.
+var akaSeparator = regexp.MustCompile(`(?i)\s+OR\s+|;`)
+
+// splitAKA separates a name from the alternate names it declares:
+// "TWDC ENTERPRISES 18 CORP. EMPLOYEES PAC AKA 'THE WALT DISNEY COMPANY EMPLOYEES PAC'
+// OR 'DISNEY PAC'" -> ("TWDC ENTERPRISES 18 CORP. EMPLOYEES PAC",
+// ["THE WALT DISNEY COMPANY EMPLOYEES PAC", "DISNEY PAC"]).
+func splitAKA(name string) (string, []string) {
+	loc := akaMarker.FindStringIndex(name)
+	if loc == nil {
+		return name, nil
+	}
+	base, rest := name[:loc[0]], strings.TrimSpace(name[loc[1]:])
+	var akas []string
+	if ms := quoted.FindAllStringSubmatch(rest, -1); len(ms) > 0 {
+		for _, m := range ms {
+			akas = append(akas, m[1])
+		}
+	} else {
+		for _, part := range akaSeparator.Split(rest, -1) {
+			if part = strings.TrimSpace(part); part != "" {
+				akas = append(akas, part)
+			}
+		}
+	}
+	return base, akas
 }
 
 // supportTypes are the transaction types that put money behind a candidate.
@@ -205,10 +311,7 @@ func (s *Source) Parse(ctx context.Context, batch sources.RawBatch) iter.Seq2[so
 					Channel:   db.ChannelPAC,
 					Party:     &party,
 					AmountUSD: totals[k],
-					Entity: sources.EntityRef{
-						Scheme: db.SchemeFECCommittee, Value: k.committee,
-						Name: c.Company(), Kind: db.KindCompany, Country: "US", CreateIfMissing: false,
-					},
+					Entity:    c.entityRef(),
 				}, nil) {
 					return
 				}
@@ -231,16 +334,27 @@ func (s *Source) Parse(ctx context.Context, batch sources.RawBatch) iter.Seq2[so
 					Cycle:          cycle,
 					FECCandidateID: k.candID,
 					AmountUSD:      candTotals[k],
-					Entity: sources.EntityRef{
-						Scheme: db.SchemeFECCommittee, Value: k.committee,
-						Name: c.Company(), Kind: db.KindCompany, Country: "US", CreateIfMissing: false,
-					},
+					Entity:         c.entityRef(),
 				}, nil) {
 					return
 				}
 			}
 		}
 	}
+}
+
+// entityRef is the lookup-only reference a PAC's money is attributed through: the
+// committee id once it has been claimed, otherwise the candidate names in order and,
+// failing those, a strict fuzzy match restricted to US companies.
+func (c committee) entityRef() sources.EntityRef {
+	ref := sources.EntityRef{
+		Scheme: db.SchemeFECCommittee, Value: c.ID,
+		Kind: db.KindCompany, Country: "US", AllowFuzzy: true, CreateIfMissing: false,
+	}
+	if names := c.CandidateNames(); len(names) > 0 {
+		ref.Name, ref.AltNames = names[0], names[1:]
+	}
+	return ref
 }
 
 func (s *Source) filesFor(batch sources.RawBatch, cycle int) (cm, cn, pas sources.RawFile, ok bool) {
@@ -396,39 +510,180 @@ func normalizeParty(p string) string {
 	}
 }
 
-// pacSuffixes are the boilerplate that turns a company name into a PAC name.
+// pacSuffixes are the boilerplate that turns a company name into a PAC name. Each
+// is matched as a whole-word phrase (punctuation ignored, so "EMPLOYEES'" and
+// "EMPLOYEE'S" both read as "employees"), and the name is cut at the earliest word
+// where any of them starts, so the longest piece of boilerplate comes off:
+// "... EMPLOYEES POLITICAL ACTION COMMITTEE" loses the "EMPLOYEES" too.
 var pacSuffixes = []string{
-	"political action committee", "federal political action committee",
+	"political action committee", "political action comm", "political action",
+	"federal political action committee", "voluntary political action committee",
 	"employees political action committee", "employee political action committee",
-	"voluntary political action committee",
+	"associates political action committee", "advocacy political action committee",
+	"network political action committee",
+	"political participation committee", "political committee", "political fund",
+	"action committee", "federal election committee", "government committee",
 	"separate segregated fund", "employees separate segregated fund", "employee separate segregated fund",
 	"nonpartisan committee for good government", "committee for good government",
-	"committee for responsible government", "pac for responsible government",
-	"stakeholders voluntary pac", "employees pac", "employee pac",
-	"pac", "fed pac", "federal pac", "good government fund",
-	"civic action program", "political fund", "employees fund",
-	"political action", "ssf",
+	"people for good government", "for good government", "good government fund",
+	"committee for responsible", "pac for responsible government", "for responsible government",
+	"stakeholders voluntary pac", "employee owners pac", "employees pac", "employee pac",
+	"pac", "fedpac", "fed pac", "federal pac",
+	"civic action program", "employees fund", "employee citizenship fund", "citizenship fund", "ssf",
 }
 
-// strippedPACName recovers a company name from a PAC's registered name. It is only a
-// fallback: FEC's CONNECTED_ORG_NM is used whenever the filer supplied it.
-func strippedPACName(name string) string {
-	if i := strings.LastIndexByte(name, '('); i > 0 {
-		name = name[:i]
+// pacSuffixTokens is pacSuffixes split into words.
+var pacSuffixTokens = func() [][]string {
+	out := make([][]string, len(pacSuffixes))
+	for i, s := range pacSuffixes {
+		out[i] = strings.Fields(s)
 	}
-	lower := strings.ToLower(name)
-	// Take the earliest suffix match, so the longest piece of boilerplate comes off:
-	// "... EMPLOYEES POLITICAL ACTION COMMITTEE" must lose the "EMPLOYEES" too.
+	return out
+}()
+
+// trailingFiller is left dangling once the boilerplate is cut.
+var trailingFiller = map[string]bool{
+	"": true, "employees": true, "employee": true, "voluntary": true, "federal": true,
+	"fed": true, "nonpartisan": true, "stakeholders": true, "the": true, "and": true, "of": true,
+}
+
+// legalWords are incorporation suffixes.
+var legalWords = map[string]bool{
+	"inc": true, "incorporated": true, "llc": true, "lc": true, "llp": true, "lp": true,
+	"corp": true, "corporation": true, "co": true, "company": true, "ltd": true,
+	"limited": true, "plc": true, "pc": true, "pllc": true,
+}
+
+// boilerplateHyphen splits "EBAY INC-COMMITTEE" and "NAIOP-PAC" so the boilerplate
+// is a word of its own.
+var boilerplateHyphen = regexp.MustCompile(`(?i)-(committee|pac|political)\b`)
+
+// strippedPACName recovers a company name from a PAC's registered name (or from a
+// CONNECTED_ORG_NM that holds one). Parenthetical notes — the PAC's nickname, an
+// incorporation note such as "(A HAWAII CORPORATION INCORPORATED ON MARCH 19,
+// 2012)", a country tag such as "(US)" — are dropped first.
+func strippedPACName(name string) string {
+	name = boilerplateHyphen.ReplaceAllString(stripParentheticals(name), " $1")
+	toks := strings.Fields(name)
+	keys := make([]string, len(toks))
+	for i, t := range toks {
+		keys[i] = wordKey(t)
+	}
 	cut := -1
-	for _, suffix := range pacSuffixes {
-		if idx := strings.LastIndex(lower, suffix); idx > 0 && (cut < 0 || idx < cut) {
-			cut = idx
+	for i := 1; i < len(toks) && cut < 0; i++ {
+		for _, suf := range pacSuffixTokens {
+			if hasWordPrefix(keys[i:], suf) {
+				cut = i
+				break
+			}
 		}
 	}
 	if cut > 0 {
-		name = name[:cut]
+		toks = toks[:cut]
 	}
-	return strings.Trim(strings.Join(strings.Fields(name), " "), " -,")
+	for len(toks) > 1 {
+		k := wordKey(toks[len(toks)-1])
+		if trailingFiller[k] ||
+			(k == "associates" && len(toks) > 2 && legalWords[wordKey(toks[len(toks)-2])]) {
+			toks = toks[:len(toks)-1]
+			continue
+		}
+		break
+	}
+	return strings.Trim(strings.Join(toks, " "), " -,;:&/")
+}
+
+// regionalSuffixes are the qualifiers that mark the US arm of a larger company.
+var regionalSuffixes = [][]string{
+	{"holding", "company", "of", "america"}, {"holdings", "company", "of", "america"},
+	{"funds", "services", "group"},
+	{"us", "holding", "company"}, {"us", "holdings"}, {"us", "holding"}, {"us", "holdco"},
+	{"holding", "company"}, {"holdings"}, {"holding"}, {"holdco"},
+	{"north", "america"}, {"americas"}, {"america"}, {"usa"}, {"us"},
+}
+
+// regionalStripped removes a trailing US-unit qualifier, repeatedly:
+// "TD BANK US HOLDING COMPANY" -> "TD BANK", "EXPERIAN NORTH AMERICA, INC" ->
+// "EXPERIAN". It returns "" when nothing was removed, or when what is left would be
+// too short or would end in a connective ("BANK OF AMERICA" is left alone).
+func regionalStripped(name string) string {
+	toks := strings.Fields(stripParentheticals(name))
+	changed := false
+	for {
+		for len(toks) > 1 && legalWords[wordKey(toks[len(toks)-1])] {
+			toks = toks[:len(toks)-1]
+		}
+		keys := make([]string, len(toks))
+		for i, t := range toks {
+			keys[i] = wordKey(t)
+		}
+		stripped := false
+		for _, suf := range regionalSuffixes {
+			n := len(suf)
+			if len(keys) <= n || !hasWordPrefix(keys[len(keys)-n:], suf) {
+				continue
+			}
+			switch keys[len(keys)-n-1] {
+			case "of", "and", "", "the", "for":
+				continue
+			}
+			toks, stripped, changed = toks[:len(toks)-n], true, true
+			break
+		}
+		if !stripped {
+			break
+		}
+	}
+	if !changed {
+		return ""
+	}
+	out := strings.Trim(strings.Join(toks, " "), " -,;:&/")
+	if len(resolve.Normalize(out)) < 3 {
+		return ""
+	}
+	return out
+}
+
+// stripParentheticals drops every "( ... )" group, and an unclosed trailing "(" with
+// everything after it (FEC truncates long names mid-parenthesis).
+func stripParentheticals(s string) string {
+	var b strings.Builder
+	depth := 0
+	for _, r := range s {
+		switch {
+		case r == '(':
+			depth++
+			b.WriteRune(' ')
+		case r == ')' && depth > 0:
+			depth--
+		case depth == 0:
+			b.WriteRune(r)
+		}
+	}
+	return strings.Join(strings.Fields(b.String()), " ")
+}
+
+// wordKey folds a word for boilerplate matching: lowercase letters and digits only.
+func wordKey(w string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(w) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+func hasWordPrefix(words, prefix []string) bool {
+	if len(words) < len(prefix) {
+		return false
+	}
+	for i, p := range prefix {
+		if words[i] != p {
+			return false
+		}
+	}
+	return true
 }
 
 // currentCycle is the even year of the two-year transaction period containing t.

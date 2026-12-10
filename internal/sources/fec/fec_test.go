@@ -31,14 +31,14 @@ func TestCompanyIgnoresPlaceholderConnectedOrg(t *testing.T) {
 
 func TestCompanyFallsBackToStrippedPACName(t *testing.T) {
 	cases := map[string]string{
-		"OSCAR HEALTH, INC. POLITICAL ACTION COMMITTEE":                 "OSCAR HEALTH, INC.",
-		"TYSON FOODS INC PAC":                                           "TYSON FOODS INC",
-		"GENERAL MILLS INC EMPLOYEES POLITICAL ACTION COMMITTEE":        "GENERAL MILLS INC",
-		"ACME CORP GOOD GOVERNMENT FUND":                                "ACME CORP",
-		"AMAZON.COM SERVICES LLC SEPARATE SEGREGATED FUND (AMAZON PAC)": "AMAZON.COM SERVICES LLC",
-		"THE COCA-COLA COMPANY NONPARTISAN COMMITTEE FOR GOOD GOVERNMENT": "THE COCA-COLA COMPANY",
+		"OSCAR HEALTH, INC. POLITICAL ACTION COMMITTEE":                                                            "OSCAR HEALTH, INC.",
+		"TYSON FOODS INC PAC":                                                                                      "TYSON FOODS INC",
+		"GENERAL MILLS INC EMPLOYEES POLITICAL ACTION COMMITTEE":                                                   "GENERAL MILLS INC",
+		"ACME CORP GOOD GOVERNMENT FUND":                                                                           "ACME CORP",
+		"AMAZON.COM SERVICES LLC SEPARATE SEGREGATED FUND (AMAZON PAC)":                                            "AMAZON.COM SERVICES LLC",
+		"THE COCA-COLA COMPANY NONPARTISAN COMMITTEE FOR GOOD GOVERNMENT":                                          "THE COCA-COLA COMPANY",
 		"PIVOTAL HEALTH TECHNOLOGIES, INC. POLITICAL ACTION COMMITTEE (PIVOTAL HEALTH POLITICAL ACTION COMMITTEE)": "PIVOTAL HEALTH TECHNOLOGIES, INC.",
-		"A COMPANY WITH NO SUFFIX": "A COMPANY WITH NO SUFFIX",
+		"A COMPANY WITH NO SUFFIX":                                                                                 "A COMPANY WITH NO SUFFIX",
 	}
 	for in, want := range cases {
 		if got := (committee{Name: in}).Company(); got != want {
