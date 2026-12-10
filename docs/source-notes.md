@@ -25,7 +25,8 @@ a live request yet, because it needs a credential we do not hold.
 | ghgrp | confirmed | none | EPA Envirofacts JSON tables; 2023 latest year (M2) |
 | opensanctions | confirmed | none | `sanctions/targets.simple.csv`, CC BY-NC 4.0 (M2) |
 | nlrb | portal-only | none | No static bulk URL; export CSV via Advanced Data Search |
-| wikirate | blocked (403) | API key | Unauthenticated `.json` hits Cloudflare; use `data.wikirate.org/api` |
+| wikirate | confirmed | `WIKIRATE_API_KEY` + `WIKIRATE_PUBLISHABLE_KEY` | PostgREST API at `https://data.wikirate.org/rest/v1/` (CC BY 4.0) |
+| bcorp | confirmed | via Wikirate | B Lab B Corp Certification Status (`metric_id=13660491`, 4,712 records) |
 | nhtsa | confirmed | none | Keyless REST API (`models` + `recallsByVehicle`); flat file retired |
 | hhs_ocr | portal-only | none | JSF PrimeFaces portal; export CSV (`HHS_OCR_CSV_PATH` / `HHS_OCR_CSV_URL`) |
 | lda | confirmed | optional `LDA_API_KEY` | Migrated to `https://lda.gov/api/v1/filings/` (15 req/min keyless, 120 req/min w/ free key) |
@@ -430,12 +431,22 @@ or community mirrors.
   is configured on `fedora`. Because `nlrb` has `last_success_at = NULL`,
   `labor.union_busting` remains `coverage = 'none'` until a real run succeeds.
 
-### wikirate — CC-BY-4.0, requires API key
+### wikirate and bcorp — CC-BY-4.0, monthly
 
-Probed on 2026-12-08: unauthenticated requests to `https://wikirate.org/*.json` return
-HTTP `403` behind a Cloudflare anti-bot challenge. Programmatic access requires a free
-API key against `https://data.wikirate.org/api`. Kept `enabled: false` until an API key
-is provisioned; do not attempt to bypass Cloudflare.
+Confirmed 2026-12-10 via Wikirate's PostgREST API at `https://data.wikirate.org/rest/v1/`:
+
+- Requires headers `apikey: $WIKIRATE_PUBLISHABLE_KEY`, `x-api-token: $WIKIRATE_API_KEY`,
+  `Accept-Profile: api`, and a non-default `User-Agent` (note `wikirate.org/*.json` stays
+  behind Cloudflare).
+- `v1_companies` provides `company_identifiers` (`wikidata` QID, `legal_entity_identifier`,
+  `sec_central_index_key`), enabling deterministic identifier-tier entity resolution.
+- **`wikirate`** ingests published-method benchmarks (`basis = 'rating'`):
+  - `15519369`: Fashion Transparency Index (0–10, `hr.supply_chain_abuse`, 1,447 answers)
+  - `8171094`: WBA Corporate Human Rights Benchmark UNGP Score (0–26, `hr.supply_chain_abuse`, 392 answers)
+  - `171845`: CDP Disclosure Score (0–100, `env.climate`, 283 answers)
+- **`bcorp`** ingests `13660491` (`B Lab :: B Corp Certification Status`, 4,712 records,
+  `"Certified"` / `"De-certified"`) with `basis = 'certification'` so it feeds positive
+  signals without ever offsetting harms (spec v2 §B.1, §B.2).
 
 ### gleif (GLEIF Level 2 Golden Copy RR 2.1) — CC0-1.0, weekly
 
