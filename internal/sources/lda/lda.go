@@ -134,7 +134,7 @@ func (s *Source) Fetch(ctx context.Context, since time.Time) (sources.RawBatch, 
 	}
 
 	postedAfter := ""
-	if !since.IsZero() && since.Year() > 1999 {
+	if !since.IsZero() && since.Year() > 1999 && strings.TrimSpace(os.Getenv("LDA_FULL")) == "" {
 		postedAfter = since.UTC().AddDate(0, 0, -7).Format("2006-01-02")
 	}
 
