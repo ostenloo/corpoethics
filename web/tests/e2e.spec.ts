@@ -314,4 +314,59 @@ test.describe('Corpoethics v3 quiz, report, map & redesign', () => {
 		const adminRes = await page.goto('/admin');
 		expect(adminRes?.status()).toBe(404);
 	});
+
+	test('home page Your reports switches to a swipeable rail past 3 reports', async ({ page }) => {
+		const makeReports = (n: number) =>
+			Array.from({ length: n }, (_, i) => ({
+				id: `00000000-0000-4000-8000-00000000000${i + 1}`,
+				edit_token: `tok-${i + 1}`,
+				created_at: '2026-12-09T12:00:00Z',
+				updated_at: '2026-12-09T12:00:00Z',
+				mode: i % 2 === 0 ? 'both' : 'values',
+				length: 'short',
+				label: `Report #${i + 1} · Sample Brand`
+			}));
+
+		await page.goto('/');
+		await page.evaluate((items) => {
+			localStorage.setItem('corpoethics.reports', JSON.stringify(items));
+		}, makeReports(3));
+		await page.reload();
+
+		const sec = page.locator('section[aria-labelledby="saved-reports-heading"]');
+		await expect(sec).toBeVisible();
+		await expect(sec.locator('.saved-grid .saved-card')).toHaveCount(3);
+		await expect(sec.locator('.saved-rail')).toHaveCount(0);
+		await expect(sec.getByRole('button', { name: 'Next saved reports' })).toHaveCount(0);
+
+		await page.evaluate((items) => {
+			localStorage.setItem('corpoethics.reports', JSON.stringify(items));
+		}, makeReports(5));
+		await page.reload();
+
+		await expect(sec.getByText('5 saved on this device')).toBeVisible();
+		await expect(sec.locator('.saved-rail .saved-card')).toHaveCount(5);
+
+		const prevBtn = sec.getByRole('button', { name: 'Previous saved reports' });
+		const nextBtn = sec.getByRole('button', { name: 'Next saved reports' });
+		await expect(prevBtn).toBeDisabled();
+		await expect(nextBtn).toBeEnabled();
+
+		await nextBtn.click();
+		await expect
+			.poll(() => sec.locator('.saved-rail').evaluate((el) => el.scrollLeft))
+			.toBeGreaterThan(100);
+		await expect(prevBtn).toBeEnabled();
+
+		await prevBtn.click();
+		await expect
+			.poll(() => sec.locator('.saved-rail').evaluate((el) => el.scrollLeft))
+			.toBeLessThan(10);
+		await expect(prevBtn).toBeDisabled();
+
+		// No page-level horizontal overflow on mobile
+		await page.setViewportSize({ width: 390, height: 844 });
+		const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+		expect(overflow).toBeLessThanOrEqual(0);
+	});
 });

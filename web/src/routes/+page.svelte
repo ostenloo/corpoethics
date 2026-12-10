@@ -29,6 +29,10 @@
 
 	// Device-saved reports strip
 	let savedReports = $state<SavedReport[]>([]);
+	let reportsTrack = $state<HTMLDivElement | null>(null);
+	let canScrollLeft = $state(false);
+	let canScrollRight = $state(false);
+	const hasReportOverflow = $derived(savedReports.length > 3);
 
 	const deletedNotice = $derived($page.url.searchParams.get('deleted') === '1');
 
@@ -70,10 +74,46 @@
 		];
 	});
 
+	function updateReportScroll() {
+		if (!reportsTrack) {
+			canScrollLeft = false;
+			canScrollRight = false;
+			return;
+		}
+		const maxScroll = reportsTrack.scrollWidth - reportsTrack.clientWidth;
+		canScrollLeft = reportsTrack.scrollLeft > 4;
+		canScrollRight = maxScroll - reportsTrack.scrollLeft > 4;
+	}
+
+	function scrollReports(dir: -1 | 1) {
+		if (!reportsTrack) return;
+		const firstCard = reportsTrack.querySelector<HTMLElement>('.saved-card');
+		const step = firstCard ? firstCard.getBoundingClientRect().width + 16 : reportsTrack.clientWidth * 0.85;
+		reportsTrack.scrollBy({
+			left: dir * step,
+			behavior: reducedMotion ? 'auto' : 'smooth'
+		});
+	}
+
+	$effect(() => {
+		const _count = savedReports.length;
+		const _track = reportsTrack;
+		if (!_track || _count <= 3) {
+			canScrollLeft = false;
+			canScrollRight = false;
+			return;
+		}
+		const raf = requestAnimationFrame(updateReportScroll);
+		return () => cancelAnimationFrame(raf);
+	});
+
 	onMount(() => {
 		const unsub = subscribeSavedReports((list) => {
-			savedReports = list.slice(0, 3);
+			savedReports = list;
 		});
+
+		const onResize = () => updateReportScroll();
+		window.addEventListener('resize', onResize);
 
 		reducedMotion =
 			typeof window !== 'undefined' &&
@@ -90,6 +130,7 @@
 
 		return () => {
 			unsub();
+			window.removeEventListener('resize', onResize);
 			if (timer) clearInterval(timer);
 		};
 	});
@@ -398,19 +439,72 @@
 	{#if savedReports.length > 0}
 		<section aria-labelledby="saved-reports-heading" class="saved-sec">
 			<div class="saved-head">
-				<h2 id="saved-reports-heading" class="display sec-h2">Your reports</h2>
-				<span class="saved-sub">Saved on this device</span>
+				<div class="saved-head-copy">
+					<h2 id="saved-reports-heading" class="display sec-h2">Your reports</h2>
+					<span class="saved-sub">
+						{#if hasReportOverflow}
+							{savedReports.length} saved on this device
+						{:else}
+							Saved on this device
+						{/if}
+					</span>
+				</div>
+				{#if hasReportOverflow}
+					<div class="saved-nav" aria-label="Scroll saved reports">
+						<button
+							type="button"
+							class="saved-nav-btn"
+							aria-label="Previous saved reports"
+							disabled={!canScrollLeft}
+							onclick={() => scrollReports(-1)}
+						>
+							<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+								<path d="M15 18l-6-6 6-6" />
+							</svg>
+						</button>
+						<button
+							type="button"
+							class="saved-nav-btn"
+							aria-label="Next saved reports"
+							disabled={!canScrollRight}
+							onclick={() => scrollReports(1)}
+						>
+							<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+								<path d="M9 18l6-6-6-6" />
+							</svg>
+						</button>
+					</div>
+				{/if}
 			</div>
-			<div class="saved-grid">
-				{#each savedReports as r (r.id)}
-					<a href="/r/{r.id}" class="card-shadow saved-card">
-						<span class="saved-label">{r.label}</span>
-						<span class="saved-meta">
-							{r.mode === 'both' ? 'Values + Politics' : r.mode === 'politics' ? 'Politics' : 'Values'} · Open report →
-						</span>
-					</a>
-				{/each}
-			</div>
+			{#if hasReportOverflow}
+				<div
+					bind:this={reportsTrack}
+					class="saved-rail"
+					role="region"
+					aria-label="Saved reports carousel"
+					onscroll={updateReportScroll}
+				>
+					{#each savedReports as r (r.id)}
+						<a href="/r/{r.id}" class="card-shadow saved-card saved-card-rail">
+							<span class="saved-label">{r.label}</span>
+							<span class="saved-meta">
+								{r.mode === 'both' ? 'Values + Politics' : r.mode === 'politics' ? 'Politics' : 'Values'} · Open report →
+							</span>
+						</a>
+					{/each}
+				</div>
+			{:else}
+				<div class="saved-grid">
+					{#each savedReports as r (r.id)}
+						<a href="/r/{r.id}" class="card-shadow saved-card">
+							<span class="saved-label">{r.label}</span>
+							<span class="saved-meta">
+								{r.mode === 'both' ? 'Values + Politics' : r.mode === 'politics' ? 'Politics' : 'Values'} · Open report →
+							</span>
+						</a>
+					{/each}
+				</div>
+			{/if}
 		</section>
 	{/if}
 
@@ -881,14 +975,51 @@
 
 	.saved-head {
 		display: flex;
-		align-items: baseline;
+		align-items: center;
 		justify-content: space-between;
 		gap: 12px;
+		flex-wrap: wrap;
+	}
+
+	.saved-head-copy {
+		display: flex;
+		align-items: baseline;
+		gap: 12px;
+		flex-wrap: wrap;
 	}
 
 	.saved-sub {
 		font-size: 13px;
 		color: var(--muted);
+	}
+
+	.saved-nav {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+	}
+
+	.saved-nav-btn {
+		width: 36px;
+		height: 36px;
+		border-radius: 50%;
+		border: 2px solid var(--ink);
+		background: var(--card);
+		color: var(--ink);
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		padding: 0;
+		transition: background 140ms, opacity 140ms;
+	}
+
+	.saved-nav-btn:hover:not(:disabled) {
+		background: var(--selected-soft);
+	}
+
+	.saved-nav-btn:disabled {
+		opacity: 0.35;
+		cursor: default;
 	}
 
 	.saved-grid {
@@ -897,12 +1028,46 @@
 		gap: 16px;
 	}
 
+	.saved-rail {
+		display: flex;
+		gap: 16px;
+		overflow-x: auto;
+		scroll-snap-type: x mandatory;
+		scroll-padding-left: 4px;
+		-webkit-overflow-scrolling: touch;
+		scrollbar-width: none;
+		padding: 4px 8px 10px 4px;
+		margin: -4px -8px -10px -4px;
+	}
+
+	.saved-rail::-webkit-scrollbar {
+		display: none;
+	}
+
 	.saved-card {
 		padding: 18px 20px;
 		text-decoration: none;
 		display: flex;
 		flex-direction: column;
 		gap: 6px;
+		min-width: 0;
+	}
+
+	.saved-card-rail {
+		flex: 0 0 calc((100% - 32px) / 3);
+		scroll-snap-align: start;
+	}
+
+	@media (max-width: 859px) {
+		.saved-card-rail {
+			flex: 0 0 calc((100% - 16px) / 2.15);
+		}
+	}
+
+	@media (max-width: 599px) {
+		.saved-card-rail {
+			flex: 0 0 84%;
+		}
 	}
 
 	.saved-card:hover {
@@ -913,6 +1078,12 @@
 	.saved-label {
 		font-size: 16px;
 		font-weight: 600;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		display: -webkit-box;
+		-webkit-line-clamp: 2;
+		line-clamp: 2;
+		-webkit-box-orient: vertical;
 	}
 
 	.saved-meta {
