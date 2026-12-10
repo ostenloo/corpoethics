@@ -145,7 +145,45 @@ INSERT INTO categories (code, name, parent_code) VALUES ($1, $2, $3)
 ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name, parent_code = EXCLUDED.parent_code;
 
 -- name: ListCategories
-SELECT code, name, parent_code FROM categories ORDER BY coalesce(parent_code, code), code;
+-- entity_count is the number of scorable entities tagged with this category or any
+-- of its children. The quiz browses by category, and a category with none behind it
+-- is a dead end, so the client needs the count to avoid offering it.
+SELECT c.code, c.name, c.parent_code,
+       (SELECT count(DISTINCT ec.entity_id)
+          FROM entity_categories ec
+          JOIN entities e ON e.id = ec.entity_id
+         WHERE (ec.category_code = c.code
+                OR ec.category_code IN (SELECT k.code FROM categories k WHERE k.parent_code = c.code))
+           AND e.kind IN ('company','brand','product'))::bigint AS entity_count
+FROM categories c
+ORDER BY coalesce(c.parent_code, c.code), c.code;
+
+-- name: CategoryEntities
+-- Browse the entities actually tagged with a category (and its children).
+--
+-- This replaces running a name search for the category's label, which matched any
+-- company with that word in its name - browsing "Retail" returned `BT Retail` and
+-- `GS Retail` (SEC Exhibit 21 subsidiaries) rather than retailers.
+--
+-- Ordering puts recognisable consumer entities first: Wikidata-backed, then entities
+-- that own something in the graph, then brands and products ahead of holding
+-- companies, then larger revenue.
+SELECT e.id, e.slug, e.kind::text, e.name, e.country, 1.0::real AS score
+FROM entities e
+WHERE EXISTS (
+        SELECT 1
+          FROM entity_categories ec
+         WHERE ec.entity_id = e.id
+           AND (ec.category_code = $1
+                OR ec.category_code IN (SELECT k.code FROM categories k WHERE k.parent_code = $1))
+      )
+  AND e.kind IN ('company','brand','product')
+ORDER BY (e.wikidata_qid IS NOT NULL) DESC,
+         EXISTS (SELECT 1 FROM ownership_closure c WHERE c.ancestor_id = e.id) DESC,
+         CASE e.kind WHEN 'brand' THEN 0 WHEN 'product' THEN 1 WHEN 'company' THEN 2 ELSE 3 END,
+         e.revenue_usd DESC NULLS LAST,
+         e.name
+LIMIT $2;
 
 -- name: UpsertEntityCategory
 INSERT INTO entity_categories (entity_id, category_code, source_id) VALUES ($1, $2, $3)

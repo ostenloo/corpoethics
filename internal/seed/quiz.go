@@ -29,7 +29,7 @@ type QuizValueQuestion struct {
 // QuizVoteRef maps a political statement to one recorded congressional roll call.
 type QuizVoteRef struct {
 	Congress int    `yaml:"congress" json:"congress"`
-	Chamber  string `yaml:"chamber" json:"chamber"`     // house | senate
+	Chamber  string `yaml:"chamber" json:"chamber"` // house | senate
 	Roll     int    `yaml:"roll" json:"roll"`
 	YeaMeans string `yaml:"yea_means" json:"yea_means"` // agree | disagree
 	Reason   string `yaml:"reason,omitempty" json:"reason,omitempty"`

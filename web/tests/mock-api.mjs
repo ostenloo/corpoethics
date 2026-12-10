@@ -439,11 +439,36 @@ const server = http.createServer(async (req, res) => {
 			200,
 			env({
 				categories: [
-					{ code: 'coffee', name: 'Coffee', parent_code: null },
-					{ code: 'electronics', name: 'Phones', parent_code: null }
+					{ code: 'coffee', name: 'Coffee', parent_code: null, entity_count: 2 },
+					{ code: 'electronics', name: 'Phones', parent_code: null, entity_count: 1 },
+					// Empty category: the quiz must not offer it at all.
+					{ code: 'retail', name: 'Retail', parent_code: null, entity_count: 0 }
 				]
 			})
 		);
+	}
+
+	// Browse by category tag. Keyed by code, not by searching the label.
+	const catMatch = p.match(/^\/v1\/categories\/([^/]+)\/entities$/);
+	if (req.method === 'GET' && catMatch) {
+		const code = decodeURIComponent(catMatch[1]);
+		const byCat = {
+			coffee: ['Morningside Coffee', 'Field & Fern Roasters'],
+			electronics: ['Lumen X2'],
+			retail: []
+		};
+		const names = byCat[code] || [];
+		const results = Object.values(ENTITIES)
+			.filter((e) => names.includes(e.name))
+			.map((e) => ({
+				entity_id: e.id,
+				slug: e.slug,
+				kind: e.kind,
+				name: e.name,
+				country: e.country ?? null,
+				match_confidence: 1
+			}));
+		return send(res, 200, env({ category: code, results }));
 	}
 
 	if (req.method === 'GET' && p === '/v1/issues') {

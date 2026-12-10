@@ -145,3 +145,88 @@ func TestEntitySlugs(t *testing.T) {
 		t.Errorf("non-ascii slug = %q, want %q", symEnt.Slug, wantSym)
 	}
 }
+
+// TestCategoryEntitiesBrowsesTagsNotNames covers the browse path behind the quiz's
+// category pills. It used to run a name search for the category's label, so browsing
+// "Retail" returned any company with "Retail" in its name - SEC Exhibit 21
+// subsidiaries like "BT Retail" - instead of entities actually tagged as retail.
+func TestCategoryEntitiesBrowsesTagsNotNames(t *testing.T) {
+	ctx := context.Background()
+	d := dbtest.New(t)
+
+	if err := d.UpsertCategory(ctx, db.Category{Code: "retail", Name: "Retail"}); err != nil {
+		t.Fatalf("upsert parent category: %v", err)
+	}
+	parent := "retail"
+	if err := d.UpsertCategory(ctx, db.Category{
+		Code: "retail.grocery", Name: "Grocery", ParentCode: &parent,
+	}); err != nil {
+		t.Fatalf("upsert child category: %v", err)
+	}
+
+	// Tagged as retail, and the kind of entity a shopper would recognise.
+	tagged, err := d.InsertEntity(ctx, db.Entity{Kind: db.KindBrand, Name: "Greenfield Market"})
+	if err != nil {
+		t.Fatalf("insert tagged: %v", err)
+	}
+	// Tagged only via the child category, which must still be reachable from the parent.
+	viaChild, err := d.InsertEntity(ctx, db.Entity{Kind: db.KindBrand, Name: "Harbour Foods"})
+	if err != nil {
+		t.Fatalf("insert child-tagged: %v", err)
+	}
+	// Untagged, but its name contains the category label. The old name-search browse
+	// returned exactly this sort of row; the tag-based browse must not.
+	if _, err := d.InsertEntity(ctx, db.Entity{Kind: db.KindCompany, Name: "BT Retail"}); err != nil {
+		t.Fatalf("insert decoy: %v", err)
+	}
+
+	if err := d.UpsertEntityCategory(ctx, tagged, "retail", 0); err != nil {
+		t.Fatalf("tag entity: %v", err)
+	}
+	if err := d.UpsertEntityCategory(ctx, viaChild, "retail.grocery", 0); err != nil {
+		t.Fatalf("tag child entity: %v", err)
+	}
+
+	got, err := d.CategoryEntities(ctx, "retail", 10)
+	if err != nil {
+		t.Fatalf("CategoryEntities: %v", err)
+	}
+	names := map[string]bool{}
+	for _, c := range got {
+		names[c.Name] = true
+	}
+	if !names["Greenfield Market"] {
+		t.Errorf("directly tagged entity missing; got %v", names)
+	}
+	if !names["Harbour Foods"] {
+		t.Errorf("entity tagged via child category missing; got %v", names)
+	}
+	if names["BT Retail"] {
+		t.Errorf("untagged name match leaked into category browse; got %v", names)
+	}
+
+	// A category with nothing tagged to it browses empty rather than falling back.
+	empty, err := d.CategoryEntities(ctx, "retail.grocery", 10)
+	if err != nil {
+		t.Fatalf("CategoryEntities(child): %v", err)
+	}
+	if len(empty) != 1 || empty[0].Name != "Harbour Foods" {
+		t.Errorf("child category = %v, want just Harbour Foods", empty)
+	}
+
+	// ListCategories reports the counts the client uses to hide dead-end categories.
+	cats, err := d.ListCategories(ctx)
+	if err != nil {
+		t.Fatalf("ListCategories: %v", err)
+	}
+	counts := map[string]int64{}
+	for _, c := range cats {
+		counts[c.Code] = c.EntityCount
+	}
+	if counts["retail"] != 2 {
+		t.Errorf("retail entity_count = %d, want 2", counts["retail"])
+	}
+	if counts["retail.grocery"] != 1 {
+		t.Errorf("retail.grocery entity_count = %d, want 1", counts["retail.grocery"])
+	}
+}

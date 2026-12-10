@@ -355,6 +355,9 @@ type Category struct {
 	Code       string  `json:"code"`
 	Name       string  `json:"name"`
 	ParentCode *string `json:"parent_code,omitempty"`
+	// EntityCount counts scorable entities in this category or its children. A
+	// category with none is a dead end to browse, so the client can hide it.
+	EntityCount int64 `json:"entity_count"`
 }
 
 // UpsertCategory seeds one category.
@@ -373,9 +376,32 @@ func (d *DB) ListCategories(ctx context.Context) ([]Category, error) {
 	out := []Category{}
 	for rows.Next() {
 		var c Category
-		if err := rows.Scan(&c.Code, &c.Name, &c.ParentCode); err != nil {
+		if err := rows.Scan(&c.Code, &c.Name, &c.ParentCode, &c.EntityCount); err != nil {
 			return nil, err
 		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// CategoryEntities browses the entities tagged with a category or its children,
+// ranked so recognisable consumer brands come before holding companies. The quiz
+// previously browsed by running a name search for the category label, which
+// surfaced SEC Exhibit 21 subsidiaries that merely had the word in their name.
+func (d *DB) CategoryEntities(ctx context.Context, code string, limit int) ([]Candidate, error) {
+	rows, err := d.Pool.Query(ctx, d.q.get("CategoryEntities"), code, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Candidate{}
+	for rows.Next() {
+		c := Candidate{}
+		var kind string
+		if err := rows.Scan(&c.ID, &c.Slug, &kind, &c.Name, &c.Country, &c.Score); err != nil {
+			return nil, err
+		}
+		c.Kind = Kind(kind)
 		out = append(out, c)
 	}
 	return out, rows.Err()

@@ -79,6 +79,33 @@ func (s *Server) handleCategories(w http.ResponseWriter, r *http.Request) {
 	s.respond(w, r, http.StatusOK, nil, nil, map[string]any{"categories": cats})
 }
 
+// handleCategoryEntities browses one consumer category
+// (GET /v1/categories/{code}/entities).
+//
+// The quiz used to browse a category by searching for its label, so "Retail"
+// returned any company with "Retail" in its name - BT Retail, GS Retail and other
+// SEC Exhibit 21 subsidiaries - rather than retailers. This reads the category
+// tags the ingest actually recorded.
+func (s *Server) handleCategoryEntities(w http.ResponseWriter, r *http.Request) {
+	code := strings.TrimSpace(chi.URLParam(r, "code"))
+	if code == "" {
+		badRequest(w, r, "code is required")
+		return
+	}
+	limit, err := readLimit(r)
+	if err != nil {
+		badRequest(w, r, err.Error())
+		return
+	}
+	results, err := s.db.CategoryEntities(r.Context(), code, limit)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	s.respond(w, r, http.StatusOK, nil, nil, map[string]any{
+		"category": code, "results": results})
+}
+
 // handleSearch is typeahead over brands, products and companies
 // (GET /v1/search?q=&kind=). It returns ranked candidates with a confidence; the
 // client confirms, because the system never guesses silently (5.6).

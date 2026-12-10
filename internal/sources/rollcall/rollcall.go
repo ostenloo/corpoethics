@@ -29,10 +29,10 @@ const (
 	voteviewBase   = "https://voteview.com/static/data/out"
 	legislatorBase = "https://unitedstates.github.io/congress-legislators"
 
-	tagRollCalls  = "rollcalls"
-	tagVotes      = "votes"
-	tagMembers    = "members"
-	tagCrosswalk  = "crosswalk"
+	tagRollCalls = "rollcalls"
+	tagVotes     = "votes"
+	tagMembers   = "members"
+	tagCrosswalk = "crosswalk"
 )
 
 // Source is the rollcall ingester.

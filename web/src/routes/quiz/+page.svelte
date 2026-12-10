@@ -115,8 +115,11 @@
 		{ id: 'rarely', label: 'Rarely' }
 	];
 
+	// Only top-level categories that actually have entities behind them. Most of the
+	// taxonomy (apparel, retail, tech, ...) has nothing tagged to it yet, and offering
+	// an empty category is a dead end.
 	const topCategories = $derived(
-		data.categories.filter((c) => !c.parent_code).slice(0, 8)
+		data.categories.filter((c) => !c.parent_code && (c.entity_count ?? 0) > 0).slice(0, 8)
 	);
 
 	// Filtered lists for current length
@@ -389,7 +392,7 @@
 
 		// Preload first category suggestions if categories exist
 		if (topCategories.length > 0) {
-			selectCategory(topCategories[0].code, topCategories[0].name);
+			selectCategory(topCategories[0].code);
 		}
 		draftReady = true;
 	});
@@ -507,13 +510,15 @@
 		}, 180);
 	}
 
-	async function selectCategory(code: string, name: string) {
+	async function selectCategory(code: string) {
 		selectedCat = code;
 		loadingCat = true;
 		try {
 			const api = createBrowserApi();
-			const res = await api.GET('/v1/search', {
-				params: { query: { q: name, limit: 6 } }
+			// Browse the category's own tags. Searching for the label matched any
+			// company with that word in its name ("Retail" -> BT Retail, GS Retail).
+			const res = await api.GET('/v1/categories/{code}/entities', {
+				params: { path: { code }, query: { limit: 6 } }
 			});
 			catResults = (res.data?.results ?? []).map((r) => ({
 				entity_id: r.entity_id,
@@ -1132,7 +1137,7 @@
 										class="cat-pill"
 										class:active={selectedCat === c.code}
 										aria-pressed={selectedCat === c.code}
-										onclick={() => selectCategory(c.code, c.name)}
+										onclick={() => selectCategory(c.code)}
 									>
 										{c.name}
 									</button>

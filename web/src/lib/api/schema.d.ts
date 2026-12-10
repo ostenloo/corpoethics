@@ -94,6 +94,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/categories/{code}/entities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Browse the entities tagged with a consumer category
+         * @description Entities actually tagged with this category or one of its children, ranked so recognisable consumer brands come before holding companies. Use this rather than searching for the category's label, which matches any company with that word in its name.
+         */
+        get: operations["listCategoryEntities"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/quiz": {
         parameters: {
             query?: never;
@@ -671,6 +691,11 @@ export interface components {
             code: string;
             name: string;
             parent_code?: string | null;
+            /**
+             * Format: int64
+             * @description Scorable entities tagged with this category or any of its children. Zero means there is nothing to browse, so clients should not offer it.
+             */
+            entity_count: number;
         };
         Candidate: {
             /** Format: uuid */
@@ -1518,6 +1543,33 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Envelope"] & {
                         categories: components["schemas"]["Category"][];
+                    };
+                };
+            };
+        };
+    };
+    listCategoryEntities: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Entities in the category */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope"] & {
+                        category: string;
+                        results: components["schemas"]["Candidate"][];
                     };
                 };
             };

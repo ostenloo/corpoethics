@@ -111,6 +111,41 @@ paths:
                         type: array
                         items: { $ref: "#/components/schemas/Category" }
 
+  /v1/categories/{code}/entities:
+    get:
+      tags: [catalog]
+      summary: Browse the entities tagged with a consumer category
+      description: >-
+        Entities actually tagged with this category or one of its children, ranked
+        so recognisable consumer brands come before holding companies. Use this
+        rather than searching for the category's label, which matches any company
+        with that word in its name.
+      operationId: listCategoryEntities
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema: { type: string }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Entities in the category
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    required: [category, results]
+                    properties:
+                      category: { type: string }
+                      results:
+                        type: array
+                        items: { $ref: "#/components/schemas/Candidate" }
+
   /v1/quiz:
     get:
       tags: [catalog]
@@ -1167,11 +1202,17 @@ components:
 
     Category:
       type: object
-      required: [code, name]
+      required: [code, name, entity_count]
       properties:
         code: { type: string }
         name: { type: string }
         parent_code: { type: [string, "null"] }
+        entity_count:
+          type: integer
+          format: int64
+          description: >-
+            Scorable entities tagged with this category or any of its children.
+            Zero means there is nothing to browse, so clients should not offer it.
 
     Candidate:
       type: object

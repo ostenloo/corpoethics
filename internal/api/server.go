@@ -69,7 +69,7 @@ func New(o Options) *Server {
 		limiters:          newIPLimiter(o.Config.RateLimitRPM),
 		editTokenLimiters: newIPLimiter(10), // 10 failed edit-token checks per minute per IP (spec v3)
 		metrics:           newMetrics(),
-		enqueue:  o.Enqueue,
+		enqueue:           o.Enqueue,
 	}
 	return s
 }
@@ -91,6 +91,7 @@ func (s *Server) Handler() http.Handler {
 	r.Route("/v1", func(r chi.Router) {
 		r.Get("/issues", s.handleIssues)
 		r.Get("/categories", s.handleCategories)
+		r.Get("/categories/{code}/entities", s.handleCategoryEntities)
 		r.Get("/quiz", s.handleQuiz)
 		r.Get("/featured_chains", s.handleFeaturedChains)
 		r.Get("/search", s.handleSearch)

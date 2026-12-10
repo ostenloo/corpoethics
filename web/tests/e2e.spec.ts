@@ -42,6 +42,15 @@ test.describe('Corpoethics v3 quiz, report, map & redesign', () => {
 
 		// Values-only skips Politics and goes straight to Your stuff
 		await expect(page.getByRole('heading', { name: 'What do you use?' })).toBeVisible();
+
+		// Browse by category reads the category's own tags, not a name search for its
+		// label, and a category with nothing tagged to it is not offered at all.
+		const catPills = page.locator('.cat-pills');
+		await expect(catPills.getByRole('button', { name: 'Coffee' })).toBeVisible();
+		await expect(catPills.getByRole('button', { name: 'Retail' })).toHaveCount(0);
+		await catPills.getByRole('button', { name: 'Coffee' }).click();
+		await expect(page.getByRole('button', { name: /Add Field & Fern Roasters/i })).toBeVisible();
+
 		await page.getByLabel('Add a brand or product').fill('Morningside');
 		await page.getByRole('button', { name: /Add Morningside Coffee/i }).click();
 
