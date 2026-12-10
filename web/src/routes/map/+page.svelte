@@ -34,6 +34,16 @@
 		return v > 0 ? `+${Math.round(v)}` : `${Math.round(v)}`;
 	}
 
+	// Companies have no logos in the data, and fetching favicons would mean a
+	// third-party request per dot from the reader's browser. A monogram is
+	// self-contained and good enough to recognise the one you arrived with.
+	function monogram(name: string): string {
+		const words = name.replace(/[^A-Za-z0-9 ]/g, ' ').split(/\s+/).filter(Boolean);
+		if (words.length === 0) return '?';
+		if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+		return (words[0][0] + words[1][0]).toUpperCase();
+	}
+
 	function money(v: number): string {
 		if (v >= 1_000_000) return `$${(v / 1_000_000).toFixed(1)}M`;
 		if (v >= 1_000) return `$${Math.round(v / 1_000)}K`;
@@ -59,7 +69,11 @@
 
 	{#if highlighted}
 		<p class="highlight-note" data-testid="map-highlight">
-			Showing <strong>{highlighted.name}</strong> among all placed companies.
+			<span class="mono-badge" aria-hidden="true">{monogram(highlighted.name)}</span>
+			<span>
+				Showing <strong>{highlighted.name}</strong> among all
+				{data.count} placed companies — it is the ringed dot.
+			</span>
 		</p>
 	{:else if data.highlight}
 		<p class="highlight-note muted" data-testid="map-highlight-missing">
@@ -115,7 +129,16 @@
 
 				{#each companies as c (c.entity_id)}
 					{@const isActive = active?.entity_id === c.entity_id}
-					<div class="dot-anchor" style="left: {pct(c.economy)}; bottom: {pct(c.choices)}">
+					{@const isPinned = highlighted?.entity_id === c.entity_id}
+					<div
+						class="dot-anchor"
+						class:pinned-anchor={isPinned}
+						style="left: {pct(c.economy)}; bottom: {pct(c.choices)}"
+					>
+						{#if isPinned}
+							<span class="pin-ring" aria-hidden="true"></span>
+							<span class="pin-mono" aria-hidden="true">{monogram(c.name)}</span>
+						{/if}
 						<button
 							type="button"
 							class="dot-btn"
@@ -128,7 +151,12 @@
 							onfocus={() => (activeId = c.entity_id)}
 							onblur={() => (activeId = null)}
 						>
-							<span class="dot-mark" class:active={isActive} aria-hidden="true"></span>
+							<span
+								class="dot-mark"
+								class:active={isActive}
+								class:pinned={isPinned}
+								aria-hidden="true"
+							></span>
 						</button>
 					</div>
 				{/each}
@@ -199,6 +227,65 @@
 		background: var(--card);
 		border-radius: 8px;
 		margin: 0 0 16px;
+		display: flex;
+		align-items: center;
+		gap: 12px;
+	}
+
+	.mono-badge {
+		flex: none;
+		width: 38px;
+		height: 38px;
+		border-radius: 10px;
+		border: 2px solid var(--ink);
+		background: var(--mustard, #e0a526);
+		color: var(--ink);
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		font-weight: 800;
+		font-size: 15px;
+		letter-spacing: 0.5px;
+	}
+
+	/* The company a reader arrived with stays marked without hovering - otherwise
+	   it is one indistinguishable dot among hundreds. */
+	.pinned-anchor {
+		z-index: 4;
+	}
+
+	.pin-ring {
+		position: absolute;
+		left: -13px;
+		top: -13px;
+		width: 26px;
+		height: 26px;
+		border-radius: 50%;
+		border: 2.5px solid var(--orange-2, #c75b2a);
+		pointer-events: none;
+	}
+
+	.pin-mono {
+		position: absolute;
+		left: 17px;
+		top: -9px;
+		padding: 1px 5px;
+		border-radius: 6px;
+		border: 1.5px solid var(--ink);
+		background: var(--mustard, #e0a526);
+		color: var(--ink);
+		font-size: 11px;
+		font-weight: 800;
+		letter-spacing: 0.4px;
+		white-space: nowrap;
+		pointer-events: none;
+	}
+
+	.dot-mark.pinned {
+		background: var(--orange-2, #c75b2a);
+		opacity: 1;
+		width: 9px;
+		height: 9px;
 	}
 
 	.highlight-note.muted {

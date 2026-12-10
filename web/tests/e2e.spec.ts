@@ -350,6 +350,19 @@ test.describe('Corpoethics v3 quiz, report, map & redesign', () => {
 		await expect(plot.getByTestId('map-dot-22222222-2222-4222-8222-222222222222')).toBeVisible();
 		await expect(plot.getByTestId('map-dot-44444444-4444-4444-8444-444444444444')).toBeVisible();
 		await expect(page.getByTestId('map-highlight')).toContainText('Halvard Group');
+		// The arrived-with company stays marked without hovering, so it is findable
+		// among hundreds of otherwise identical dots.
+		await expect(plot.locator('.pin-ring')).toHaveCount(1);
+		await expect(plot.locator('.pin-mono')).toHaveText('HG');
+
+		// Reachable from anywhere via the navbar.
+		await page.goto('/');
+		const navMap = page.getByRole('navigation', { name: 'Primary' })
+			.getByRole('link', { name: /Alignment map/i });
+		await expect(navMap).toBeVisible();
+		await navMap.click();
+		await expect(page).toHaveURL(/\/map$/);
+		await expect(page.getByRole('heading', { name: 'Political alignment map' })).toBeVisible();
 
 		// Reachable directly, with no saved report and no company parameter.
 		await page.goto('/map');

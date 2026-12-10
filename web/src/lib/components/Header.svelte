@@ -278,6 +278,14 @@
 				</div>
 			{/if}
 
+			<a href="/map" class="nav-link" class:active={$page.url.pathname === '/map'}>
+				<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+					<path d="M12 3v18M3 12h18" />
+					<circle cx="16.5" cy="8" r="2.2" fill="currentColor" stroke="none" />
+					<circle cx="7.5" cy="15.5" r="1.6" fill="currentColor" stroke="none" />
+				</svg>
+				Alignment map
+			</a>
 			<a href="/about" class="nav-link" class:active={$page.url.pathname === '/about'}>
 				How scores work
 			</a>
