@@ -283,7 +283,8 @@ func TestResolveDisambiguatesCompanyFromBrandAndCountry(t *testing.T) {
 	}
 	if _, err := d.Pool.Exec(ctx, `
 		INSERT INTO ownership_closure (ancestor_id, descendant_id, depth, path, effective_stake)
-		VALUES ($1, $2, 1, ARRAY[$1, $2], 1.0), ($1, $3, 1, ARRAY[$1, $3], 1.0)
+		VALUES ($1::uuid, $2::uuid, 1, ARRAY[$1::uuid, $2::uuid], 1.0),
+		       ($1::uuid, $3::uuid, 1, ARRAY[$1::uuid, $3::uuid], 1.0)
 	`, parent, subEast, subTexas); err != nil {
 		t.Fatal(err)
 	}
