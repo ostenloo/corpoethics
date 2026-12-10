@@ -10,7 +10,8 @@
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
     "gen:api": "openapi-typescript ../api/openapi.yaml -o src/lib/api/schema.d.ts",
     "check:api": "openapi-typescript ../api/openapi.yaml -o /tmp/corpoethics-schema-check.d.ts && diff -u src/lib/api/schema.d.ts /tmp/corpoethics-schema-check.d.ts",
-    "test:e2e": "playwright test"
+    "test:e2e": "vite build && playwright test",
+    "test:e2e:nobuild": "playwright test"
   },
   "dependencies": {
     "openapi-fetch": "^0.13.5"
