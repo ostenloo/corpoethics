@@ -356,6 +356,22 @@ test.describe('Corpoethics v3 quiz, report, map & redesign', () => {
 		await expect(plot.locator('.pin-ring')).toHaveCount(1);
 		await expect(plot.locator('.pin-mono')).toHaveText('HG');
 
+		// Zoomed-to-data by default, and the note says so rather than silently
+		// rescaling the axes under the reader.
+		await expect(page.getByRole('button', { name: 'Zoom to data' })).toHaveAttribute(
+			'aria-pressed',
+			'true'
+		);
+		await expect(page.getByText('Axes are zoomed to fit the data.')).toBeVisible();
+		await page.getByRole('button', { name: 'Full scale' }).click();
+		await expect(page.getByText('Full −100…100 scale.')).toBeVisible();
+
+		// Every company is reachable in the table, which is the a11y route.
+		await expect(page.getByRole('heading', { name: /All \d+ companies/ })).toBeVisible();
+		await expect(
+			page.getByRole('row').filter({ hasText: 'Halvard Group' }).getByRole('link')
+		).toHaveAttribute('href', '/e/halvard-group');
+
 		// Reachable from anywhere via the navbar.
 		await page.goto('/');
 		const navMap = page.getByRole('navigation', { name: 'Primary' })
