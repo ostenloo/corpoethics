@@ -370,7 +370,7 @@ test.describe('Corpoethics v3 quiz, report, map & redesign', () => {
 			'href',
 			'/e/halvard-group'
 		);
-		await expect(list.getByRole('button', { name: 'Show Halvard Group on the map' })).toBeVisible();
+		await expect(list.getByRole('button', { name: 'Mark Halvard Group on the map' })).toBeVisible();
 
 		// Reachable from anywhere via the navbar.
 		await page.goto('/');
