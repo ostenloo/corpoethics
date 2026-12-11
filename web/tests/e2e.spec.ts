@@ -366,11 +366,14 @@ test.describe('Corpoethics v3 quiz, report, map & redesign', () => {
 		await page.getByRole('button', { name: 'Full scale' }).click();
 		await expect(page.getByText('Full −100…100 scale.')).toBeVisible();
 
-		// Every company is reachable in the table, which is the a11y route.
-		await expect(page.getByRole('heading', { name: /All \d+ companies/ })).toBeVisible();
-		await expect(
-			page.getByRole('row').filter({ hasText: 'Halvard Group' }).getByRole('link')
-		).toHaveAttribute('href', '/e/halvard-group');
+		// Every company is reachable in the sidebar list, which is the a11y route.
+		const list = page.getByTestId('map-company-list');
+		await expect(list.getByRole('heading', { name: 'Companies' })).toBeVisible();
+		await expect(list.getByRole('link', { name: 'Halvard Group' })).toHaveAttribute(
+			'href',
+			'/e/halvard-group'
+		);
+		await expect(list.getByRole('button', { name: 'Show Halvard Group on the map' })).toBeVisible();
 
 		// Reachable from anywhere via the navbar.
 		await page.goto('/');

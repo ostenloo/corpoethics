@@ -155,8 +155,8 @@
 	const ticks = $derived.by(() => {
 		const b = bounds;
 		const mk = (lo: number, hi: number, axis: 'x' | 'y') =>
-			Array.from({ length: 7 }, (_, i) => {
-				const v = lo + ((hi - lo) * i) / 6;
+			Array.from({ length: 5 }, (_, i) => {
+				const v = lo + ((hi - lo) * i) / 4;
 				return {
 					v,
 					pos: axis === 'x' ? xPct(v) : yPct(v),
@@ -209,12 +209,6 @@
 	});
 
 	// ── search and table ─────────────────────────────────────────────────────
-	const matches = $derived.by(() => {
-		const q = query.trim().toLowerCase();
-		if (q.length < 2) return [];
-		return companies.filter((c) => c.name.toLowerCase().includes(q)).slice(0, 8);
-	});
-
 	const sorted = $derived.by(() => {
 		const list = [...companies];
 		if (sort === 'economy') list.sort((a, b) => b.economy - a.economy);
@@ -224,8 +218,16 @@
 		return list;
 	});
 
+	// The sidebar list is also the search result: typing filters it rather than
+	// opening a separate chip row.
+	const visibleRows = $derived.by(() => {
+		const q = query.trim().toLowerCase();
+		if (q.length >= 2) return sorted.filter((c) => c.name.toLowerCase().includes(q)).slice(0, 60);
+		return sorted.slice(0, shown);
+	});
+
 	const sorts: { id: typeof sort; label: string }[] = [
-		{ id: 'dollars', label: 'Biggest givers ↓' },
+		{ id: 'dollars', label: 'Biggest givers' },
 		{ id: 'economy', label: 'Economy score' },
 		{ id: 'choices', label: 'Personal-choices score' },
 		{ id: 'name', label: 'A–Z' }
@@ -283,12 +285,18 @@
 </svelte:head>
 
 <main class="wrap" id="main-content">
-	<h1 class="display page-h1">Political alignment map</h1>
-	<p class="lead">
-		Every company we can place from federal corporate PAC giving — <strong>{data.count}</strong> of
-		them. A company's position comes from how the lawmakers it funded actually voted, weighted by
-		dollars. It is not a party label.
-	</p>
+	<div class="page-head">
+		<div>
+			<div class="eyebrow">Alignment map · {data.count} companies</div>
+			<h1 class="display page-h1">Where the companies with PAC money stand</h1>
+			<p class="lead">
+				Every company is placed on the same scale as the quiz. A company's dot comes from how the
+				lawmakers its PAC funds voted on the same questions, weighted by how much money each one
+				got. It is not a party label.
+			</p>
+		</div>
+		<a href="/quiz" class="quiz-cta">Take the quiz to add your dot →</a>
+	</div>
 
 	{#if highlighted}
 		<div class="highlight-note" data-testid="map-highlight">
@@ -306,61 +314,50 @@
 		</div>
 	{/if}
 
-	<div class="controls">
-		<label class="search">
-			Find a company
-			<input
-				type="search"
-				bind:value={query}
-				placeholder="e.g. PepsiCo"
-				autocomplete="off"
-				aria-label="Find a company on the map"
-			/>
-		</label>
+	<div class="map-card">
+		<section class="plot-col">
+			<h2 class="chart-h2">Positions on the economy and on personal choices</h2>
 
-		<div role="group" aria-label="Zoom level" class="zoom-group">
-			{#each views as v (v.id)}
-				<button
-					type="button"
-					class="zoom-btn"
-					class:on={view === v.id}
-					aria-pressed={view === v.id}
-					onclick={() => (view = v.id)}
-				>
-					{v.label}
-				</button>
-			{/each}
-		</div>
+			<div class="legend-row">
+				{#if highlighted}
+					<span><span class="lg-pin" aria-hidden="true"></span>{highlighted.name}</span>
+				{/if}
+				<span><span class="lg-size" aria-hidden="true"></span>Companies, sized by PAC dollars</span>
+				<span><span class="lg-shade" aria-hidden="true"></span>Where most sit</span>
+				<label class="sd-toggle">
+					<input type="checkbox" bind:checked={showSd} />
+					Uncertainty
+				</label>
+			</div>
 
-		<label class="sd-toggle">
-			<input type="checkbox" bind:checked={showSd} />
-			Show uncertainty for every company
-		</label>
-	</div>
+			<div class="zoom-row">
+				<span class="zoom-label">Zoom</span>
+				<div role="group" aria-label="Zoom level" class="zoom-group">
+					{#each views as v (v.id)}
+						<button
+							type="button"
+							class="zoom-btn"
+							class:on={view === v.id}
+							aria-pressed={view === v.id}
+							onclick={() => (view = v.id)}
+						>
+							{v.label}
+						</button>
+					{/each}
+				</div>
+			</div>
 
-	{#if matches.length > 0}
-		<ul class="matches">
-			{#each matches as m (m.entity_id)}
-				<li>
-					<button type="button" onclick={() => locate(m)}>
-						{m.name}
-						<span class="muted-13">{signed(m.economy)} / {signed(m.choices)}</span>
-					</button>
-				</li>
-			{/each}
-		</ul>
-	{/if}
+			<p class="view-note" class:warn={note.warn}>
+				<strong>{note.title}</strong>
+				{note.text}
+			</p>
 
-	<p class="view-note" class:warn={note.warn}>
-		<strong>{note.title}</strong>
-		{note.text}
-	</p>
-
-	<div class="map-row">
-		<div class="plot-col">
 			<div class="plot-grid">
 				<div></div>
-				<div class="axis-top">↑ Fewer government rules on personal choices</div>
+				<div class="axis-top">
+					<div>↑ Fewer government rules on personal choices</div>
+					<div class="axis-eg">e.g. abortion access, legal marijuana, fewer gun restrictions</div>
+				</div>
 
 				<div class="y-ticks" aria-hidden="true">
 					{#each ticks.y as t (t.v)}
@@ -459,181 +456,92 @@
 
 				<div></div>
 				<div class="axis-bottom">
-					<span>← More government in the economy</span>
-					<span>Less government in the economy →</span>
+					<span>
+						<strong>← More active government</strong><br />
+						e.g. higher corporate taxes, more regulation, a higher minimum wage
+					</span>
+					<span class="right">
+						<strong>More market-led →</strong><br />
+						e.g. lower corporate taxes, less regulation, wages set by the market
+					</span>
 				</div>
 
 				<div></div>
 				<div class="axis-foot">
-					↓ Below the zero line: more government rules on personal choices
+					<div>↓ More government rules on personal choices</div>
+					<div class="axis-eg">e.g. abortion limits, drug bans, gun background checks</div>
 				</div>
 			</div>
-		</div>
+		</section>
 
-		<aside class="side">
-			{#if active}
-				<div class="detail-card">
-					<div class="detail-head">
-						<span class="mono-badge small" aria-hidden="true">{monogram(active.name)}</span>
-						<a href="/e/{active.slug}" class="detail-name">{active.name} →</a>
+		<aside class="side" data-testid="map-company-list">
+			<div class="side-head">
+				<h2 class="display side-h2">Companies</h2>
+				<label class="side-search">
+					<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8">
+						<circle cx="7" cy="7" r="5" /><path d="M11 11l4 4" />
+					</svg>
+					<span class="sr-only">Find a company</span>
+					<input
+						type="search"
+						bind:value={query}
+						placeholder="Find a company, e.g. PepsiCo"
+						autocomplete="off"
+					/>
+				</label>
+				<label class="side-sort">
+					<span class="sr-only">Sort companies</span>
+					Sort:
+					<select bind:value={sort}>
+						{#each sorts as o (o.id)}
+							<option value={o.id}>{o.label}</option>
+						{/each}
+					</select>
+				</label>
+			</div>
+
+			<div class="side-rows">
+				{#each visibleRows as c (c.entity_id)}
+					{@const isPin = highlighted?.entity_id === c.entity_id}
+					<div class="row" class:is-pin={isPin}>
+						<span class="row-dot" class:pin={isPin} aria-hidden="true"></span>
+						<div class="row-main">
+							<a href="/e/{c.slug}">{c.name}</a>
+							<div class="row-meta">
+								Economy {signed(c.economy)}
+								<span class="muted-13">±{Math.round(c.economy_sd ?? 0)}</span>
+								· choices {signed(c.choices)}
+								<span class="muted-13">±{Math.round(c.choices_sd ?? 0)}</span>
+							</div>
+							<div class="row-meta">
+								{money(c.dollars_mapped ?? 0)} to {c.recipients ?? 0} lawmakers
+							</div>
+						</div>
+						<button
+							type="button"
+							class="row-locate"
+							aria-label="Show {c.name} on the map"
+							onclick={() => locate(c)}
+						>
+							<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6">
+								<circle cx="8" cy="8" r="4.5" /><path d="M8 1v3M8 12v3M1 8h3M12 8h3" />
+							</svg>
+						</button>
 					</div>
-					<dl class="detail-dl">
-						<div>
-							<dt>Economy</dt>
-							<dd>
-								{signed(active.economy)}
-								<span class="muted-13">±{Math.round(active.economy_sd ?? 0)}</span>
-							</dd>
-						</div>
-						<div>
-							<dt>Personal choices</dt>
-							<dd>
-								{signed(active.choices)}
-								<span class="muted-13">±{Math.round(active.choices_sd ?? 0)}</span>
-							</dd>
-						</div>
-						<div>
-							<dt>PAC dollars mapped</dt>
-							<dd>{money(active.dollars_mapped ?? 0)}</dd>
-						</div>
-						<div>
-							<dt>Lawmakers funded</dt>
-							<dd>{active.recipients ?? 0}</dd>
-						</div>
-					</dl>
-					<p class="detail-note">
-						The dashed ellipse is ±1 standard deviation from resampling the lawmakers it funded.
-						Fewer lawmakers usually means a wider spread.
-					</p>
-				</div>
-			{:else}
-				<div class="detail-card empty">
-					<strong>Pick a company</strong>
-					<p class="detail-note">
-						Hover or tap a dot, search above, or use <em>Locate</em> in the table to see a company's
-						numbers here.
-					</p>
-				</div>
-			{/if}
+				{/each}
 
-			<div class="legend">
-				<strong>Reading the map</strong>
-				<span><span class="lg-size" aria-hidden="true"></span>Dot size = PAC dollars mapped</span>
-				<span
-					><span class="lg-shade" aria-hidden="true"></span>Shading = how many companies sit there</span
-				>
-				<span><span class="lg-ell" aria-hidden="true"></span>Ellipse = ±1 SD uncertainty</span>
-				<span
-					><span class="lg-hollow" aria-hidden="true"></span>Hollow dot = outside this zoom, pinned
-					to the edge</span
-				>
-				<span
-					><span class="lg-count" aria-hidden="true">123</span>Companies in each quarter of the full
-					map</span
-				>
+				{#if visibleRows.length === 0}
+					<p class="row-empty">No company matches “{query}”.</p>
+				{/if}
 			</div>
 
-			<p class="kbd-note">
-				Hover or tap a dot for details. Every company is also in the sortable table below, which is
-				the keyboard and screen-reader route.
-			</p>
+			{#if !query.trim() && shown < sorted.length}
+				<button type="button" class="more-btn" onclick={() => (shown = sorted.length)}>
+					Show all {sorted.length} companies
+				</button>
+			{/if}
 		</aside>
 	</div>
-
-	<section class="table-section">
-		<h2 class="display table-h2">All {data.count} companies</h2>
-		<p class="table-lead">
-			Bars use the full −100…+100 scale with 0 in the middle, so this list is the unzoomed
-			reference.
-		</p>
-
-		<div role="group" aria-label="Sort companies" class="sort-group">
-			{#each sorts as s (s.id)}
-				<button
-					type="button"
-					class="zoom-btn"
-					class:on={sort === s.id}
-					aria-pressed={sort === s.id}
-					onclick={() => (sort = s.id)}
-				>
-					{s.label}
-				</button>
-			{/each}
-		</div>
-
-		<div class="table-scroll">
-			<table class="co-table">
-				<thead>
-					<tr>
-						<th scope="col">#</th>
-						<th scope="col">Company</th>
-						<th scope="col">Economy</th>
-						<th scope="col">Personal choices</th>
-						<th scope="col">Mapped</th>
-						<th scope="col">Lawmakers</th>
-						<th scope="col"><span class="sr-only">Show on map</span></th>
-					</tr>
-				</thead>
-				<tbody>
-					{#each sorted.slice(0, shown) as c, i (c.entity_id)}
-						<tr class:is-pinned={highlighted?.entity_id === c.entity_id}>
-							<td class="num">{i + 1}</td>
-							<td>
-								<a href="/e/{c.slug}">{c.name}</a>
-								{#if highlighted?.entity_id === c.entity_id}
-									<span class="mono-chip" aria-hidden="true">{monogram(c.name)}</span>
-								{/if}
-							</td>
-							<td>
-								<span class="bar" aria-hidden="true">
-									<span class="bar-zero"></span>
-									<span
-										class="bar-fill"
-										style="left: {barLeft(c.economy)}%; width: {barWidth(c.economy)}%"
-									></span>
-								</span>
-								<span class="val"
-									>{signed(c.economy)}
-									<span class="muted-13">±{Math.round(c.economy_sd ?? 0)}</span></span
-								>
-							</td>
-							<td>
-								<span class="bar" aria-hidden="true">
-									<span class="bar-zero"></span>
-									<span
-										class="bar-fill"
-										style="left: {barLeft(c.choices)}%; width: {barWidth(c.choices)}%"
-									></span>
-								</span>
-								<span class="val"
-									>{signed(c.choices)}
-									<span class="muted-13">±{Math.round(c.choices_sd ?? 0)}</span></span
-								>
-							</td>
-							<td class="num">{money(c.dollars_mapped ?? 0)}</td>
-							<td class="num">{c.recipients ?? 0}</td>
-							<td>
-								<button
-									type="button"
-									class="locate"
-									aria-label="Show {c.name} on the map"
-									onclick={() => locate(c)}
-								>
-									Locate
-								</button>
-							</td>
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-		</div>
-
-		{#if shown < sorted.length}
-			<button type="button" class="more-btn" onclick={() => (shown += 50)}>
-				Show 50 more of {sorted.length}
-			</button>
-		{/if}
-	</section>
 
 	<p class="footnote">
 		Only companies with a registered federal corporate PAC can appear here. Foreign-owned companies
@@ -693,53 +601,12 @@
 		font-weight: 800;
 	}
 
-	.mono-badge.small {
-		width: 30px;
-		height: 30px;
-		font-size: 12px;
-		border-radius: 8px;
-	}
 
-	.controls {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 14px 20px;
-		align-items: flex-end;
-		margin-bottom: 14px;
-	}
 
-	.search {
-		display: flex;
-		flex-direction: column;
-		gap: 6px;
-		flex: 1 1 260px;
-		font-size: 13px;
-		font-weight: 600;
-		color: var(--muted);
-	}
 
-	.search input {
-		padding: 10px 12px;
-		border: 2px solid var(--ink);
-		border-radius: 10px;
-		background: var(--card);
-		font: inherit;
-		font-size: 15px;
-		font-weight: 400;
-		color: var(--ink);
-		min-width: 0;
-	}
 
 	.zoom-group,
-	.sort-group {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 6px;
-	}
 
-	.sort-group {
-		margin-bottom: 12px;
-	}
 
 	.zoom-btn {
 		min-height: 40px;
@@ -776,24 +643,7 @@
 		accent-color: var(--orange);
 	}
 
-	.matches {
-		list-style: none;
-		padding: 0;
-		margin: 0 0 14px;
-		display: flex;
-		flex-wrap: wrap;
-		gap: 6px;
-	}
 
-	.matches button {
-		border: 1.5px solid var(--line);
-		background: var(--card);
-		border-radius: 999px;
-		padding: 6px 12px;
-		font-size: 14px;
-		color: var(--ink);
-		cursor: pointer;
-	}
 
 	.view-note {
 		margin: 0 0 18px;
@@ -811,12 +661,6 @@
 		border-color: var(--mustard);
 	}
 
-	.map-row {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 28px;
-		align-items: flex-start;
-	}
 
 	.plot-col {
 		flex: 999 1 560px;
@@ -1057,101 +901,21 @@
 		white-space: nowrap;
 	}
 
-	.side {
-		flex: 1 1 280px;
-		min-width: 0;
-		display: flex;
-		flex-direction: column;
-		gap: 14px;
-	}
 
-	.detail-card {
-		border: 2px solid var(--ink);
-		border-radius: 12px;
-		background: var(--card);
-		box-shadow: 4px 4px 0 var(--ink);
-		padding: 14px;
-	}
 
-	.detail-card.empty {
-		border-style: dashed;
-		box-shadow: none;
-		color: var(--muted);
-	}
 
-	.detail-head {
-		display: flex;
-		align-items: center;
-		gap: 10px;
-		margin-bottom: 10px;
-	}
 
-	.detail-name {
-		font-weight: 800;
-		font-size: 16px;
-		color: var(--ink);
-	}
 
-	.detail-dl {
-		margin: 0 0 10px;
-		display: flex;
-		flex-direction: column;
-		gap: 6px;
-	}
 
-	.detail-dl > div {
-		display: flex;
-		justify-content: space-between;
-		gap: 10px;
-		font-size: 14px;
-		border-bottom: 1px dotted var(--line);
-		padding-bottom: 4px;
-	}
 
-	.detail-dl dt {
-		color: var(--muted);
-	}
 
-	.detail-dl dd {
-		margin: 0;
-		font-weight: 700;
-	}
 
-	.detail-note {
-		font-size: 12px;
-		line-height: 1.5;
-		color: var(--muted);
-		margin: 0;
-	}
 
-	.legend {
-		display: flex;
-		flex-direction: column;
-		gap: 7px;
-		font-size: 12px;
-		color: var(--ink-2);
-		border: 1.5px solid var(--line);
-		border-radius: 10px;
-		padding: 12px;
-		background: var(--card);
-	}
 
-	.legend span {
-		display: flex;
-		align-items: center;
-		gap: 8px;
-	}
 
 	.lg-size,
 	.lg-shade,
-	.lg-ell,
-	.lg-hollow {
-		flex: none;
-		width: 14px;
-		height: 14px;
-		border-radius: 50%;
-	}
-
+	
 	.lg-size {
 		background: var(--ink-2);
 		opacity: 0.75;
@@ -1163,150 +927,26 @@
 		opacity: 0.35;
 	}
 
-	.lg-ell {
-		border: 1px solid var(--control);
-	}
 
-	.lg-hollow {
-		border: 1.5px solid var(--control);
-	}
 
-	.lg-count {
-		flex: none;
-		padding: 1px 6px;
-		font-size: 10px;
-		font-weight: 700;
-		border: 1.5px solid var(--line);
-		border-radius: 999px;
-		background: var(--paper);
-	}
 
-	.kbd-note {
-		font-size: 12px;
-		line-height: 1.5;
-		color: var(--muted);
-		margin: 0;
-	}
 
-	.table-section {
-		margin-top: 36px;
-	}
 
-	.table-h2 {
-		font-size: 26px;
-		margin: 0 0 4px;
-	}
 
-	.table-lead {
-		font-size: 13px;
-		color: var(--muted);
-		margin: 0 0 12px;
-	}
 
-	.table-scroll {
-		overflow-x: auto;
-		border: 2px solid var(--ink);
-		border-radius: 10px;
-		background: var(--card);
-	}
 
-	.co-table {
-		width: 100%;
-		border-collapse: collapse;
-		font-size: 14px;
-		min-width: 720px;
-	}
 
-	.co-table th {
-		text-align: left;
-		font-size: 12px;
-		text-transform: uppercase;
-		letter-spacing: 0.04em;
-		color: var(--muted);
-		padding: 10px;
-		border-bottom: 2px solid var(--ink);
-		white-space: nowrap;
-	}
 
-	.co-table td {
-		padding: 9px 10px;
-		border-bottom: 1px solid var(--line-soft);
-		vertical-align: middle;
-	}
 
-	.co-table tr.is-pinned {
-		background: var(--selected-soft);
-	}
 
-	.co-table td.num {
-		text-align: right;
-		font-variant-numeric: tabular-nums;
-		white-space: nowrap;
-	}
 
-	.co-table a {
-		font-weight: 600;
-		color: var(--ink);
-	}
 
-	.mono-chip {
-		margin-left: 6px;
-		padding: 0 5px;
-		border-radius: 5px;
-		border: 1.5px solid var(--ink);
-		background: var(--mustard);
-		font-size: 10px;
-		font-weight: 800;
-	}
 
-	.bar {
-		position: relative;
-		display: block;
-		width: 110px;
-		height: 7px;
-		background: var(--fill);
-		border-radius: 3px;
-		margin-bottom: 3px;
-	}
 
-	.bar-zero {
-		position: absolute;
-		left: 50%;
-		top: -2px;
-		bottom: -2px;
-		width: 1.5px;
-		background: var(--control);
-	}
 
-	.bar-fill {
-		position: absolute;
-		top: 0;
-		bottom: 0;
-		background: var(--orange-2);
-		border-radius: 3px;
-	}
 
-	.val {
-		font-size: 12px;
-		font-variant-numeric: tabular-nums;
-		white-space: nowrap;
-	}
 
-	.locate {
-		border: 1.5px solid var(--ink);
-		background: var(--card);
-		border-radius: 999px;
-		padding: 5px 12px;
-		font-size: 12px;
-		font-weight: 700;
-		color: var(--ink);
-		cursor: pointer;
-		white-space: nowrap;
-	}
 
-	.locate:hover {
-		background: var(--selected-soft);
-	}
 
 	.more-btn {
 		margin-top: 12px;
@@ -1340,6 +980,256 @@
 		clip: rect(0, 0, 0, 0);
 		white-space: nowrap;
 		border: 0;
+	}
+
+	.page-head {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 16px 24px;
+		align-items: flex-start;
+		justify-content: space-between;
+		margin-bottom: 18px;
+	}
+
+	.eyebrow {
+		font-size: 14px;
+		font-weight: 700;
+		letter-spacing: 0.12em;
+		text-transform: uppercase;
+		color: var(--orange);
+		margin-bottom: 10px;
+	}
+
+	.quiz-cta {
+		flex: none;
+		padding: 10px 18px;
+		border-radius: 999px;
+		border: 2px solid var(--ink);
+		background: var(--orange);
+		color: var(--orange-ink);
+		box-shadow: 2px 2px 0 var(--ink);
+		font-weight: 700;
+		font-size: 14px;
+		text-decoration: none;
+	}
+
+	.map-card {
+		display: flex;
+		flex-wrap: wrap;
+		background: var(--card);
+		border: 2.5px solid var(--ink);
+		border-radius: 26px;
+		box-shadow: 6px 6px 0 var(--mustard);
+		overflow: hidden;
+	}
+
+	.plot-col {
+		flex: 999 1 560px;
+		min-width: 0;
+		padding: 20px;
+	}
+
+	.chart-h2 {
+		font-size: 15px;
+		font-weight: 700;
+		margin: 0 0 12px;
+		color: var(--ink-2);
+	}
+
+	.legend-row,
+	.zoom-row {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px 16px;
+		margin-bottom: 10px;
+		font-size: 12px;
+		color: var(--ink-2);
+	}
+
+	.legend-row > span {
+		display: inline-flex;
+		align-items: center;
+		gap: 7px;
+	}
+
+	.zoom-label {
+		font-size: 12px;
+		font-weight: 700;
+		color: var(--muted);
+	}
+
+	.lg-pin {
+		width: 13px;
+		height: 13px;
+		border-radius: 50%;
+		border: 3px solid var(--orange);
+		box-sizing: border-box;
+	}
+
+	.side {
+		flex: 1 1 320px;
+		min-width: 0;
+		border-left: 2px solid var(--ink);
+		display: flex;
+		flex-direction: column;
+		background: var(--paper);
+	}
+
+	.side-head {
+		padding: 16px;
+		border-bottom: 1.5px solid var(--line);
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+	}
+
+	.side-h2 {
+		font-size: 20px;
+		margin: 0;
+	}
+
+	.side-search {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		border: 2px solid var(--ink);
+		border-radius: 10px;
+		background: var(--card);
+		padding: 0 10px;
+		color: var(--muted);
+	}
+
+	.side-search input {
+		flex: 1;
+		min-width: 0;
+		border: none;
+		background: transparent;
+		padding: 9px 0;
+		font: inherit;
+		font-size: 14px;
+		color: var(--ink);
+	}
+
+	.side-search input:focus {
+		outline: none;
+	}
+
+	.side-sort {
+		font-size: 13px;
+		font-weight: 600;
+		color: var(--muted);
+		display: flex;
+		align-items: center;
+		gap: 6px;
+	}
+
+	.side-sort select {
+		flex: 1;
+		min-width: 0;
+		border: 1.5px solid var(--control);
+		border-radius: 8px;
+		background: var(--card);
+		padding: 6px 8px;
+		font: inherit;
+		font-size: 13px;
+		font-weight: 700;
+		color: var(--ink);
+	}
+
+	.side-rows {
+		flex: 1;
+		overflow-y: auto;
+		max-height: 620px;
+	}
+
+	.row {
+		display: flex;
+		align-items: flex-start;
+		gap: 10px;
+		padding: 10px 14px;
+		border-bottom: 1px solid var(--line-soft);
+	}
+
+	.row.is-pin {
+		background: var(--selected-soft);
+	}
+
+	.row-dot {
+		flex: none;
+		margin-top: 5px;
+		width: 9px;
+		height: 9px;
+		border-radius: 50%;
+		background: var(--ink-2);
+		opacity: 0.7;
+	}
+
+	.row-dot.pin {
+		background: var(--orange);
+		opacity: 1;
+		box-shadow: 0 0 0 2.5px var(--orange-soft);
+	}
+
+	.row-main {
+		flex: 1;
+		min-width: 0;
+	}
+
+	.row-main a {
+		font-weight: 700;
+		font-size: 14px;
+		color: var(--ink);
+	}
+
+	.row-meta {
+		font-size: 12px;
+		color: var(--muted);
+		font-variant-numeric: tabular-nums;
+	}
+
+	.row-locate {
+		flex: none;
+		width: 30px;
+		height: 30px;
+		border-radius: 50%;
+		border: 1.5px solid var(--control);
+		background: var(--card);
+		color: var(--ink-2);
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		cursor: pointer;
+	}
+
+	.row-locate:hover {
+		background: var(--selected-soft);
+		color: var(--ink);
+	}
+
+	.row-empty {
+		padding: 16px;
+		font-size: 13px;
+		color: var(--muted);
+		margin: 0;
+	}
+
+	.axis-eg {
+		font-weight: 400;
+		font-size: 11px;
+		color: var(--muted);
+		margin-top: 2px;
+	}
+
+	.axis-bottom .right {
+		text-align: right;
+	}
+
+	@media (max-width: 880px) {
+		.side {
+			border-left: 0;
+			border-top: 2px solid var(--ink);
+		}
 	}
 
 	@media (max-width: 640px) {
