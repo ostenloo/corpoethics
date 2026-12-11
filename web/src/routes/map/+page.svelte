@@ -63,14 +63,69 @@
 
 	const MIN_ZOOM = 0.2;
 
+	// Pan offset in data units. Only meaningful once zoomed in, since at fit or wider
+	// the whole field is already on screen.
+	let panX = $state(0);
+	let panY = $state(0);
+	let plotEl = $state<HTMLElement | null>(null);
+
 	const bounds = $derived.by(() => {
 		const f = fitBounds;
-		const cx = (f.x0 + f.x1) / 2;
-		const cy = (f.y0 + f.y1) / 2;
 		const hx = ((f.x1 - f.x0) / 2) * zoom;
 		const hy = ((f.y1 - f.y0) / 2) * zoom;
+		// Clamp panning to the slack zooming in created, so the view can cross the
+		// data but never wander off into empty space.
+		const mx = Math.max(0, (f.x1 - f.x0) / 2 - hx);
+		const my = Math.max(0, (f.y1 - f.y0) / 2 - hy);
+		const cx = (f.x0 + f.x1) / 2 + Math.max(-mx, Math.min(mx, panX));
+		const cy = (f.y0 + f.y1) / 2 + Math.max(-my, Math.min(my, panY));
 		return { x0: cx - hx, x1: cx + hx, y0: cy - hy, y1: cy + hy };
 	});
+
+	const canPan = $derived(zoom < 0.999);
+
+	// ── panning ──────────────────────────────────────────────────────────────
+	let dragging = $state(false);
+	let dragFrom: { x: number; y: number; px: number; py: number } | null = null;
+
+	function unitsPerPixel() {
+		const b = bounds;
+		const r = plotEl?.getBoundingClientRect();
+		if (!r || r.width === 0 || r.height === 0) return { ux: 0, uy: 0 };
+		return { ux: (b.x1 - b.x0) / r.width, uy: (b.y1 - b.y0) / r.height };
+	}
+
+	function onPointerDown(e: PointerEvent) {
+		if (!canPan || e.button !== 0) return;
+		dragging = true;
+		dragFrom = { x: e.clientX, y: e.clientY, px: panX, py: panY };
+		(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+	}
+
+	function onPointerMove(e: PointerEvent) {
+		if (!dragging || !dragFrom) return;
+		const { ux, uy } = unitsPerPixel();
+		// Drag right moves the window left, so the field follows the cursor.
+		panX = dragFrom.px - (e.clientX - dragFrom.x) * ux;
+		panY = dragFrom.py + (e.clientY - dragFrom.y) * uy;
+	}
+
+	function onPointerUp(e: PointerEvent) {
+		if (!dragging) return;
+		dragging = false;
+		dragFrom = null;
+		(e.currentTarget as HTMLElement).releasePointerCapture?.(e.pointerId);
+	}
+
+	// The wheel is only taken over once zoomed in. At fit the whole field is already
+	// visible, so swallowing the wheel would trap the page scroll for no benefit.
+	function onWheel(e: WheelEvent) {
+		if (!canPan) return;
+		e.preventDefault();
+		const { ux, uy } = unitsPerPixel();
+		panX += e.deltaX * ux;
+		panY -= e.deltaY * uy;
+	}
 
 	const atFit = $derived(Math.abs(zoom - 1) < 0.001);
 	const canZoomIn = $derived(zoom > MIN_ZOOM + 0.001);
@@ -86,6 +141,8 @@
 
 	function zoomFit() {
 		zoom = 1;
+		panX = 0;
+		panY = 0;
 	}
 
 	const note = $derived.by(() => {
@@ -107,7 +164,7 @@
 		}
 		return {
 			title: 'Zoomed in.',
-			text: `${span}. Companies outside the window are pinned to the edge as hollow dots. Press the fit button to return.`,
+			text: `${span}. Drag or scroll the plot to move around; companies outside the window are pinned to the edge as hollow dots. Press the fit button to return.`,
 			warn: true
 		};
 	});
@@ -432,14 +489,22 @@
 				<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 				<div
 					class="plot-box"
+					class:pannable={canPan}
+					class:dragging
 					id="the-plot"
+					bind:this={plotEl}
 					data-testid="public-alignment-plot"
 					role="img"
-					aria-label="Scatter plot of {data.count} companies by economy and personal-choices score. The sortable table below lists every company."
+					aria-label="Scatter plot of {data.count} companies by economy and personal-choices score. The company list beside the plot names every one of them."
 					onmouseover={onPlotHover}
 					onmouseout={() => (activeId = null)}
 					onfocusin={onPlotHover}
 					onfocusout={() => (activeId = null)}
+					onpointerdown={onPointerDown}
+					onpointermove={onPointerMove}
+					onpointerup={onPointerUp}
+					onpointercancel={onPointerUp}
+					onwheel={onWheel}
 				>
 					{#each cells as k (k.k)}
 						<div
@@ -813,6 +878,15 @@
 		border-radius: 6px;
 		box-shadow: 4px 4px 0 var(--ink);
 		overflow: hidden;
+	}
+
+	.plot-box.pannable {
+		cursor: grab;
+		touch-action: none;
+	}
+
+	.plot-box.dragging {
+		cursor: grabbing;
 	}
 
 	.cell {

@@ -366,6 +366,24 @@ test.describe('Corpoethics v3 quiz, report, map & redesign', () => {
 		await page.getByRole('button', { name: 'Zoom in' }).click();
 		await expect(page.getByText('Zoomed in.')).toBeVisible();
 		await expect(fitBtn).toHaveAttribute('aria-pressed', 'false');
+
+		// Zoomed in, the plot can be dragged. The tick labels move because the axis
+		// window moved, which is the observable effect of panning.
+		const plotBox = page.getByTestId('public-alignment-plot');
+		await expect(plotBox).toHaveClass(/pannable/);
+		const ticksBefore = await page.locator('.x-ticks span').first().textContent();
+		const box = await plotBox.boundingBox();
+		await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
+		await page.mouse.down();
+		await page.mouse.move(box!.x + box!.width / 2 - 120, box!.y + box!.height / 2, { steps: 8 });
+		await page.mouse.up();
+		await expect
+			.poll(async () => page.locator('.x-ticks span').first().textContent())
+			.not.toBe(ticksBefore);
+
+		// Fit resets the pan as well as the zoom.
+		await fitBtn.click();
+		await expect(plotBox).not.toHaveClass(/pannable/);
 		await page.getByRole('button', { name: 'Zoom out' }).click();
 		await page.getByRole('button', { name: 'Zoom out' }).click();
 		await expect(page.getByText('Zoomed out.')).toBeVisible();
