@@ -118,6 +118,10 @@ The politics step shows one row per statement with five scale buttons (Strongly 
 
 **Axes** (never labeled left/right in the UI):
 
+> **Superseded 2026-12-11 by `docs/spec-v4.md` §3A (D8):** both axes were reoriented so
+> that positive means *more* government. The two lines below describe the old
+> orientation and are kept only as a record.
+
 - **Economy** (x): −100 = *More active government*, +100 = *More market-led*.
 - **Personal choices** (y): +100 = *Fewer government rules on personal choices*, −100 = *More government rules on personal choices*.
 
