@@ -763,6 +763,47 @@ const server = http.createServer(async (req, res) => {
 			return send(res, 200, buildReport(prof));
 		}
 		if (req.method === 'GET' && sub === '/map') {
+			// The fixtures return a hand-written payload so the placed/unplaced split is
+			// exact, rather than depending on how buildReport happens to score things.
+			if (id === FIXTURE_PLACED || id === FIXTURE_EMPTY) {
+				const placed = id === FIXTURE_PLACED;
+				return send(
+					res,
+					200,
+					env({
+						profile_id: id,
+						mode: 'both',
+						has_political_position: true,
+						you: { economy: 8, choices: -6, answered_economy: 2, answered_choices: 2 },
+						products: [
+							{
+								id: 'p1',
+								label: placed ? 'Morningside Coffee' : 'Lumen X2',
+								owner: placed
+									? '22222222-2222-4222-8222-222222222222'
+									: '66666666-6666-4666-8666-666666666666',
+								alternatives: []
+							}
+						],
+						companies: [
+							{
+								entity_id: placed
+									? '22222222-2222-4222-8222-222222222222'
+									: '66666666-6666-4666-8666-666666666666',
+								slug: placed ? 'halvard-group' : 'northwind-mobile',
+								name: placed ? 'Halvard Group' : 'Northwind Mobile',
+								kind: 'owner',
+								product: placed ? 'Morningside Coffee' : 'Lumen X2',
+								economy: placed ? 42 : null,
+								choices: placed ? -18 : null,
+								distance: placed ? 12 : null,
+								values: 70,
+								placed
+							}
+						]
+					})
+				);
+			}
 			return send(res, 200, buildMap(prof));
 		}
 		if (sub === '') {

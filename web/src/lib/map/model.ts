@@ -319,7 +319,9 @@ const ACRONYMS = new Set([
 	'AT&T', 'UPS', 'UBS', 'IBM', '3M', 'CVS', 'HP', 'GE', 'PNC', 'BNY', 'USAA', 'KPMG',
 	'EY', 'PWC', 'AIG', 'BP', 'GM', 'JPMORGAN', 'NRG', 'CSX', 'TJX', 'DTE', 'PPG', 'PPL'
 ]);
-const SUFFIXES = /[,.]?\s+(CO|CORP|INC|LLC|LLP|LP|COMPANY|CORPORATION|HOLDINGS?|GROUP)\.?$/i;
+// Deliberately excludes GROUP and HOLDINGS: in "Halvard Group" or "Lumen Holdings"
+// those are part of the name, not a legal-form suffix.
+const SUFFIXES = /[,.]?\s+(CO|CORP|INC|LLC|LLP|LP|COMPANY|CORPORATION)\.?$/i;
 
 export function displayName(name: string): string {
 	let out = name.trim();

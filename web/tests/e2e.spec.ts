@@ -120,7 +120,7 @@ test.describe('Corpoethics v3 quiz, report, map & redesign', () => {
 		await expect(page.getByText('Fit = values match × 0% + political closeness × 100%')).toBeVisible();
 
 		// The report's own map is now a layer on the public map (spec-v4 D1).
-		await page.getByRole('link', { name: /alignment map/i }).click();
+		await page.getByRole('link', { name: 'Your alignment map', exact: true }).click();
 		await expect(page).toHaveURL(/\/map\?report=[0-9a-f-]+/);
 		await expect(page.getByTestId('map-dot-you')).toBeVisible();
 
@@ -538,13 +538,12 @@ test.describe('Corpoethics v3 quiz, report, map & redesign', () => {
 		const before = await page.evaluate(() => window.scrollY);
 		const box = await plot.boundingBox();
 		await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
-		await page.mouse.wheel(0, -200, { ctrlKey: true } as never).catch(async () => {
-			await page.evaluate(() => {
-				const el = document.querySelector('[data-testid="public-alignment-plot"]')!;
-				el.dispatchEvent(
-					new WheelEvent('wheel', { deltaY: -200, ctrlKey: true, bubbles: true, cancelable: true })
-				);
-			});
+		// page.mouse.wheel cannot send ctrlKey, so dispatch the event the browser would.
+		await page.evaluate(() => {
+			const el = document.querySelector('[data-testid="public-alignment-plot"]')!;
+			el.dispatchEvent(
+				new WheelEvent('wheel', { deltaY: -200, ctrlKey: true, bubbles: true, cancelable: true })
+			);
 		});
 		await expect(page.getByText('Axes are fitted to the data.')).toHaveCount(0);
 		expect(await page.evaluate(() => window.scrollY)).toBe(before);
