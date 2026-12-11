@@ -372,6 +372,9 @@ test.describe('Corpoethics v3 quiz, report, map & redesign', () => {
 		const plotBox = page.getByTestId('public-alignment-plot');
 		await expect(plotBox).toHaveClass(/pannable/);
 		const ticksBefore = await page.locator('.x-ticks span').first().textContent();
+		// The plot sits below the fold at this viewport; without scrolling it into
+		// view the synthetic mouse moves land outside the window entirely.
+		await plotBox.scrollIntoViewIfNeeded();
 		const box = await plotBox.boundingBox();
 		await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
 		await page.mouse.down();
