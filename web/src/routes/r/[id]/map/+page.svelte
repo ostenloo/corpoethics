@@ -71,6 +71,74 @@
 		[...placedDots].sort((a, b) => (a.distance ?? 9999) - (b.distance ?? 9999))
 	);
 
+	// ── backdrop ─────────────────────────────────────────────────────────────
+	// Every placed company in the database, drawn faintly behind the reader's own.
+	// Across six real reports only 3 of 47 of a reader's companies could be placed
+	// and two reports plotted nothing at all, so without this the page is blank and
+	// reads as broken rather than as a finding.
+	const allCompanies = $derived(data.allCompanies ?? []);
+
+	const mineIds = $derived(new Set(companies.map((c) => c.entity_id)));
+
+	const backdrop = $derived(
+		allCompanies.filter((c) => !mineIds.has(c.entity_id))
+	);
+
+	const maxDollars = $derived(Math.max(1, ...allCompanies.map((c) => c.dollars_mapped ?? 0)));
+
+	function backdropSize(c: { dollars_mapped?: number }): number {
+		return 4 + Math.sqrt((c.dollars_mapped ?? 0) / maxDollars) * 8;
+	}
+
+	// Density shading, so a cluster of 150 does not read like a cluster of 15.
+	const CELLS = 12;
+	const backdropCells = $derived.by(() => {
+		const counts = new Map<string, number>();
+		for (const c of allCompanies) {
+			const cx = Math.min(CELLS - 1, Math.floor(((c.economy + 100) / 200) * CELLS));
+			const cy = Math.min(CELLS - 1, Math.floor(((100 - c.choices) / 200) * CELLS));
+			const k = `${cx}:${cy}`;
+			counts.set(k, (counts.get(k) ?? 0) + 1);
+		}
+		const max = Math.max(1, ...counts.values());
+		return [...counts].map(([k, n]) => {
+			const [cx, cy] = k.split(':').map(Number);
+			return {
+				k,
+				l: (cx / CELLS) * 100,
+				t: (cy / CELLS) * 100,
+				w: 100 / CELLS,
+				h: 100 / CELLS,
+				op: 0.05 + (n / max) * 0.22
+			};
+		});
+	});
+
+	// When few or none of the reader's own companies are placed, the nearest placed
+	// companies to them are still a real answer to "who stands where I do".
+	const nearestToYou = $derived.by(() => {
+		if (!map.has_political_position) return [];
+		const ye = map.you?.economy ?? 0;
+		const yc = map.you?.choices ?? 0;
+		return backdrop
+			.map((c) => ({
+				c,
+				d: Math.round(Math.hypot(c.economy - ye, c.choices - yc))
+			}))
+			.sort((a, b) => a.d - b.d)
+			.slice(0, 3);
+	});
+
+	const placedCount = $derived(companies.filter((c) => c.placed).length);
+	const ownerCount = $derived(companies.filter((c) => c.kind === 'owner').length);
+	const altCount = $derived(companies.filter((c) => c.kind === 'alternative').length);
+
+	// "Not enough political money" overclaims: it implies the company spends nothing.
+	// What we actually know is that no federal corporate PAC is on record.
+	function unplacedReason(): string {
+		return 'no federal corporate PAC on record';
+	}
+
 	const youX = $derived(map.you?.economy ?? 0);
 	const youY = $derived(map.you?.choices ?? 0);
 	const youAnswered = $derived(
@@ -229,6 +297,25 @@
 						</div>
 
 						<div class="plot-box" data-testid="alignment-plot">
+							<!-- Every placed company, faint, so the plot is never empty -->
+							{#each backdropCells as k (k.k)}
+								<div
+									class="bd-cell"
+									aria-hidden="true"
+									style="left: {k.l}%; top: {k.t}%; width: {k.w}%; height: {k.h}%; opacity: {k.op}"
+								></div>
+							{/each}
+							{#each backdrop as c (c.entity_id)}
+								{@const s = backdropSize(c)}
+								<span
+									class="bd-dot"
+									aria-hidden="true"
+									title="{c.name} · economy {signed(c.economy)}, choices {signed(c.choices)}"
+									style="left: {pct(c.economy)}; bottom: {pct(c.choices)}; width: {s}px; height: {s}px; margin: 0 0 {-s /
+										2}px {-s / 2}px"
+								></span>
+							{/each}
+
 							<!-- Gridlines every 50, darker 0 lines -->
 							<div aria-hidden="true" class="grid-h" style="top: 25%"></div>
 							<div aria-hidden="true" class="grid-h zero" style="top: 50%"></div>
@@ -471,7 +558,9 @@
 							<a href="/e/{c.slug || c.entity_id}" class="rank-name">{c.name}</a>
 							<span class="dist-pill">—</span>
 							<span class="rank-sub">
-								<span class="sub-text">Not enough political money to place</span>
+								<span class="sub-text">
+									{c.kind === 'owner' ? 'Makes your' : 'Swap for'} {c.product} · {unplacedReason()}
+								</span>
 							</span>
 						</li>
 					{/each}
@@ -480,12 +569,82 @@
 						<li class="empty-rank">Select a product above to see its companies.</li>
 					{/if}
 				</ol>
+
+				{#if nearestToYou.length > 0}
+					<!-- When few or none of the reader's own companies can be placed, the
+					     companies nearest to them are still a real answer. -->
+					<div class="near-head">
+						<span>Nearest on the map</span>
+						<span class="near-tag">Not yours</span>
+					</div>
+					<ol class="rank-list near-list" data-testid="map-nearest">
+						{#each nearestToYou as n (n.c.entity_id)}
+							<li class="rank-row">
+								<span class="bd-mark" aria-hidden="true"></span>
+								<a href="/e/{n.c.slug}" class="rank-name">{n.c.name}</a>
+								<span class="dist-pill">{n.d} pts</span>
+								<span class="rank-sub">
+									<span class="sub-text">
+										Economy {signed(n.c.economy)} · choices {signed(n.c.choices)}
+									</span>
+								</span>
+							</li>
+						{/each}
+					</ol>
+				{/if}
 			</div>
 		</section>
 	{/if}
 </main>
 
 <style>
+
+	.bd-cell {
+		position: absolute;
+		background: var(--control);
+		pointer-events: none;
+	}
+
+	.bd-dot {
+		position: absolute;
+		border-radius: 50%;
+		background: var(--control);
+		opacity: 0.3;
+		pointer-events: none;
+	}
+
+	.bd-mark {
+		width: 9px;
+		height: 9px;
+		border-radius: 50%;
+		background: var(--control);
+		opacity: 0.55;
+		justify-self: center;
+	}
+
+	.near-head {
+		display: flex;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 8px;
+		margin-top: 14px;
+		padding-top: 12px;
+		border-top: 1.5px solid var(--line);
+		font-size: 11px;
+		font-weight: 800;
+		letter-spacing: 0.08em;
+		text-transform: uppercase;
+		color: var(--muted);
+	}
+
+	.near-tag {
+		font-weight: 700;
+		color: var(--control);
+	}
+
+	.near-list {
+		margin-top: 6px;
+	}
 	.map-main {
 		padding-top: 32px;
 		padding-bottom: 64px;
