@@ -119,40 +119,10 @@ test.describe('Corpoethics v3 quiz, report, map & redesign', () => {
 		await page.getByRole('radio', { name: 'All politics' }).click();
 		await expect(page.getByText('Fit = values match × 0% + political closeness × 100%')).toBeVisible();
 
-		// Open this report's own map. The navbar also carries an "Alignment map" link
-		// to the public one, so the name has to be the specific one.
-		await page.getByRole('link', { name: 'Your alignment map', exact: true }).click();
-		await expect(page).toHaveURL(/\/r\/[0-9a-f-]+\/map$/);
-
-		// Square plot check at 1280px
-		const plotBox = await page.getByTestId('alignment-plot').boundingBox();
-		expect(plotBox).not.toBeNull();
-		expect(Math.abs(plotBox!.width - plotBox!.height)).toBeLessThanOrEqual(2);
-
-		// List panel height matches chart card height at 1280px
-		const chartColBox = await page.locator('.chart-col').boundingBox();
-		const listColBox = await page.getByTestId('alignment-list-panel').boundingBox();
-		expect(chartColBox).not.toBeNull();
-		expect(listColBox).not.toBeNull();
-		expect(Math.abs(chartColBox!.height - listColBox!.height)).toBeLessThanOrEqual(4);
-
-		// Hover owner dot -> tooltip and dashed link line appear
-		const halvardDot = page.getByTestId('map-dot-22222222-2222-4222-8222-222222222222');
-		await halvardDot.hover();
-		await expect(page.getByTestId('map-tooltip')).toBeVisible();
-		await expect(page.getByTestId('map-link-line')).toHaveCount(1);
-
-		// Filter dropdown updates marks & ranked list immediately
-		await page.getByRole('button', { name: /Products:/i }).click();
-		await page.getByRole('menuitemcheckbox', { name: 'Lumen X2' }).click();
-		await expect(page.getByTestId('map-dot-55555555-5555-4555-8555-555555555555')).toHaveCount(0);
-		await expect(page.getByRole('button', { name: /Products: Morningside Coffee/i })).toBeVisible();
-
-		// Check square plot at mobile 390px too
-		await page.setViewportSize({ width: 390, height: 844 });
-		const mobilePlotBox = await page.getByTestId('alignment-plot').boundingBox();
-		expect(mobilePlotBox).not.toBeNull();
-		expect(Math.abs(mobilePlotBox!.width - mobilePlotBox!.height)).toBeLessThanOrEqual(2);
+		// The report's own map is now a layer on the public map (spec-v4 D1).
+		await page.getByRole('link', { name: /alignment map/i }).click();
+		await expect(page).toHaveURL(/\/map\?report=[0-9a-f-]+/);
+		await expect(page.getByTestId('map-dot-you')).toBeVisible();
 
 		// Return to report, edit answers (change length to Medium), save
 		await page.setViewportSize({ width: 1280, height: 900 });
@@ -470,5 +440,124 @@ test.describe('Corpoethics v3 quiz, report, map & redesign', () => {
 		await page.setViewportSize({ width: 390, height: 844 });
 		const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
 		expect(overflow).toBeLessThanOrEqual(0);
+	});
+	test('report is a layer on the public map, not a page of its own', async ({ page }) => {
+		const PLACED = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa';
+		const EMPTY = 'bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb';
+
+		// /r/<id>/map is gone; it redirects into the merged map.
+		const res = await page.goto(`/r/${PLACED}/map`);
+		expect(res?.status()).toBe(200);
+		await expect(page).toHaveURL(new RegExp(`/map\\?report=${PLACED}$`));
+
+		// The reader is on the map, and the banner links back to their report.
+		await expect(page.getByTestId('map-dot-you')).toBeVisible();
+		await expect(page.getByRole('link', { name: '← Back to your report' })).toHaveAttribute(
+			'href',
+			`/r/${PLACED}`
+		);
+		await expect(page.getByRole('link', { name: 'View without your report' })).toBeVisible();
+
+		// Sharing a ?report= URL shares a political position, so it must never be
+		// publicly cacheable.
+		const headers = res?.headers() ?? {};
+		expect(headers['cache-control']).toContain('no-store');
+
+		// Zero of the reader's companies placed is the common case: the page still
+		// renders, says so, and sorts the list by closeness.
+		await page.goto(`/map?report=${EMPTY}`);
+		await expect(page.getByTestId('map-dot-you')).toBeVisible();
+		await expect(page.getByTestId('map-report-count')).toContainText('no federal corporate PAC');
+		await expect(page.getByTestId('map-company-list').getByRole('combobox')).toHaveValue('near');
+		await expect(page.getByTestId('map-company-list').locator('.dist-pill').first()).toBeVisible();
+
+		// A bad report id is a bad link, not a broken map.
+		await page.goto('/map?report=not-a-uuid');
+		await expect(page.getByTestId('map-report-missing')).toBeVisible();
+		await expect(page.getByTestId('public-alignment-plot')).toBeVisible();
+
+		// report and company combine.
+		await page.goto(`/map?report=${PLACED}&company=halvard-group`);
+		await expect(page.getByTestId('map-dot-you')).toBeVisible();
+		await expect(page.locator('.pin-ring')).toHaveCount(1);
+	});
+
+	test('marks persist per report and only when explicitly set', async ({ page }) => {
+		const PLACED = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa';
+		const EMPTY = 'bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb';
+		const key = `corpoethics.map.marked.v1:${PLACED}`;
+
+		await page.goto(`/map?report=${PLACED}`);
+		const mark = page
+			.getByTestId('map-company-list')
+			.getByRole('button', { name: /^Mark / })
+			.first();
+		await expect(mark).toHaveAttribute('aria-pressed', 'false');
+		await mark.click();
+		await expect(mark).toHaveAttribute('aria-pressed', 'true');
+
+		// Only what was clicked is stored.
+		const stored = await page.evaluate((k) => JSON.parse(localStorage.getItem(k) || '[]'), key);
+		expect(stored).toHaveLength(1);
+
+		await page.reload();
+		await expect(
+			page.getByTestId('map-company-list').getByRole('button', { name: /^Mark / }).first()
+		).toHaveAttribute('aria-pressed', 'true');
+
+		// A different report does not inherit the marks.
+		await page.goto(`/map?report=${EMPTY}`);
+		await expect(
+			page.getByTestId('map-company-list').getByRole('button', { name: /^Mark / }).first()
+		).toHaveAttribute('aria-pressed', 'false');
+	});
+
+	test('keyboard drives the plot, and ctrl+wheel zooms without scrolling the page', async ({
+		page
+	}) => {
+		await page.goto('/map');
+		const plot = page.getByTestId('public-alignment-plot');
+		await plot.scrollIntoViewIfNeeded();
+
+		await plot.focus();
+		await page.keyboard.press('+');
+		await expect(page.getByText('Zoomed in.')).toBeVisible();
+
+		// Round ticks mean the label can repeat after a pan, so assert the window.
+		const x0 = await plot.getAttribute('data-x0');
+		await page.keyboard.press('ArrowRight');
+		await expect.poll(async () => plot.getAttribute('data-x0')).not.toBe(x0);
+
+		await page.keyboard.press('0');
+		await expect(page.getByRole('button', { name: 'Fit to data' })).toHaveAttribute(
+			'aria-pressed',
+			'true'
+		);
+
+		// Ctrl+wheel zooms about the cursor and must not scroll the page under it.
+		const before = await page.evaluate(() => window.scrollY);
+		const box = await plot.boundingBox();
+		await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
+		await page.mouse.wheel(0, -200, { ctrlKey: true } as never).catch(async () => {
+			await page.evaluate(() => {
+				const el = document.querySelector('[data-testid="public-alignment-plot"]')!;
+				el.dispatchEvent(
+					new WheelEvent('wheel', { deltaY: -200, ctrlKey: true, bubbles: true, cancelable: true })
+				);
+			});
+		});
+		await expect(page.getByText('Axes are fitted to the data.')).toHaveCount(0);
+		expect(await page.evaluate(() => window.scrollY)).toBe(before);
+	});
+
+	test('no horizontal scroll at 390px, with and without a report', async ({ page }) => {
+		await page.setViewportSize({ width: 390, height: 844 });
+		for (const url of ['/map', '/map?report=aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa']) {
+			await page.goto(url);
+			const overflow = await page.evaluate(
+				() => document.documentElement.scrollWidth - document.documentElement.clientWidth
+			);
+			expect(overflow, url).toBeLessThanOrEqual(1);
+		}
 	});
 });

@@ -1,0 +1,389 @@
+<script lang="ts">
+	import type { MapCompany } from './model';
+	import { displayName, distance, money, signed } from './model';
+
+	export type SortId = 'near' | 'dollars' | 'economy' | 'choices' | 'name';
+
+	let {
+		companies,
+		you = null,
+		mine = new Map(),
+		highlightId = null,
+		marked = new Set(),
+		onHover,
+		onLocate,
+		onToggleMark
+	}: {
+		companies: MapCompany[];
+		you?: { economy: number; choices: number } | null;
+		mine?: Map<string, string[]>;
+		highlightId?: string | null;
+		marked?: Set<string>;
+		onHover: (id: string | null) => void;
+		onLocate: (c: MapCompany) => void;
+		onToggleMark: (c: MapCompany) => void;
+	} = $props();
+
+	let query = $state('');
+	let shown = $state(50);
+	// The default follows the data (nearest-first once there is a "you"), but an
+	// explicit choice must survive that default changing.
+	let chosenSort = $state<SortId | null>(null);
+	const sort = $derived<SortId>(chosenSort ?? (you ? 'near' : 'dollars'));
+
+	const sorts = $derived(
+		[
+			...(you ? [{ id: 'near' as SortId, label: 'Closest to you' }] : []),
+			{ id: 'dollars' as SortId, label: 'Biggest givers' },
+			{ id: 'economy' as SortId, label: 'Economy score' },
+			{ id: 'choices' as SortId, label: 'Personal-choices score' },
+			{ id: 'name' as SortId, label: 'A–Z' }
+		]
+	);
+
+	const sorted = $derived.by(() => {
+		const list = [...companies];
+		if (sort === 'near' && you) {
+			// Measured on the true −100…100 scale, never in plot pixels, so zooming
+			// never changes who is closest.
+			list.sort((a, b) => distance(a, you) - distance(b, you));
+		} else if (sort === 'economy') list.sort((a, b) => b.economy - a.economy);
+		else if (sort === 'choices') list.sort((a, b) => b.choices - a.choices);
+		else if (sort === 'name') list.sort((a, b) => displayName(a.name).localeCompare(displayName(b.name)));
+		else list.sort((a, b) => (b.dollars_mapped ?? 0) - (a.dollars_mapped ?? 0));
+		return list;
+	});
+
+	const visible = $derived.by(() => {
+		const q = query.trim().toLowerCase();
+		// Search the raw name too, so "BOEING CO" still matches what FEC calls it.
+		if (q.length >= 2) {
+			return sorted
+				.filter(
+					(c) =>
+						c.name.toLowerCase().includes(q) || displayName(c.name).toLowerCase().includes(q)
+				)
+				.slice(0, 60);
+		}
+		return sorted.slice(0, shown);
+	});
+</script>
+
+<aside class="side" data-testid="map-company-list">
+	<div class="side-head">
+		<h2 class="display side-h2">Companies</h2>
+		<label class="side-search">
+			<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8">
+				<circle cx="7" cy="7" r="5" /><path d="M11 11l4 4" />
+			</svg>
+			<span class="sr-only">Find a company</span>
+			<input type="search" bind:value={query} placeholder="Find a company, e.g. PepsiCo" autocomplete="off" />
+		</label>
+		<label class="side-sort">
+			<span>Sort by</span>
+			<select value={sort} onchange={(e) => (chosenSort = e.currentTarget.value as SortId)}>
+				{#each sorts as o (o.id)}
+					<option value={o.id}>{o.label}</option>
+				{/each}
+			</select>
+		</label>
+	</div>
+
+	<ol class="rows">
+		{#each visible as c, i (c.entity_id)}
+			{@const isMine = mine.has(c.entity_id)}
+			{@const isPin = highlightId === c.entity_id}
+			{@const isMarked = marked.has(c.entity_id)}
+			<li
+				class="row"
+				class:is-mine={isMine}
+				class:is-pin={isPin}
+				onmouseenter={() => onHover(c.entity_id)}
+				onmouseleave={() => onHover(null)}
+			>
+				{#if isMine}
+					<span class="row-mark mine" aria-hidden="true"></span>
+				{:else if isPin}
+					<span class="row-mark pin" aria-hidden="true"></span>
+				{:else}
+					<span class="display row-rank" aria-hidden="true">{i + 1}</span>
+				{/if}
+
+				<div class="row-main">
+					<a href="/e/{c.slug}" title={c.name}>{displayName(c.name)}</a>
+					{#if isMine}
+						<div class="row-meta mine-line">Makes your {mine.get(c.entity_id)?.join(', ')}</div>
+					{/if}
+					<div class="row-meta">
+						Economy {signed(c.economy)} · choices {signed(c.choices)}
+					</div>
+					<div class="row-meta">{money(c.dollars_mapped ?? 0)} to {c.recipients ?? 0} lawmakers</div>
+				</div>
+
+				{#if you}
+					<span class="dist-pill" title="Distance from you on the full −100…100 scale">
+						{Math.round(distance(c, you))} pts
+					</span>
+				{/if}
+
+				<button
+					type="button"
+					class="row-locate"
+					class:on={isMarked}
+					aria-label="Mark {displayName(c.name)} on the map"
+					aria-pressed={isMarked}
+					onclick={() => {
+						onToggleMark(c);
+						onLocate(c);
+					}}
+				>
+					<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8">
+						<circle cx="8" cy="8" r="6" /><circle cx="8" cy="8" r="2.5" fill="currentColor" />
+					</svg>
+				</button>
+			</li>
+		{/each}
+
+		{#if visible.length === 0}
+			<li class="row-empty">No company matches “{query}”.</li>
+		{/if}
+	</ol>
+
+	{#if !query.trim() && shown < sorted.length}
+		<div class="more-wrap">
+			<button type="button" class="more-btn" onclick={() => (shown = sorted.length)}>
+				Show all {sorted.length} companies
+			</button>
+		</div>
+	{/if}
+</aside>
+
+<style>
+	.side {
+		flex: 1 1 320px;
+		min-width: 0;
+		max-width: 360px;
+		border-left: 2px solid var(--ink);
+		display: flex;
+		flex-direction: column;
+		background: var(--paper);
+	}
+
+	.side-head {
+		padding: 16px;
+		border-bottom: 1.5px solid var(--line);
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+	}
+
+	.side-h2 {
+		font-size: 20px;
+		margin: 0;
+	}
+
+	.side-search {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		border: 2px solid var(--ink);
+		border-radius: 10px;
+		background: var(--card);
+		padding: 0 10px;
+		color: var(--muted);
+	}
+
+	.side-search input {
+		flex: 1;
+		min-width: 0;
+		border: none;
+		background: transparent;
+		padding: 9px 0;
+		font: inherit;
+		font-size: 14px;
+		color: var(--ink);
+	}
+
+	.side-search input:focus {
+		outline: none;
+	}
+
+	.side-sort {
+		font-size: 13px;
+		font-weight: 600;
+		color: var(--muted);
+		display: flex;
+		align-items: center;
+		gap: 6px;
+	}
+
+	.side-sort select {
+		flex: 1;
+		min-width: 0;
+		border: 1.5px solid var(--control);
+		border-radius: 8px;
+		background: var(--card);
+		padding: 6px 8px;
+		font: inherit;
+		font-size: 13px;
+		font-weight: 700;
+		color: var(--ink);
+	}
+
+	.rows {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		flex: 1;
+		overflow-y: auto;
+	}
+
+	.row {
+		display: flex;
+		align-items: flex-start;
+		gap: 10px;
+		padding: 10px 14px;
+		border-bottom: 1px solid var(--line-soft);
+	}
+
+	.row.is-mine {
+		background: var(--orange-soft);
+	}
+
+	.row.is-pin {
+		background: var(--selected-soft);
+	}
+
+	.row-rank {
+		flex: none;
+		width: 22px;
+		text-align: right;
+		font-size: 14px;
+		color: var(--control);
+		font-variant-numeric: tabular-nums;
+	}
+
+	.row-mark {
+		flex: none;
+		width: 22px;
+		height: 14px;
+		margin-top: 3px;
+		border-radius: 50%;
+		box-sizing: border-box;
+	}
+
+	.row-mark.mine {
+		width: 13px;
+		height: 13px;
+		border: 3px solid var(--orange);
+	}
+
+	.row-mark.pin {
+		width: 13px;
+		height: 13px;
+		border: 3px solid var(--orange-2);
+	}
+
+	.row-main {
+		flex: 1;
+		min-width: 0;
+	}
+
+	.row-main a {
+		font-weight: 700;
+		font-size: 14px;
+		color: var(--ink);
+	}
+
+	.row-meta {
+		font-size: 12px;
+		color: var(--muted);
+		font-variant-numeric: tabular-nums;
+	}
+
+	.mine-line {
+		color: var(--orange);
+		font-weight: 600;
+	}
+
+	.dist-pill {
+		flex: none;
+		align-self: center;
+		padding: 2px 8px;
+		border-radius: 999px;
+		border: 1.5px solid var(--line);
+		background: var(--card);
+		font-size: 11px;
+		font-weight: 700;
+		font-variant-numeric: tabular-nums;
+		white-space: nowrap;
+	}
+
+	.row-locate {
+		flex: none;
+		align-self: center;
+		width: 30px;
+		height: 30px;
+		border-radius: 50%;
+		border: 1.5px solid var(--control);
+		background: var(--card);
+		color: var(--ink-2);
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		cursor: pointer;
+	}
+
+	.row-locate:hover {
+		background: var(--selected-soft);
+		color: var(--ink);
+	}
+
+	.row-locate.on {
+		background: var(--orange);
+		border-color: var(--ink);
+		color: var(--orange-ink);
+	}
+
+	.row-empty {
+		padding: 16px;
+		font-size: 13px;
+		color: var(--muted);
+	}
+
+	.more-wrap {
+		margin: 12px 16px 16px;
+	}
+
+	.more-btn {
+		border: 2px solid var(--ink);
+		background: var(--card);
+		border-radius: 999px;
+		padding: 9px 16px;
+		font-size: 13px;
+		font-weight: 700;
+		color: var(--ink);
+		cursor: pointer;
+		box-shadow: 2px 2px 0 var(--ink);
+	}
+
+	.sr-only {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		padding: 0;
+		margin: -1px;
+		overflow: hidden;
+		clip: rect(0, 0, 0, 0);
+		white-space: nowrap;
+		border: 0;
+	}
+
+	@media (max-width: 880px) {
+		.side {
+			max-width: none;
+			border-left: 0;
+			border-top: 2px solid var(--ink);
+		}
+	}
+</style>

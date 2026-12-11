@@ -118,6 +118,39 @@ const QUIZ_POLITICS = [
 
 const profiles = new Map();
 
+// Fixture reports so the merged map can be tested without walking the quiz.
+// FIXTURE_PLACED has an owner that is in the public field; FIXTURE_EMPTY has one that
+// is not, which is the common case in production (about 3 of 47 of a reader's
+// companies can be placed).
+export const FIXTURE_PLACED = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa';
+export const FIXTURE_EMPTY = 'bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb';
+
+profiles.set(FIXTURE_PLACED, {
+	id: FIXTURE_PLACED,
+	created_at: '2026-12-01T00:00:00Z',
+	updated_at: '2026-12-01T00:00:00Z',
+	mode: 'both',
+	length: 'short',
+	values_answers: {},
+	politics_answers: { corp_tax: 2, min_wage: -1, abortion: 1, guns: -2 },
+	items: [{ id: 'i1', raw_input: 'Morningside Coffee', entity_id: '11111111-1111-4111-8111-111111111111', usage: 'daily' }],
+	fit_politics_weight: 0.5,
+	edit_token: 'fixture-token'
+});
+
+profiles.set(FIXTURE_EMPTY, {
+	id: FIXTURE_EMPTY,
+	created_at: '2026-12-01T00:00:00Z',
+	updated_at: '2026-12-01T00:00:00Z',
+	mode: 'both',
+	length: 'short',
+	values_answers: {},
+	politics_answers: { corp_tax: -2, min_wage: 2, abortion: -1, guns: 1 },
+	items: [{ id: 'i1', raw_input: 'Lumen X2', entity_id: '55555555-5555-4555-8555-555555555555', usage: 'weekly' }],
+	fit_politics_weight: 0.5,
+	edit_token: 'fixture-token'
+});
+
 function env(data) {
 	return {
 		as_of: '2026-12-08T00:00:00Z',

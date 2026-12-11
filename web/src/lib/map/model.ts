@@ -1,0 +1,342 @@
+/**
+ * Alignment-map view model: pure functions only, so they can be unit-tested and
+ * mirrored in Rust.
+ *
+ * MIRRORED IN: web/wasm/alignment-map/src/view.rs
+ * A change here without the matching change there will fail the parity test.
+ *
+ * Axis convention (spec-v4 §3A): positive means MORE government on both axes.
+ */
+
+export interface MapCompany {
+	entity_id: string;
+	slug: string;
+	name: string;
+	kind?: string;
+	economy: number;
+	choices: number;
+	economy_sd?: number;
+	choices_sd?: number;
+	recipients?: number;
+	dollars_mapped?: number;
+}
+
+export interface Bounds {
+	x0: number;
+	x1: number;
+	y0: number;
+	y1: number;
+}
+
+export interface View {
+	zoom: number;
+	panX: number;
+	panY: number;
+}
+
+export const MIN_ZOOM = 0.2;
+export const ZOOM_STEP = 0.7;
+export const FIT_VIEW: View = { zoom: 1, panX: 0, panY: 0 };
+const FULL: Bounds = { x0: -100, x1: 100, y0: -100, y1: 100 };
+
+function percentile(sorted: number[], p: number): number {
+	if (sorted.length === 0) return 0;
+	const i = Math.min(sorted.length - 1, Math.max(0, Math.round(p * (sorted.length - 1))));
+	return sorted[i];
+}
+
+/**
+ * A robust fit: the 2nd–98th percentile rather than min/max.
+ *
+ * On live data the extremes are −86.7 and +90.8 while two thirds of companies sit
+ * within ±25 of the origin, so a min/max fit leaves the cluster filling about 15% of
+ * the plot while the note claims the axes are fitted. Widened to include "you" and the
+ * highlighted company so neither is ever pinned at fit, then clamped to ±100 — the fit
+ * can never be wider than the real scale.
+ */
+export function fitBounds(
+	points: { economy: number; choices: number }[],
+	extra: { economy: number; choices: number }[] = []
+): Bounds {
+	if (points.length === 0 && extra.length === 0) return { ...FULL };
+
+	let x0: number, x1: number, y0: number, y1: number;
+	if (points.length > 0) {
+		const xs = points.map((p) => p.economy).sort((a, b) => a - b);
+		const ys = points.map((p) => p.choices).sort((a, b) => a - b);
+		x0 = percentile(xs, 0.02);
+		x1 = percentile(xs, 0.98);
+		y0 = percentile(ys, 0.02);
+		y1 = percentile(ys, 0.98);
+	} else {
+		x0 = x1 = extra[0].economy;
+		y0 = y1 = extra[0].choices;
+	}
+
+	for (const e of extra) {
+		x0 = Math.min(x0, e.economy);
+		x1 = Math.max(x1, e.economy);
+		y0 = Math.min(y0, e.choices);
+		y1 = Math.max(y1, e.choices);
+	}
+
+	const padAxis = (lo: number, hi: number): [number, number] => {
+		const r = hi - lo || 1;
+		return [lo - r * 0.08, hi + r * 0.08];
+	};
+	[x0, x1] = padAxis(x0, x1);
+	[y0, y1] = padAxis(y0, y1);
+
+	return {
+		x0: Math.max(-100, x0),
+		x1: Math.min(100, x1),
+		y0: Math.max(-100, y0),
+		y1: Math.min(100, y1)
+	};
+}
+
+/**
+ * The widest useful zoom: where the window first covers all of −100…100.
+ *
+ * Uses 100 + |centre|, not 100 − |centre|. With the latter an off-centre fit stops
+ * before the window reaches the far side, so the outermost companies can never be
+ * brought into view.
+ */
+export function maxZoomFor(f: Bounds): number {
+	const hx = (f.x1 - f.x0) / 2 || 1;
+	const hy = (f.y1 - f.y0) / 2 || 1;
+	const cx = (f.x0 + f.x1) / 2;
+	const cy = (f.y0 + f.y1) / 2;
+	return Math.max((100 + Math.abs(cx)) / hx, (100 + Math.abs(cy)) / hy, 1);
+}
+
+/** Clamp zoom and pan, and snap to exactly fit when very close to it. */
+export function clampView(f: Bounds, v: View, maxZoom: number): View {
+	let zoom = Math.min(Math.max(v.zoom, MIN_ZOOM), Math.max(maxZoom, MIN_ZOOM));
+	// Pinch and ctrl-wheel are continuous, so without a snap they can never land on
+	// "fit" and the fit button would never read as pressed.
+	if (Math.abs(zoom - 1) < 0.02) zoom = 1;
+
+	const hxFit = (f.x1 - f.x0) / 2;
+	const hyFit = (f.y1 - f.y0) / 2;
+	// Slack only exists when zoomed in. Clamping the *stored* pan (rather than only
+	// when drawing) avoids a dead zone after dragging past the edge.
+	const mx = zoom >= 1 ? 0 : hxFit * (1 - zoom);
+	const my = zoom >= 1 ? 0 : hyFit * (1 - zoom);
+	return {
+		zoom,
+		panX: Math.min(Math.max(v.panX, -mx), mx),
+		panY: Math.min(Math.max(v.panY, -my), my)
+	};
+}
+
+export function viewBounds(f: Bounds, v: View): Bounds {
+	const cx = (f.x0 + f.x1) / 2 + v.panX;
+	const cy = (f.y0 + f.y1) / 2 + v.panY;
+	const hx = ((f.x1 - f.x0) / 2) * v.zoom;
+	const hy = ((f.y1 - f.y0) / 2) * v.zoom;
+	return { x0: cx - hx, x1: cx + hx, y0: cy - hy, y1: cy + hy };
+}
+
+/** Zoom while keeping the data point under (fx, fy) fixed. fx/fy are 0…1 from top-left. */
+export function zoomAt(
+	f: Bounds,
+	v: View,
+	factor: number,
+	fx: number,
+	fy: number,
+	maxZoom: number
+): View {
+	const b = viewBounds(f, v);
+	const px = b.x0 + (b.x1 - b.x0) * fx;
+	const py = b.y1 - (b.y1 - b.y0) * fy;
+
+	const zoom = Math.min(Math.max(v.zoom * factor, MIN_ZOOM), Math.max(maxZoom, MIN_ZOOM));
+	const hx = ((f.x1 - f.x0) / 2) * zoom;
+	const hy = ((f.y1 - f.y0) / 2) * zoom;
+	const cx = px - (fx - 0.5) * 2 * hx;
+	const cy = py + (fy - 0.5) * 2 * hy;
+
+	const fcx = (f.x0 + f.x1) / 2;
+	const fcy = (f.y0 + f.y1) / 2;
+	return clampView(f, { zoom, panX: cx - fcx, panY: cy - fcy }, maxZoom);
+}
+
+/** Pan by a pixel delta. Positive dx/dy move the field right and down, following the pointer. */
+export function panPixels(
+	f: Bounds,
+	v: View,
+	dx: number,
+	dy: number,
+	w: number,
+	h: number,
+	maxZoom: number
+): View {
+	if (w <= 0 || h <= 0) return v;
+	const b = viewBounds(f, v);
+	return clampView(
+		f,
+		{
+			zoom: v.zoom,
+			panX: v.panX - dx * ((b.x1 - b.x0) / w),
+			panY: v.panY + dy * ((b.y1 - b.y0) / h)
+		},
+		maxZoom
+	);
+}
+
+/** Centre the window on a data point, used by the sidebar when it is out of view. */
+export function centreOn(f: Bounds, v: View, x: number, y: number, maxZoom: number): View {
+	const fcx = (f.x0 + f.x1) / 2;
+	const fcy = (f.y0 + f.y1) / 2;
+	return clampView(f, { zoom: v.zoom, panX: x - fcx, panY: y - fcy }, maxZoom);
+}
+
+export interface Tick {
+	v: number;
+	pos: number; // 0…100 % across the window
+	label: string;
+	zero: boolean;
+}
+
+const TICK_STEPS = [1, 2, 5, 10, 20, 25, 50];
+
+function stepFor(range: number): number {
+	for (const s of TICK_STEPS) {
+		const n = Math.floor(range / s);
+		if (n >= 4 && n <= 6) return s;
+	}
+	// Nothing lands in 4–6, so take the step that gets closest to 5 ticks.
+	let best = TICK_STEPS[0];
+	let bestErr = Infinity;
+	for (const s of TICK_STEPS) {
+		const err = Math.abs(range / s - 5);
+		if (err < bestErr) {
+			bestErr = err;
+			best = s;
+		}
+	}
+	return best;
+}
+
+/**
+ * Round-number ticks, so 0 is always a tick when it is in view.
+ *
+ * Quarter-point ticks gave labels like +46, +27, +7 and put the "zero" gridline at +2,
+ * which made the page's claim that zero is marked simply false.
+ */
+export function ticks(lo: number, hi: number): Tick[] {
+	const range = hi - lo;
+	if (!(range > 0)) return [];
+	const step = stepFor(range);
+	const out: Tick[] = [];
+	const first = Math.ceil(lo / step) * step;
+	for (let v = first; v <= hi + 1e-9; v += step) {
+		const value = Math.abs(v) < 1e-9 ? 0 : v;
+		out.push({
+			v: value,
+			pos: ((value - lo) / range) * 100,
+			label: value === 0 ? '0' : `${value > 0 ? '+' : ''}${Math.round(value)}`,
+			zero: value === 0
+		});
+	}
+	return out;
+}
+
+/** True only when 0 is inside the window; drawn as its own line, not "the nearest tick". */
+export function zeroPos(lo: number, hi: number): number | null {
+	if (lo > 0 || hi < 0) return null;
+	return ((0 - lo) / (hi - lo)) * 100;
+}
+
+export function distance(
+	a: { economy: number; choices: number },
+	b: { economy: number; choices: number }
+): number {
+	return Math.hypot(a.economy - b.economy, a.choices - b.choices);
+}
+
+export function dotDiameter(dollars: number, max: number): number {
+	return 5 + Math.sqrt((dollars || 0) / (max || 1)) * 11;
+}
+
+export interface Note {
+	title: string;
+	text: string;
+	warn: boolean;
+}
+
+export function noteFor(b: Bounds, v: View): Note {
+	const span = `Economy runs ${Math.round(b.x0)} to ${Math.round(b.x1)} and personal choices ${Math.round(b.y0)} to ${Math.round(b.y1)}`;
+	if (Math.abs(v.zoom - 1) < 0.001) {
+		return {
+			title: 'Axes are fitted to the data.',
+			text: `${span}, not the full −100…100, so distances here are magnified. Zero is still marked on both axes.`,
+			warn: true
+		};
+	}
+	if (v.zoom > 1) {
+		return {
+			title: 'Zoomed out.',
+			text: `${span}. Closer to the true scale, but companies crowd together. Press the fit button to return.`,
+			warn: false
+		};
+	}
+	return {
+		title: 'Zoomed in.',
+		text: `${span}. Drag, scroll or use the arrow keys to move around; companies outside the window are pinned to the edge as hollow dots. Press the fit button to return.`,
+		warn: true
+	};
+}
+
+// ── formatting ─────────────────────────────────────────────────────────────
+
+export function monogram(name: string): string {
+	const w = name.replace(/[^A-Za-z0-9 ]/g, ' ').split(/\s+/).filter(Boolean);
+	if (w.length === 0) return '?';
+	if (w.length === 1) return w[0].slice(0, 2).toUpperCase();
+	return (w[0][0] + w[1][0]).toUpperCase();
+}
+
+export function signed(v: number): string {
+	const r = Math.round(v);
+	return r > 0 ? `+${r}` : String(r);
+}
+
+export function money(v: number): string {
+	if (v >= 1_000_000) return `$${(v / 1_000_000).toFixed(1)}M`;
+	if (v >= 1_000) return `$${Math.round(v / 1_000)}K`;
+	return `$${Math.round(v)}`;
+}
+
+export function shortName(name: string, max = 20): string {
+	return name.length <= max ? name : name.slice(0, max - 2).trim() + '…';
+}
+
+// FEC files names in capitals, so "BOEING CO" sits next to "The Home Depot".
+// Long-term this belongs in the backend's canonical name; see spec-v4 §6A.8.
+const ACRONYMS = new Set([
+	'AT&T', 'UPS', 'UBS', 'IBM', '3M', 'CVS', 'HP', 'GE', 'PNC', 'BNY', 'USAA', 'KPMG',
+	'EY', 'PWC', 'AIG', 'BP', 'GM', 'JPMORGAN', 'NRG', 'CSX', 'TJX', 'DTE', 'PPG', 'PPL'
+]);
+const SUFFIXES = /[,.]?\s+(CO|CORP|INC|LLC|LLP|LP|COMPANY|CORPORATION|HOLDINGS?|GROUP)\.?$/i;
+
+export function displayName(name: string): string {
+	let out = name.trim();
+	// Only touch names that are shouting; mixed-case names are already canonical.
+	const isAllCaps = out === out.toUpperCase() && /[A-Z]{2}/.test(out);
+	if (isAllCaps) {
+		out = out
+			.split(/\s+/)
+			.map((w) => {
+				const bare = w.replace(/[.,]/g, '');
+				if (ACRONYMS.has(bare)) return w;
+				if (bare.length <= 1) return w;
+				return w.charAt(0) + w.slice(1).toLowerCase();
+			})
+			.join(' ');
+	}
+	const stripped = out.replace(SUFFIXES, '');
+	// Never strip a name down to nothing.
+	return stripped.trim().length >= 2 ? stripped.trim() : out;
+}
