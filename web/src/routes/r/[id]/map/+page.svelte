@@ -9,6 +9,7 @@
 	let selectedProducts = $state<Record<string, boolean>>({});
 	let menuOpen = $state(false);
 	let activeId = $state<string | null>(null); // entity_id or 'you'
+	let showSd = $state(false);
 
 	$effect(() => {
 		const next: Record<string, boolean> = {};
@@ -129,6 +130,18 @@
 			.slice(0, 3);
 	});
 
+	// Each dot is really an ellipse: ±1 SD from resampling the lawmakers funded.
+	const bdEllipses = $derived.by(() => {
+		if (!showSd) return [];
+		return allCompanies.map((c) => ({
+			id: c.entity_id,
+			l: (c.economy + 100) / 2,
+			b: (c.choices + 100) / 2,
+			w: ((c.economy_sd ?? 0) * 2) / 2,
+			h: ((c.choices_sd ?? 0) * 2) / 2
+		}));
+	});
+
 	const placedCount = $derived(companies.filter((c) => c.placed).length);
 	const ownerCount = $derived(companies.filter((c) => c.kind === 'owner').length);
 	const altCount = $derived(companies.filter((c) => c.kind === 'alternative').length);
@@ -235,6 +248,7 @@
 	<div class="map-top">
 		<div class="map-intro">
 			<div class="eyebrow">Your report · Alignment map</div>
+			<div class="eyebrow-line">Your report · Alignment map</div>
 			<h1 class="display map-h1">Where you and the companies behind your stuff stand</h1>
 			<p class="map-lead">
 				Everyone is placed on the same scale. Your dot comes from your answers. A company’s dot
@@ -271,14 +285,35 @@
 						</span>
 						<span class="leg-item">
 							<span class="leg-owner" aria-hidden="true"></span>
-							Behind your products
+							Behind your products ({ownerCount})
 						</span>
 						<span class="leg-item">
 							<span class="leg-alt" aria-hidden="true"></span>
-							Suggested alternatives
+							Swaps ({altCount})
 						</span>
+						<span class="leg-item">
+							<span class="leg-bd" aria-hidden="true"></span>
+							All {backdrop.length} placed companies, sized by PAC dollars
+						</span>
+						<span class="leg-item">
+							<span class="leg-shade" aria-hidden="true"></span>
+							Where most sit
+						</span>
+						<label class="leg-toggle">
+							<input type="checkbox" bind:checked={showSd} />
+							Uncertainty
+						</label>
 					</div>
 				</div>
+
+				<p class="map-note">
+					<strong>
+						{placedCount} of {companies.length}
+						{companies.length === 1 ? 'company' : 'companies'} in this report can be placed.
+					</strong>
+					Only a company with a registered federal corporate PAC has a position, so the rest have
+					no dot. The faint field behind is every placed company, for scale.
+				</p>
 
 				<div class="plot-stack">
 					<div class="axis-row">
@@ -303,6 +338,13 @@
 									class="bd-cell"
 									aria-hidden="true"
 									style="left: {k.l}%; top: {k.t}%; width: {k.w}%; height: {k.h}%; opacity: {k.op}"
+								></div>
+							{/each}
+							{#each bdEllipses as e (e.id)}
+								<div
+									class="bd-ellipse"
+									aria-hidden="true"
+									style="left: {e.l}%; bottom: {e.b}%; width: {e.w}%; height: {e.h}%"
 								></div>
 							{/each}
 							{#each backdrop as c (c.entity_id)}
@@ -518,6 +560,11 @@
 					{/if}
 				</div>
 
+				<div class="near-head" data-testid="map-own-head">
+					<span>Your companies</span>
+					<span class="near-tag">{placedCount} of {companies.length} placed</span>
+				</div>
+
 				<ol class="ranked-list">
 					{#each rankedPlaced as c, idx (c.entity_id + '-' + c.kind)}
 						{@const isOwner = c.kind === 'owner'}
@@ -598,6 +645,66 @@
 </main>
 
 <style>
+
+	.eyebrow-line {
+		font-size: 13px;
+		font-weight: 700;
+		letter-spacing: 0.12em;
+		text-transform: uppercase;
+		color: var(--orange);
+		margin-bottom: 8px;
+	}
+
+	.map-note {
+		margin: 0 0 12px;
+		padding: 9px 13px;
+		font-size: 13px;
+		line-height: 1.5;
+		background: var(--card);
+		border: 1.5px solid var(--line);
+		border-radius: 10px;
+	}
+
+	.leg-bd {
+		width: 10px;
+		height: 10px;
+		border-radius: 50%;
+		background: var(--control);
+		opacity: 0.45;
+	}
+
+	.leg-shade {
+		width: 12px;
+		height: 12px;
+		border-radius: 3px;
+		background: var(--control);
+		opacity: 0.3;
+	}
+
+	.leg-toggle {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		font-size: 12px;
+		font-weight: 600;
+		color: var(--ink-2);
+		cursor: pointer;
+	}
+
+	.leg-toggle input {
+		width: 16px;
+		height: 16px;
+		accent-color: var(--orange);
+	}
+
+	.bd-ellipse {
+		position: absolute;
+		transform: translate(-50%, 50%);
+		border-radius: 50%;
+		border: 1px solid var(--control);
+		opacity: 0.25;
+		pointer-events: none;
+	}
 
 	.bd-cell {
 		position: absolute;
