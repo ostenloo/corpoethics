@@ -97,24 +97,30 @@
 
 	function onPointerDown(e: PointerEvent) {
 		if (!canPan || e.button !== 0) return;
+		e.preventDefault();
 		dragging = true;
 		dragFrom = { x: e.clientX, y: e.clientY, px: panX, py: panY };
-		(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-	}
 
-	function onPointerMove(e: PointerEvent) {
-		if (!dragging || !dragFrom) return;
-		const { ux, uy } = unitsPerPixel();
-		// Drag right moves the window left, so the field follows the cursor.
-		panX = dragFrom.px - (e.clientX - dragFrom.x) * ux;
-		panY = dragFrom.py + (e.clientY - dragFrom.y) * uy;
-	}
-
-	function onPointerUp(e: PointerEvent) {
-		if (!dragging) return;
-		dragging = false;
-		dragFrom = null;
-		(e.currentTarget as HTMLElement).releasePointerCapture?.(e.pointerId);
+		// Listen on the window rather than relying on pointer capture: the pointer
+		// routinely leaves the plot mid-drag, and capture on a role="img" container
+		// does not reliably deliver the moves.
+		const move = (ev: PointerEvent) => {
+			if (!dragFrom) return;
+			const { ux, uy } = unitsPerPixel();
+			// Drag right moves the window left, so the field follows the cursor.
+			panX = dragFrom.px - (ev.clientX - dragFrom.x) * ux;
+			panY = dragFrom.py + (ev.clientY - dragFrom.y) * uy;
+		};
+		const up = () => {
+			dragging = false;
+			dragFrom = null;
+			window.removeEventListener('pointermove', move);
+			window.removeEventListener('pointerup', up);
+			window.removeEventListener('pointercancel', up);
+		};
+		window.addEventListener('pointermove', move);
+		window.addEventListener('pointerup', up);
+		window.addEventListener('pointercancel', up);
 	}
 
 	// The wheel is only taken over once zoomed in. At fit the whole field is already
@@ -501,9 +507,6 @@
 					onfocusin={onPlotHover}
 					onfocusout={() => (activeId = null)}
 					onpointerdown={onPointerDown}
-					onpointermove={onPointerMove}
-					onpointerup={onPointerUp}
-					onpointercancel={onPointerUp}
 					onwheel={onWheel}
 				>
 					{#each cells as k (k.k)}
