@@ -162,7 +162,7 @@
 	.side {
 		flex: 1 1 320px;
 		min-width: 0;
-		max-width: 360px;
+		max-width: 380px;
 		border-left: 2px solid var(--ink);
 		display: flex;
 		flex-direction: column;
@@ -234,7 +234,10 @@
 		list-style: none;
 		margin: 0;
 		padding: 0;
-		flex: 1;
+		/* The cap is what makes overflow-y do anything: as a flex child with no
+		   bounded parent the list grew to its full content height (4050px for 50
+		   rows), stretching the card and the plot column with it. */
+		max-height: 640px;
 		overflow-y: auto;
 	}
 

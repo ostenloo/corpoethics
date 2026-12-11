@@ -555,7 +555,7 @@
 	}
 
 	.plot-col {
-		flex: 999 1 560px;
+		flex: 999 1 640px;
 		min-width: 0;
 		padding: 20px;
 	}

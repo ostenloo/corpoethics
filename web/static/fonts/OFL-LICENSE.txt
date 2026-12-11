@@ -1,5 +1,11 @@
+DM Sans (Copyright 2014-2024 The DM Sans Project Authors, https://github.com/googlefonts/dm-fonts)
+Fraunces (Copyright 2020 The Fraunces Project Authors, https://github.com/undercasetype/Fraunces)
 Inter (Copyright 2020 The Inter Project Authors, https://github.com/rsms/inter)
 Space Grotesk (Copyright 2020 The Space Grotesk Project Authors, https://github.com/floriankarsten/space-grotesk)
 
-Both fonts are self-hosted locally under the SIL Open Font License, Version 1.1
+All fonts are self-hosted locally under the SIL Open Font License, Version 1.1
 (https://scripts.sil.org/OFL) so zero third-party font requests are made.
+
+DM Sans and Fraunces are the faces in use (see src/lib/theme.css); both are the
+Google Fonts latin subset built as variable fonts. Inter and Space Grotesk are
+kept from the v2/v3 design and are no longer referenced by any stylesheet.
