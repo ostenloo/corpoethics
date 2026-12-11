@@ -16,6 +16,7 @@
 		fitBounds,
 		maxZoomFor,
 		monogram,
+		placeLabels,
 		panPixels,
 		signed,
 		ticks,
@@ -156,24 +157,38 @@
 	const zeroX = $derived(zeroPos(bounds.x0, bounds.x1));
 	const zeroY = $derived(zeroPos(bounds.y0, bounds.y1));
 
+	// Placement is expensive enough that it should not run on every frame of a pinch,
+	// so labels are computed from a view that settles 120ms after the last change.
+	let settled = $state<View>({ ...FIT_VIEW });
+	$effect(() => {
+		const v = view;
+		const t = setTimeout(() => (settled = v), 120);
+		return () => clearTimeout(t);
+	});
+
 	// Labels: the reader's own companies first, else the biggest givers. Hidden while
 	// dragging so they do not strobe.
 	const labels = $derived.by(() => {
 		if (dragging) return [];
+		// Re-run when the view settles, not on every intermediate view.
+		settled;
 		const source = mineMarks.length > 0 ? mineMarks : fieldMarks;
 		const cap = mineMarks.length > 0 ? 12 : 7;
-		return source
+		const items = source
 			.filter((m) => !m.outside)
-			.slice(0, cap)
 			.map((m) => ({
 				id: m.c.entity_id,
 				text: displayName(m.c.name),
 				x: m.x,
 				y: m.y,
-				anchor: m.x > VW * 0.72 ? ('end' as const) : ('start' as const),
-				dx: m.x > VW * 0.72 ? -(m.r + 5) : m.r + 5,
+				r: m.r,
 				mine: m.isMine
 			}));
+		// A label may never cover the reader's dot, the highlight, or a labelled dot.
+		const protect = items.map((i) => ({ x: i.x, y: i.y, r: i.r + 2 }));
+		if (youPt) protect.push({ x: youPt.x, y: youPt.y, r: 22 });
+		if (pinMark) protect.push({ x: pinMark.x, y: pinMark.y, r: pinMark.r + 8 });
+		return placeLabels(items, protect, VW, VH, cap);
 	});
 
 	const active = $derived(
@@ -397,7 +412,16 @@
 							{/if}
 
 							{#each labels as l (l.id)}
-								<text class="lbl" class:mine={l.mine} x={l.x + l.dx} y={l.y + 4} text-anchor={l.anchor}>{l.text}</text>
+								{#if l.leader}
+									<line
+										class="lbl-leader"
+										x1={l.leader.x1}
+										y1={l.leader.y1}
+										x2={l.leader.x2}
+										y2={l.leader.y2}
+									/>
+								{/if}
+								<text class="lbl" class:mine={l.mine} x={l.x} y={l.y} text-anchor={l.anchor}>{l.text}</text>
 							{/each}
 
 							{#if youPt}
@@ -596,6 +620,11 @@
 	.dot.active {
 		fill: var(--orange-2);
 		fill-opacity: 1;
+	}
+
+	.lbl-leader {
+		stroke: var(--ink-2);
+		stroke-width: 1;
 	}
 
 	.lbl {

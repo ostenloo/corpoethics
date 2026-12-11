@@ -342,3 +342,152 @@ export function displayName(name: string): string {
 	// Never strip a name down to nothing.
 	return stripped.trim().length >= 2 ? stripped.trim() : out;
 }
+
+// ── label placement (spec-v4 §6A.2) ─────────────────────────────────────────
+//
+// "Label the top N" stacked General Dynamics, Comcast, AT&T, UBS and The Home
+// Depot on top of each other in the dense centre, where none could be read.
+// Placement is greedy: try eight positions around the dot, then one leader-line
+// spot, then give up. A dropped label beats an unreadable pile.
+
+export interface LabelInput {
+	id: string;
+	text: string;
+	x: number;
+	y: number;
+	r: number;
+	mine: boolean;
+}
+
+export interface Circle {
+	x: number;
+	y: number;
+	r: number;
+}
+
+export interface PlacedLabel {
+	id: string;
+	text: string;
+	x: number;
+	y: number;
+	anchor: 'start' | 'end' | 'middle';
+	mine: boolean;
+	leader: { x1: number; y1: number; x2: number; y2: number } | null;
+}
+
+interface Rect {
+	x: number;
+	y: number;
+	w: number;
+	h: number;
+}
+
+const LABEL_H = 18;
+const ASCENT = 13;
+
+/** Text is not measured during layout, so width is estimated from the glyph count. */
+function labelWidth(text: string): number {
+	return text.length * 6.4 + 12;
+}
+
+function rectFor(cx: number, cy: number, w: number, anchor: PlacedLabel['anchor']): Rect {
+	const x = anchor === 'start' ? cx : anchor === 'end' ? cx - w : cx - w / 2;
+	return { x, y: cy - ASCENT, w, h: LABEL_H };
+}
+
+function hitsRect(a: Rect, b: Rect): boolean {
+	return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+}
+
+function hitsCircle(r: Rect, c: Circle): boolean {
+	const nx = Math.max(r.x, Math.min(c.x, r.x + r.w));
+	const ny = Math.max(r.y, Math.min(c.y, r.y + r.h));
+	const dx = c.x - nx;
+	const dy = c.y - ny;
+	return dx * dx + dy * dy < c.r * c.r;
+}
+
+function inside(r: Rect, w: number, h: number): boolean {
+	return r.x >= 2 && r.y >= 2 && r.x + r.w <= w - 2 && r.y + r.h <= h - 2;
+}
+
+/**
+ * Greedy placement in priority order. `protect` holds the marks a label must not
+ * cover (the reader's dot, the highlight, and every dot being labelled).
+ */
+export function placeLabels(
+	items: LabelInput[],
+	protect: Circle[],
+	w: number,
+	h: number,
+	cap: number
+): PlacedLabel[] {
+	const placed: PlacedLabel[] = [];
+	const taken: Rect[] = [];
+
+	const free = (r: Rect) =>
+		inside(r, w, h) && !taken.some((t) => hitsRect(r, t)) && !protect.some((c) => hitsCircle(r, c));
+
+	for (const it of items) {
+		if (placed.length >= cap) break;
+		const tw = labelWidth(it.text);
+		const g = it.r;
+
+		// Right and left first: they read best and keep the label on the dot's baseline.
+		const candidates: [number, number, PlacedLabel['anchor']][] = [
+			[g + 5, 4, 'start'],
+			[-(g + 5), 4, 'end'],
+			[0, -(g + 7), 'middle'],
+			[0, g + 15, 'middle'],
+			[g + 4, -(g + 4), 'start'],
+			[-(g + 4), -(g + 4), 'end'],
+			[g + 4, g + 12, 'start'],
+			[-(g + 4), g + 12, 'end']
+		];
+
+		let done = false;
+		for (const [dx, dy, anchor] of candidates) {
+			const bx = it.x + dx;
+			const by = it.y + dy;
+			const r = rectFor(bx, by, tw, anchor);
+			if (!free(r)) continue;
+			taken.push(r);
+			placed.push({ id: it.id, text: it.text, x: bx, y: by, anchor, mine: it.mine, leader: null });
+			done = true;
+			break;
+		}
+		if (done) continue;
+
+		// One leader-line attempt: the nearest free spot within 60px of the dot.
+		for (const dist of [24, 36, 48, 60]) {
+			for (let i = 0; i < 16 && !done; i++) {
+				const a = (i / 16) * Math.PI * 2;
+				const bx = it.x + Math.cos(a) * dist;
+				const by = it.y + Math.sin(a) * dist + 4;
+				const anchor: PlacedLabel['anchor'] = Math.cos(a) < 0 ? 'end' : 'start';
+				const r = rectFor(bx, by, tw, anchor);
+				if (!free(r)) continue;
+				taken.push(r);
+				placed.push({
+					id: it.id,
+					text: it.text,
+					x: bx,
+					y: by,
+					anchor,
+					mine: it.mine,
+					leader: {
+						x1: it.x + Math.cos(a) * it.r,
+						y1: it.y + Math.sin(a) * it.r,
+						x2: bx - (anchor === 'end' ? -2 : 2),
+						y2: by - 4
+					}
+				});
+				done = true;
+			}
+			if (done) break;
+		}
+		// Still nowhere: drop it.
+	}
+
+	return placed;
+}
