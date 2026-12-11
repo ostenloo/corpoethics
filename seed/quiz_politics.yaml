@@ -1,8 +1,13 @@
 # Fixed political statements for the Corpoethics v3 quiz (docs/spec-v3.md).
 #
 # Axes:
-#   economy: -100 = more active government in the economy, +100 = more market-led
-#   choices: -100 = more government rules on personal choices, +100 = fewer government rules
+#   economy: -100 = less government in the economy, +100 = more government in the economy
+#   choices: -100 = less government in personal choices, +100 = more government in personal choices
+#
+# Reoriented 2026-12-11 (spec-v4 D8/§3A): positive now means MORE government on both
+# axes. agree_direction is the single place the sign is set - both the reader's
+# position (positions.go:60) and every company's (positions.go:177) multiply by it - so
+# flipping these values flips both, and nothing else should negate anywhere.
 #
 # All roll-call numbers are verified Voteview continuous roll numbers against the
 # 116th-119th Congress CSVs (HS116..HS119).
@@ -17,7 +22,7 @@ statements:
     text: "Corporate tax rates should stay low to encourage investment."
     topic: "Taxes"
     axis: economy
-    agree_direction: 1
+    agree_direction: -1
     lean: b
     lists: [short, medium, long]
     votes:
@@ -41,7 +46,7 @@ statements:
     text: "The federal minimum wage should be raised."
     topic: "Labor"
     axis: economy
-    agree_direction: -1
+    agree_direction: 1
     lean: a
     lists: [short, medium, long]
     votes:
@@ -65,7 +70,7 @@ statements:
     text: "Health insurance should be left mostly to the private market."
     topic: "Healthcare"
     axis: economy
-    agree_direction: 1
+    agree_direction: -1
     lean: b
     lists: [short, medium, long]
     votes:
@@ -89,7 +94,7 @@ statements:
     text: "Abortion should be legal in most cases."
     topic: "Abortion"
     axis: choices
-    agree_direction: 1
+    agree_direction: -1
     lean: a
     lists: [short, medium, long]
     votes:
@@ -108,7 +113,7 @@ statements:
     text: "All gun purchases should require a background check."
     topic: "Guns"
     axis: choices
-    agree_direction: -1
+    agree_direction: 1
     lean: a
     lists: [short, medium, long]
     votes:
@@ -127,7 +132,7 @@ statements:
     text: "Marijuana should stay illegal under federal law."
     topic: "Drug policy"
     axis: choices
-    agree_direction: -1
+    agree_direction: 1
     lean: b
     lists: [short, medium, long]
     votes:
@@ -141,7 +146,7 @@ statements:
     text: "The government should negotiate or cap prescription drug prices."
     topic: "Healthcare"
     axis: economy
-    agree_direction: -1
+    agree_direction: 1
     lean: a
     lists: [medium, long]
     votes:
@@ -165,7 +170,7 @@ statements:
     text: "Federal regulations on businesses should be reduced."
     topic: "Regulation"
     axis: economy
-    agree_direction: 1
+    agree_direction: -1
     lean: b
     lists: [medium, long]
     votes:
@@ -179,7 +184,7 @@ statements:
     text: "The government should do more to cut greenhouse-gas emissions, even if energy costs go up."
     topic: "Energy and climate"
     axis: economy
-    agree_direction: -1
+    agree_direction: 1
     lean: a
     lists: [medium, long]
     votes:
@@ -198,7 +203,7 @@ statements:
     text: "The U.S. should expand oil and gas drilling."
     topic: "Energy and climate"
     axis: economy
-    agree_direction: 1
+    agree_direction: -1
     lean: b
     lists: [medium, long]
     votes:
@@ -212,7 +217,7 @@ statements:
     text: "Tariffs on imported goods should be raised to protect U.S. industry."
     topic: "Trade"
     axis: economy
-    agree_direction: -1
+    agree_direction: 1
     lean: b
     lists: [medium, long]
     votes:
@@ -236,7 +241,7 @@ statements:
     text: "Same-sex marriage should be protected by federal law."
     topic: "Marriage"
     axis: choices
-    agree_direction: 1
+    agree_direction: -1
     lean: a
     lists: [medium, long]
     votes:
@@ -255,7 +260,7 @@ statements:
     text: "It should be easier for workers to form unions."
     topic: "Labor"
     axis: economy
-    agree_direction: -1
+    agree_direction: 1
     lean: a
     lists: [long]
     votes:
@@ -269,7 +274,7 @@ statements:
     text: "Large tech companies should face stricter rules, or be broken up."
     topic: "Technology"
     axis: economy
-    agree_direction: -1
+    agree_direction: 1
     lean: a
     lists: [long]
     votes:
@@ -283,7 +288,7 @@ statements:
     text: "Federal spending should be cut to reduce the deficit."
     topic: "Budget"
     axis: economy
-    agree_direction: 1
+    agree_direction: -1
     lean: b
     lists: [long]
     votes:
@@ -297,7 +302,7 @@ statements:
     text: "AI development should be more strictly regulated."
     topic: "Technology"
     axis: economy
-    agree_direction: -1
+    agree_direction: 1
     lean: a
     lists: [long]
     votes:
@@ -311,7 +316,7 @@ statements:
     text: "The government should not cancel student loan debt."
     topic: "Education"
     axis: economy
-    agree_direction: 1
+    agree_direction: -1
     lean: b
     lists: [long]
     votes:
@@ -330,7 +335,7 @@ statements:
     text: "Income taxes on high earners should be cut."
     topic: "Taxes"
     axis: economy
-    agree_direction: 1
+    agree_direction: -1
     lean: b
     lists: [long]
     votes:
@@ -349,7 +354,7 @@ statements:
     text: "People should be able to carry a concealed handgun without a permit."
     topic: "Guns"
     axis: choices
-    agree_direction: 1
+    agree_direction: -1
     lean: b
     lists: [long]
     votes:
@@ -368,7 +373,7 @@ statements:
     text: "Assault-style weapons should be banned."
     topic: "Guns"
     axis: choices
-    agree_direction: -1
+    agree_direction: 1
     lean: a
     lists: [long]
     votes:
@@ -383,7 +388,7 @@ reserve:
     text: "Employers should be required to offer paid family and medical leave."
     topic: "Labor"
     axis: economy
-    agree_direction: -1
+    agree_direction: 1
     lean: a
     votes: []
 
@@ -391,7 +396,7 @@ reserve:
     text: "Cryptocurrencies should face lighter federal regulation."
     topic: "Finance"
     axis: economy
-    agree_direction: 1
+    agree_direction: -1
     lean: b
     votes: []
 
@@ -399,7 +404,7 @@ reserve:
     text: "The government should require age verification for social media."
     topic: "Technology"
     axis: choices
-    agree_direction: -1
+    agree_direction: 1
     lean: b
     votes: []
 
@@ -407,6 +412,6 @@ reserve:
     text: "Adults should be allowed to use medical psychedelics."
     topic: "Drug policy"
     axis: choices
-    agree_direction: 1
+    agree_direction: -1
     lean: a
     votes: []

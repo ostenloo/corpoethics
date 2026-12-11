@@ -1,37 +1,40 @@
-# Context: improve the UI of the corpoethics *report* alignment map
+# Context: the corpoethics *report* (quiz) alignment map
 
-You are improving one page in an existing SvelteKit 2 / Svelte 5 app.
+You are working on one page in an existing SvelteKit 2 / Svelte 5 app.
 Return revised code for the files below. Do not restructure the app.
 
-Route: `/r/{profileId}/map` — files `web/src/routes/r/[id]/map/+page.svelte` (1040
-lines) and `+page.server.ts`.
+Route: `/r/{profileId}/map` — `web/src/routes/r/[id]/map/+page.svelte` (1306 lines)
+and `+page.server.ts`.
+
+> This file describes the page **as it stands today**, after the mockups3 redesign.
+> It is not a list of things to change.
 
 ---
 
 ## 1. What the page is
 
-After someone takes the quiz they get a private report at `/r/{id}`. This page is
-that report's **own** alignment map. It plots, on two political axes:
+After someone takes the quiz they get a private report at `/r/{id}`. This page is that
+report's own alignment map. On two political axes it plots:
 
 - **the reader** ("you"), from their answers to political statements
-- **the companies that own the products they listed**
-- **suggested alternatives** to those products
+- **the companies behind the products they listed** (`kind: "owner"`)
+- **suggested swaps** (`kind: "alternative"`)
+- **every other placed company**, faint, as a backdrop
 
 - **x = economy** (−100 … +100). Right = less government involvement in the economy.
 - **y = choices** (−100 … +100). Up = fewer government rules on personal choices.
 
-A company's position comes from how the lawmakers its corporate PAC funded actually
-voted, weighted by dollars. It is **not** a party label and must not imply one.
+Position comes from how the lawmakers a company's corporate PAC funded actually voted,
+weighted by dollars. **Not** a party label.
 
-This is a *different page* from the public map at `/map`, which plots all 453 placed
-companies and has no "you" dot. Both exist on purpose. Keep them visually consistent
-but do not merge them.
+The sibling public page is `/map`: all 453 placed companies, no "you" dot, with zoom
+and pan. Keep them visually consistent; do not merge them.
 
 ---
 
-## 2. THE core problem: this map is usually empty
+## 2. The defining fact: almost nothing of the reader's is placeable
 
-Measured from six real reports in production just now:
+Measured from six real reports in production:
 
 ```
 profile    mode     companies   placed   products
@@ -43,84 +46,83 @@ fa7b4781   both        12          1        12
 059c218a   both         6          0         1
 ```
 
-**3 of 47 companies placed — about 6%.** Two of the six reports plot *nothing at all*.
+**3 of 47 — about 6%.** Two of six reports could place nothing at all.
 
-This is not a bug you can fix in the UI, and it will not improve soon. Only a company
-with a **registered federal corporate PAC** can be placed; foreign-owned companies are
-barred by law from having one, and most private companies never form one. Of 280,334
-companies and brands in the database only 746 have any PAC money at all.
+This will not improve soon. Only a company with a **registered federal corporate PAC**
+can be placed; foreign-owned companies are barred by law from having one, and most
+private companies never form one. Of 280,334 companies and brands in the database only
+746 have any PAC money.
 
-So: **the sparse and empty cases are the primary design target, not an edge case.**
-A design that looks good with 20 dots and sad with 0 is the wrong design here.
-
-Questions worth answering in the redesign:
-- What should a reader see when **nothing** is placeable? Right now they get an empty
-  square, which reads as broken rather than as a finding.
-- The unplaced companies are the *majority* of the content. They currently sit in a
-  secondary list below the ranked one. Should they be the main event?
-- "Not enough political money to place" is the current phrasing and it is misleading —
-  it implies the company spends nothing. The honest statement is "no federal corporate
-  PAC on record". For a foreign-owned company the honest statement is stronger still:
-  it is legally barred from having one, which is a real finding about the company.
+**So the sparse and empty cases are the primary design target.** A design that looks
+good with 20 dots and sad with 0 is the wrong design for this page.
 
 ---
 
-## 3. Data
+## 3. How the page currently answers that
 
-`GET /v1/profiles/{id}/map`, loaded server-side. Real response, abridged:
+- **It loads two endpoints in parallel** (`+page.server.ts`): the profile's own map and
+  `/v1/politics/map`. The second supplies all 453 placed companies, drawn faintly
+  behind with density shading, so the plot is never empty. A failed backdrop load does
+  not fail the page.
+- **A note above the plot** states plainly how many of this report's companies can be
+  placed and why the rest cannot — so an empty plot reads as a finding about corporate
+  PAC disclosure, not a broken page.
+- **"Your companies — n of m placed"** heads the ranked list, repeating that fact where
+  the reader is actually looking.
+- **"Nearest on the map"** lists the three placed companies closest to the reader, so
+  there is a real answer even when none of their own can be placed.
+- **Unplaced rows name the product and the reason**: "Makes your Aveeno · no federal
+  corporate PAC on record". The old wording, "Not enough political money to place",
+  implied the company spends nothing and was wrong.
+- **Legend** counts what it labels — "Behind your products (n)", "Swaps (n)" — plus the
+  backdrop and density keys, and an "Uncertainty" toggle drawing ±1 SD ellipses.
+- **Product filter** (`Products: …`) with `role="menuitemcheckbox"` items; unchecking a
+  product removes its dots immediately.
+- **Dashed link lines** join an owner to its alternatives on hover/focus only.
+
+---
+
+## 4. Data
+
+`GET /v1/profiles/{id}/map` plus `GET /v1/politics/map`. Real abridged response:
 
 ```json
 {
-  "profile_id": "419d1772-9cbb-445c-8115-f93bfdec2b64",
+  "profile_id": "419d1772-…",
   "mode": "both",
   "has_political_position": true,
   "you": { "economy": 0, "choices": 17, "answered_economy": 4, "answered_choices": 4 },
   "products": [
-    {
-      "id": "Aveeno",
-      "label": "Aveeno",
-      "owner": "cbd3ef39-9519-4195-94b1-97b34d8cb159",
-      "alternatives": ["4e62b00e-…", "e59ea30c-…", "7658beb7-…"]
-    }
+    { "id": "Aveeno", "label": "Aveeno", "owner": "cbd3ef39-…",
+      "alternatives": ["4e62b00e-…", "e59ea30c-…"] }
   ],
   "companies": [
-    {
-      "entity_id": "96c57aa4-1d7a-4c6d-aee8-9f8314530efb",
-      "slug": "1-step-software-inc",
-      "name": "1 Step Software Inc",
-      "kind": "alternative",
-      "product": "Believe",
-      "economy": null,
-      "choices": null,
-      "distance": null,
-      "values": 100,
-      "placed": false
-    }
+    { "entity_id": "96c57aa4-…", "slug": "1-step-software-inc",
+      "name": "1 Step Software Inc", "kind": "alternative", "product": "Believe",
+      "economy": null, "choices": null, "distance": null, "values": 100,
+      "placed": false }
   ]
 }
 ```
 
-Field notes:
-- `kind` is `"owner"` (makes something the reader uses) or `"alternative"` (a suggested
-  swap). The same `entity_id` can appear more than once under different `product`s.
+- `kind` is `"owner"` or `"alternative"`; the same `entity_id` can recur under
+  different `product`s.
 - `placed: false` means `economy`/`choices`/`distance` are **null**. Most rows.
-- `distance` is points from the reader on the 2D plane; `values` is a 0–100 values match.
-- `you.economy` / `you.choices` are null until the reader answers at least 2 political
-  statements on that axis. `has_political_position` tells you whether to draw "you".
+- `you.economy`/`you.choices` are null until 2 political statements are answered on that
+  axis; `has_political_position` gates drawing "you" at all.
+- The backdrop rows carry `economy_sd`, `choices_sd`, `dollars_mapped`, `recipients`.
 
-**A data-quality caveat you should design around, not hide:** the suggested
-alternatives are currently poor. That real report offers `1 Step Software Inc`,
-`1 Up Nutrition` and `""dirty""` as alternatives to a cosmetics brand — they look
-alphabetically-first rather than relevant. That is a backend problem being fixed
-separately, but the UI should not present junk alternatives with the same confidence
-as good ones.
+**A data-quality caveat to design around, not hide:** suggested alternatives are
+currently poor. That real report offers `1 Step Software Inc`, `1 Up Nutrition` and
+`""dirty""` as swaps for a cosmetics brand — alphabetically-first, not relevant. Being
+fixed in the backend separately; the UI should not present junk swaps with the same
+confidence as good ones.
 
 ---
 
-## 4. Design system — use these, do not invent colours
+## 5. Design system — use these, do not invent colours
 
-Global custom properties from `src/lib/theme.css`, "70s print palette".
-**One theme only — there is no dark mode. Do not add `prefers-color-scheme`.**
+From `src/lib/theme.css`. **One theme only — no dark mode.**
 
 ```
 --paper #f3e9d2   --card #fbf4e4    --ink #3b2a1e     --ink-2 #5a4636
@@ -131,54 +133,44 @@ Global custom properties from `src/lib/theme.css`, "70s print palette".
 --olive #5e6b22   --olive-ink #4f5a1c --olive-soft #dde3b8
 --blue #006fa6    --blue-soft #d4e8f3
 --rust #9c3b1e    --rust-soft #f2cdbf
---font-display, --font-sans, --font-mono
 ```
 
-Utility classes available: `.display`, `.muted-13`, `.muted-14`, `.btn`,
-`.btn-primary`, `.btn-secondary`, `.card-box`, `.wrap`.
+Utilities: `.display`, `.muted-13`, `.muted-14`, `.btn`, `.btn-primary`,
+`.btn-secondary`, `.card-box`, `.wrap`. House style: thick ink borders, hard offset
+shadows, rounded pills, no gradients.
 
-House style: thick ink borders, hard offset shadows (`box-shadow: 4px 4px 0
-var(--ink)`), rounded pills, no gradients, no glassmorphism.
-
-The sibling page `/map` was just redesigned and uses: a 4/3 plot with
-`border: 2.5px solid var(--ink)` and `box-shadow: 4px 4px 0 var(--ink)`, pill zoom
-buttons, density shading, dot area ∝ PAC dollars, dashed ±1 SD ellipses, and a
-monogram marker for a highlighted company. Borrowing from it is encouraged.
+The public map `/map` uses a 4/3 plot, pill-free icon zoom buttons (`−`, `+`, fit),
+drag-and-wheel panning, density shading and ±1 SD ellipses. Borrowing is encouraged.
+**This page has no zoom or pan yet** — it is fixed at −100…100.
 
 ---
 
-## 5. Hard constraints — breaking any of these fails the build or the tests
+## 6. Hard constraints — breaking these fails the build or the tests
 
-The Playwright suite asserts all of the following. They are unusually strict about
-geometry, so check them before returning.
+The Playwright suite is unusually strict about geometry here.
 
-1. **`data-testid="alignment-plot"` must be SQUARE** — `|width − height| ≤ 2px`,
-   asserted at **both** 1280px and 390px viewports.
-2. **`data-testid="alignment-list-panel"` height must match `.chart-col` height**
-   within **4px** at 1280px. Both the testid and the `.chart-col` class name are
-   depended upon.
+1. **`data-testid="alignment-plot"` must stay SQUARE** — `|width − height| ≤ 2px`,
+   asserted at **both** 1280px and 390px.
+2. **`data-testid="alignment-list-panel"` height must match `.chart-col` height within
+   4px** at 1280px. Both the testid and the `.chart-col` class are depended on.
 3. Keep these hooks:
-   - `data-testid="map-dot-{entity_id}"` on each company mark
+   - `data-testid="map-dot-{entity_id}"` on each of the reader's company marks
    - `data-testid="map-dot-you"` on the reader's mark
    - `data-testid="map-tooltip"` — appears on hovering a dot
-   - `data-testid="map-link-line"` — the dashed line from an owner to its
-     alternatives; hovering one owner must yield **exactly one** link line in the
-     fixture used by the test
-4. A product filter control labelled `Products: …` opens a menu of
-   `role="menuitemcheckbox"` items; unchecking a product must remove its dots
-   immediately.
+   - `data-testid="map-link-line"` — hovering one owner yields **exactly one** in the
+     test fixture
+   - `data-testid="map-own-head"` and `data-testid="map-nearest"`
+4. A product filter labelled `Products: …` opening `role="menuitemcheckbox"` items.
 5. A link back to the report labelled **"Back to your report"**.
-6. **Svelte 5 runes only** — `$state`, `$derived`, `$derived.by`, `$props`. No
-   `export let`, no stores, no `$:`.
-7. **No external requests.** No CDN, no Google Fonts, no logo or favicon fetching.
-8. Keyboard and screen reader: every company must stay reachable with a meaningful
-   label. If dots become decorative, provide an equivalent list.
-9. Responsive to 390px with no horizontal page scroll.
-10. Server load stays in `+page.server.ts`.
+6. **Svelte 5 runes only.** No `export let`, no stores, no `$:`.
+7. **No external requests.** No CDN, no fonts, no logo or favicon fetching.
+8. Every company reachable by keyboard with a meaningful label.
+9. Responsive to 390px, no horizontal page scroll.
+10. Server load stays in `+page.server.ts`, and a failed backdrop must not fail the page.
 
 ---
 
-## 6. Current source
+## 7. Current source
 
 ### `src/routes/r/[id]/map/+page.server.ts`
 ```ts
@@ -188,20 +180,28 @@ import { createServerApi } from '$lib/server/api';
 
 export const load: PageServerLoad = async ({ params, fetch }) => {
 	const api = createServerApi(fetch);
-	const { data, error: apiErr, response } = await api.GET('/v1/profiles/{id}/map', {
-		params: { path: { id: params.id } }
-	});
 
-	if (response?.status === 404 || response?.status === 400) {
+	// Two loads in parallel. The report's own map carries the reader's position and
+	// their companies; the public map supplies every placed company as background.
+	// Without that backdrop this page is usually blank — across six real reports only
+	// 3 of 47 companies could be placed, and two reports plotted nothing at all.
+	const [own, all] = await Promise.all([
+		api.GET('/v1/profiles/{id}/map', { params: { path: { id: params.id } } }),
+		api.GET('/v1/politics/map')
+	]);
+
+	if (own.response?.status === 404 || own.response?.status === 400) {
 		throw error(404, 'This alignment map could not be found.');
 	}
-	if (apiErr || !data) {
-		throw error(502, apiErr?.detail || 'Could not load the alignment map right now.');
+	if (own.error || !own.data) {
+		throw error(502, own.error?.detail || 'Could not load the alignment map right now.');
 	}
 
 	return {
 		profileId: params.id,
-		map: data
+		map: own.data,
+		// A failed backdrop is not worth failing the page over; it just renders empty.
+		allCompanies: all.data?.companies ?? []
 	};
 };
 ```
@@ -219,6 +219,7 @@ export const load: PageServerLoad = async ({ params, fetch }) => {
 	let selectedProducts = $state<Record<string, boolean>>({});
 	let menuOpen = $state(false);
 	let activeId = $state<string | null>(null); // entity_id or 'you'
+	let showSd = $state(false);
 
 	$effect(() => {
 		const next: Record<string, boolean> = {};
@@ -280,6 +281,86 @@ export const load: PageServerLoad = async ({ params, fetch }) => {
 	const rankedPlaced = $derived(
 		[...placedDots].sort((a, b) => (a.distance ?? 9999) - (b.distance ?? 9999))
 	);
+
+	// ── backdrop ─────────────────────────────────────────────────────────────
+	// Every placed company in the database, drawn faintly behind the reader's own.
+	// Across six real reports only 3 of 47 of a reader's companies could be placed
+	// and two reports plotted nothing at all, so without this the page is blank and
+	// reads as broken rather than as a finding.
+	const allCompanies = $derived(data.allCompanies ?? []);
+
+	const mineIds = $derived(new Set(companies.map((c) => c.entity_id)));
+
+	const backdrop = $derived(
+		allCompanies.filter((c) => !mineIds.has(c.entity_id))
+	);
+
+	const maxDollars = $derived(Math.max(1, ...allCompanies.map((c) => c.dollars_mapped ?? 0)));
+
+	function backdropSize(c: { dollars_mapped?: number }): number {
+		return 4 + Math.sqrt((c.dollars_mapped ?? 0) / maxDollars) * 8;
+	}
+
+	// Density shading, so a cluster of 150 does not read like a cluster of 15.
+	const CELLS = 12;
+	const backdropCells = $derived.by(() => {
+		const counts = new Map<string, number>();
+		for (const c of allCompanies) {
+			const cx = Math.min(CELLS - 1, Math.floor(((c.economy + 100) / 200) * CELLS));
+			const cy = Math.min(CELLS - 1, Math.floor(((100 - c.choices) / 200) * CELLS));
+			const k = `${cx}:${cy}`;
+			counts.set(k, (counts.get(k) ?? 0) + 1);
+		}
+		const max = Math.max(1, ...counts.values());
+		return [...counts].map(([k, n]) => {
+			const [cx, cy] = k.split(':').map(Number);
+			return {
+				k,
+				l: (cx / CELLS) * 100,
+				t: (cy / CELLS) * 100,
+				w: 100 / CELLS,
+				h: 100 / CELLS,
+				op: 0.05 + (n / max) * 0.22
+			};
+		});
+	});
+
+	// When few or none of the reader's own companies are placed, the nearest placed
+	// companies to them are still a real answer to "who stands where I do".
+	const nearestToYou = $derived.by(() => {
+		if (!map.has_political_position) return [];
+		const ye = map.you?.economy ?? 0;
+		const yc = map.you?.choices ?? 0;
+		return backdrop
+			.map((c) => ({
+				c,
+				d: Math.round(Math.hypot(c.economy - ye, c.choices - yc))
+			}))
+			.sort((a, b) => a.d - b.d)
+			.slice(0, 3);
+	});
+
+	// Each dot is really an ellipse: ±1 SD from resampling the lawmakers funded.
+	const bdEllipses = $derived.by(() => {
+		if (!showSd) return [];
+		return allCompanies.map((c) => ({
+			id: c.entity_id,
+			l: (c.economy + 100) / 2,
+			b: (c.choices + 100) / 2,
+			w: ((c.economy_sd ?? 0) * 2) / 2,
+			h: ((c.choices_sd ?? 0) * 2) / 2
+		}));
+	});
+
+	const placedCount = $derived(companies.filter((c) => c.placed).length);
+	const ownerCount = $derived(companies.filter((c) => c.kind === 'owner').length);
+	const altCount = $derived(companies.filter((c) => c.kind === 'alternative').length);
+
+	// "Not enough political money" overclaims: it implies the company spends nothing.
+	// What we actually know is that no federal corporate PAC is on record.
+	function unplacedReason(): string {
+		return 'no federal corporate PAC on record';
+	}
 
 	const youX = $derived(map.you?.economy ?? 0);
 	const youY = $derived(map.you?.choices ?? 0);
@@ -377,6 +458,7 @@ export const load: PageServerLoad = async ({ params, fetch }) => {
 	<div class="map-top">
 		<div class="map-intro">
 			<div class="eyebrow">Your report · Alignment map</div>
+			<div class="eyebrow-line">Your report · Alignment map</div>
 			<h1 class="display map-h1">Where you and the companies behind your stuff stand</h1>
 			<p class="map-lead">
 				Everyone is placed on the same scale. Your dot comes from your answers. A company’s dot
@@ -413,14 +495,35 @@ export const load: PageServerLoad = async ({ params, fetch }) => {
 						</span>
 						<span class="leg-item">
 							<span class="leg-owner" aria-hidden="true"></span>
-							Behind your products
+							Behind your products ({ownerCount})
 						</span>
 						<span class="leg-item">
 							<span class="leg-alt" aria-hidden="true"></span>
-							Suggested alternatives
+							Swaps ({altCount})
 						</span>
+						<span class="leg-item">
+							<span class="leg-bd" aria-hidden="true"></span>
+							All {backdrop.length} placed companies, sized by PAC dollars
+						</span>
+						<span class="leg-item">
+							<span class="leg-shade" aria-hidden="true"></span>
+							Where most sit
+						</span>
+						<label class="leg-toggle">
+							<input type="checkbox" bind:checked={showSd} />
+							Uncertainty
+						</label>
 					</div>
 				</div>
+
+				<p class="map-note">
+					<strong>
+						{placedCount} of {companies.length}
+						{companies.length === 1 ? 'company' : 'companies'} in this report can be placed.
+					</strong>
+					Only a company with a registered federal corporate PAC has a position, so the rest have
+					no dot. The faint field behind is every placed company, for scale.
+				</p>
 
 				<div class="plot-stack">
 					<div class="axis-row">
@@ -439,6 +542,32 @@ export const load: PageServerLoad = async ({ params, fetch }) => {
 						</div>
 
 						<div class="plot-box" data-testid="alignment-plot">
+							<!-- Every placed company, faint, so the plot is never empty -->
+							{#each backdropCells as k (k.k)}
+								<div
+									class="bd-cell"
+									aria-hidden="true"
+									style="left: {k.l}%; top: {k.t}%; width: {k.w}%; height: {k.h}%; opacity: {k.op}"
+								></div>
+							{/each}
+							{#each bdEllipses as e (e.id)}
+								<div
+									class="bd-ellipse"
+									aria-hidden="true"
+									style="left: {e.l}%; bottom: {e.b}%; width: {e.w}%; height: {e.h}%"
+								></div>
+							{/each}
+							{#each backdrop as c (c.entity_id)}
+								{@const s = backdropSize(c)}
+								<span
+									class="bd-dot"
+									aria-hidden="true"
+									title="{c.name} · economy {signed(c.economy)}, choices {signed(c.choices)}"
+									style="left: {pct(c.economy)}; bottom: {pct(c.choices)}; width: {s}px; height: {s}px; margin: 0 0 {-s /
+										2}px {-s / 2}px"
+								></span>
+							{/each}
+
 							<!-- Gridlines every 50, darker 0 lines -->
 							<div aria-hidden="true" class="grid-h" style="top: 25%"></div>
 							<div aria-hidden="true" class="grid-h zero" style="top: 50%"></div>
@@ -641,6 +770,11 @@ export const load: PageServerLoad = async ({ params, fetch }) => {
 					{/if}
 				</div>
 
+				<div class="near-head" data-testid="map-own-head">
+					<span>Your companies</span>
+					<span class="near-tag">{placedCount} of {companies.length} placed</span>
+				</div>
+
 				<ol class="ranked-list">
 					{#each rankedPlaced as c, idx (c.entity_id + '-' + c.kind)}
 						{@const isOwner = c.kind === 'owner'}
@@ -681,7 +815,9 @@ export const load: PageServerLoad = async ({ params, fetch }) => {
 							<a href="/e/{c.slug || c.entity_id}" class="rank-name">{c.name}</a>
 							<span class="dist-pill">—</span>
 							<span class="rank-sub">
-								<span class="sub-text">Not enough political money to place</span>
+								<span class="sub-text">
+									{c.kind === 'owner' ? 'Makes your' : 'Swap for'} {c.product} · {unplacedReason()}
+								</span>
 							</span>
 						</li>
 					{/each}
@@ -690,12 +826,142 @@ export const load: PageServerLoad = async ({ params, fetch }) => {
 						<li class="empty-rank">Select a product above to see its companies.</li>
 					{/if}
 				</ol>
+
+				{#if nearestToYou.length > 0}
+					<!-- When few or none of the reader's own companies can be placed, the
+					     companies nearest to them are still a real answer. -->
+					<div class="near-head">
+						<span>Nearest on the map</span>
+						<span class="near-tag">Not yours</span>
+					</div>
+					<ol class="rank-list near-list" data-testid="map-nearest">
+						{#each nearestToYou as n (n.c.entity_id)}
+							<li class="rank-row">
+								<span class="bd-mark" aria-hidden="true"></span>
+								<a href="/e/{n.c.slug}" class="rank-name">{n.c.name}</a>
+								<span class="dist-pill">{n.d} pts</span>
+								<span class="rank-sub">
+									<span class="sub-text">
+										Economy {signed(n.c.economy)} · choices {signed(n.c.choices)}
+									</span>
+								</span>
+							</li>
+						{/each}
+					</ol>
+				{/if}
 			</div>
 		</section>
 	{/if}
 </main>
 
 <style>
+
+	.eyebrow-line {
+		font-size: 13px;
+		font-weight: 700;
+		letter-spacing: 0.12em;
+		text-transform: uppercase;
+		color: var(--orange);
+		margin-bottom: 8px;
+	}
+
+	.map-note {
+		margin: 0 0 12px;
+		padding: 9px 13px;
+		font-size: 13px;
+		line-height: 1.5;
+		background: var(--card);
+		border: 1.5px solid var(--line);
+		border-radius: 10px;
+	}
+
+	.leg-bd {
+		width: 10px;
+		height: 10px;
+		border-radius: 50%;
+		background: var(--control);
+		opacity: 0.45;
+	}
+
+	.leg-shade {
+		width: 12px;
+		height: 12px;
+		border-radius: 3px;
+		background: var(--control);
+		opacity: 0.3;
+	}
+
+	.leg-toggle {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		font-size: 12px;
+		font-weight: 600;
+		color: var(--ink-2);
+		cursor: pointer;
+	}
+
+	.leg-toggle input {
+		width: 16px;
+		height: 16px;
+		accent-color: var(--orange);
+	}
+
+	.bd-ellipse {
+		position: absolute;
+		transform: translate(-50%, 50%);
+		border-radius: 50%;
+		border: 1px solid var(--control);
+		opacity: 0.25;
+		pointer-events: none;
+	}
+
+	.bd-cell {
+		position: absolute;
+		background: var(--control);
+		pointer-events: none;
+	}
+
+	.bd-dot {
+		position: absolute;
+		border-radius: 50%;
+		background: var(--control);
+		opacity: 0.3;
+		pointer-events: none;
+	}
+
+	.bd-mark {
+		width: 9px;
+		height: 9px;
+		border-radius: 50%;
+		background: var(--control);
+		opacity: 0.55;
+		justify-self: center;
+	}
+
+	.near-head {
+		display: flex;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 8px;
+		margin-top: 14px;
+		padding-top: 12px;
+		border-top: 1.5px solid var(--line);
+		font-size: 11px;
+		font-weight: 800;
+		letter-spacing: 0.08em;
+		text-transform: uppercase;
+		color: var(--muted);
+	}
+
+	.near-tag {
+		font-weight: 700;
+		color: var(--control);
+	}
+
+	.near-list {
+		margin-top: 6px;
+	}
 	.map-main {
 		padding-top: 32px;
 		padding-bottom: 64px;
@@ -1252,9 +1518,8 @@ export const load: PageServerLoad = async ({ params, fetch }) => {
 
 ---
 
-## 7. What to return
+## 8. What to return
 
-Full replacement contents for `+page.svelte` (and `+page.server.ts` only if you
-genuinely need to change the load). Keep comments explaining non-obvious choices.
-Say explicitly how your design behaves when **zero** companies are placed, since that
-is the most common case.
+Full replacement contents for `+page.svelte` (and `+page.server.ts` only if the load
+must change). Keep comments explaining non-obvious choices, and say explicitly how your
+design behaves when **zero** of the reader's companies are placed — the most common case.

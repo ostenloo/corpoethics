@@ -482,8 +482,8 @@
 			<div class="plot-grid">
 				<div></div>
 				<div class="axis-top">
-					<div>↑ Fewer government rules on personal choices</div>
-					<div class="axis-eg">e.g. abortion access, legal marijuana, fewer gun restrictions</div>
+					<div>↑ More government in personal choices</div>
+					<div class="axis-eg">e.g. abortion limits, drug bans, gun background checks</div>
 				</div>
 
 				<div class="y-ticks" aria-hidden="true">
@@ -589,19 +589,19 @@
 				<div></div>
 				<div class="axis-bottom">
 					<span>
-						<strong>← More active government</strong><br />
-						e.g. higher corporate taxes, more regulation, a higher minimum wage
+						<strong>← Less government in the economy</strong><br />
+						e.g. lower corporate taxes, less regulation, wages set by the market
 					</span>
 					<span class="right">
-						<strong>More market-led →</strong><br />
-						e.g. lower corporate taxes, less regulation, wages set by the market
+						<strong>More government in the economy →</strong><br />
+						e.g. higher corporate taxes, more regulation, a higher minimum wage
 					</span>
 				</div>
 
 				<div></div>
 				<div class="axis-foot">
-					<div>↓ More government rules on personal choices</div>
-					<div class="axis-eg">e.g. abortion limits, drug bans, gun background checks</div>
+					<div>↓ Less government in personal choices</div>
+					<div class="axis-eg">e.g. legal abortion and marijuana, fewer gun restrictions</div>
 				</div>
 			</div>
 		</section>

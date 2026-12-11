@@ -319,8 +319,8 @@
 					<div class="axis-row">
 						<div class="y-spacer"></div>
 						<div class="axis-center">
-							<strong>↑ Fewer government rules on personal choices</strong><br />
-							e.g. abortion access, legal marijuana, fewer gun restrictions
+							<strong>↑ More government in personal choices</strong><br />
+							e.g. abortion limits, drug bans, gun background checks
 						</div>
 					</div>
 
@@ -472,12 +472,12 @@
 						<div class="y-spacer"></div>
 						<div class="x-labels">
 							<span class="x-left">
-								<strong>← More active government</strong><br />
-								e.g. higher corporate taxes, more regulation, a higher minimum wage, easier unionizing
+								<strong>← Less government in the economy</strong><br />
+								e.g. lower corporate taxes, less regulation, wages set by the market
 							</span>
 							<span class="x-right">
-								<strong>More market-led →</strong><br />
-								e.g. lower corporate taxes, less regulation, wages set by the market
+								<strong>More government in the economy →</strong><br />
+								e.g. higher corporate taxes, more regulation, a higher minimum wage
 							</span>
 						</div>
 					</div>
@@ -485,8 +485,8 @@
 					<div class="axis-row">
 						<div class="y-spacer"></div>
 						<div class="axis-center">
-							<strong>↓ More government rules on personal choices</strong><br />
-							e.g. abortion limits, drug bans, gun background checks
+							<strong>↓ Less government in personal choices</strong><br />
+							e.g. legal abortion and marijuana, fewer gun restrictions
 						</div>
 					</div>
 				</div>
