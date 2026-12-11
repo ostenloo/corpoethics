@@ -358,13 +358,19 @@ test.describe('Corpoethics v3 quiz, report, map & redesign', () => {
 
 		// Zoomed-to-data by default, and the note says so rather than silently
 		// rescaling the axes under the reader.
-		await expect(page.getByRole('button', { name: 'Zoom to data' })).toHaveAttribute(
-			'aria-pressed',
-			'true'
-		);
-		await expect(page.getByText('Axes are zoomed to fit the data.')).toBeVisible();
-		await page.getByRole('button', { name: 'Full scale' }).click();
-		await expect(page.getByText('Full −100…100 scale.')).toBeVisible();
+		const fitBtn = page.getByRole('button', { name: 'Fit to data' });
+		await expect(fitBtn).toHaveAttribute('aria-pressed', 'true');
+		await expect(page.getByText('Axes are fitted to the data.')).toBeVisible();
+
+		// + and − step the window; fit returns to the data-fitted bounds.
+		await page.getByRole('button', { name: 'Zoom in' }).click();
+		await expect(page.getByText('Zoomed in.')).toBeVisible();
+		await expect(fitBtn).toHaveAttribute('aria-pressed', 'false');
+		await page.getByRole('button', { name: 'Zoom out' }).click();
+		await page.getByRole('button', { name: 'Zoom out' }).click();
+		await expect(page.getByText('Zoomed out.')).toBeVisible();
+		await fitBtn.click();
+		await expect(page.getByText('Axes are fitted to the data.')).toBeVisible();
 
 		// Every company is reachable in the sidebar list, which is the a11y route.
 		const list = page.getByTestId('map-company-list');

@@ -7,8 +7,6 @@
 
 	const companies = $derived(data.companies ?? []);
 
-	type ViewId = 'data' | 'mid' | 'full';
-	let view = $state<ViewId>('data');
 	let showSd = $state(false);
 	let activeId = $state<string | null>(null);
 	let query = $state('');
@@ -27,12 +25,15 @@
 	// ── scale ────────────────────────────────────────────────────────────────
 	// The data is badly clustered: `choices` spans only about −26…+41 of a −100…100
 	// axis, and two thirds of companies sit within ±25 of the origin. On the full
-	// scale that is an unreadable blob in a mostly empty square, so the default view
-	// fits the axes to the data. The note above the plot always says which scale is
-	// in force, and zero stays marked on both axes at every zoom.
-	const bounds = $derived.by(() => {
-		if (view === 'full') return { x0: -100, x1: 100, y0: -100, y1: 100 };
-		if (view === 'mid') return { x0: -50, x1: 50, y0: -50, y1: 50 };
+	// scale that is an unreadable blob in a mostly empty square, so the view starts
+	// fitted to the data. The note above the plot always says which scale is in
+	// force, and zero stays marked on both axes at every zoom.
+	//
+	// zoom is a multiple of the fitted window: 1 = fit, below 1 = closer in, above 1
+	// = wider out, capped where the window reaches the full −100…100 scale.
+	let zoom = $state(1);
+
+	const fitBounds = $derived.by(() => {
 		if (companies.length === 0) return { x0: -100, x1: 100, y0: -100, y1: 100 };
 		const xs = companies.map((c) => c.economy);
 		const ys = companies.map((c) => c.choices);
@@ -45,31 +46,68 @@
 		return { x0, x1, y0, y1 };
 	});
 
-	const views: { id: ViewId; label: string }[] = [
-		{ id: 'data', label: 'Zoom to data' },
-		{ id: 'mid', label: '±50' },
-		{ id: 'full', label: 'Full scale' }
-	];
+	// Widest useful zoom: the point where the window first covers −100…100 on both
+	// axes. Going past that only adds empty margin.
+	const maxZoom = $derived.by(() => {
+		const f = fitBounds;
+		const hx = (f.x1 - f.x0) / 2 || 1;
+		const hy = (f.y1 - f.y0) / 2 || 1;
+		const cx = (f.x0 + f.x1) / 2;
+		const cy = (f.y0 + f.y1) / 2;
+		return Math.max(
+			(100 - Math.abs(cx)) / hx,
+			(100 - Math.abs(cy)) / hy,
+			1
+		);
+	});
+
+	const MIN_ZOOM = 0.2;
+
+	const bounds = $derived.by(() => {
+		const f = fitBounds;
+		const cx = (f.x0 + f.x1) / 2;
+		const cy = (f.y0 + f.y1) / 2;
+		const hx = ((f.x1 - f.x0) / 2) * zoom;
+		const hy = ((f.y1 - f.y0) / 2) * zoom;
+		return { x0: cx - hx, x1: cx + hx, y0: cy - hy, y1: cy + hy };
+	});
+
+	const atFit = $derived(Math.abs(zoom - 1) < 0.001);
+	const canZoomIn = $derived(zoom > MIN_ZOOM + 0.001);
+	const canZoomOut = $derived(zoom < maxZoom - 0.001);
+
+	function zoomIn() {
+		zoom = Math.max(MIN_ZOOM, zoom * 0.7);
+	}
+
+	function zoomOut() {
+		zoom = Math.min(maxZoom, zoom / 0.7);
+	}
+
+	function zoomFit() {
+		zoom = 1;
+	}
 
 	const note = $derived.by(() => {
-		if (view === 'full') {
-			return {
-				title: 'Full −100…100 scale.',
-				text: 'True to the axes, but most companies pile up near the centre. Switch to “Zoom to data” to tell them apart.',
-				warn: false
-			};
-		}
-		if (view === 'mid') {
-			return {
-				title: 'Zoomed to ±50.',
-				text: 'A fixed window, so positions stay comparable between visits. Companies outside it are pinned to the edge as hollow dots.',
-				warn: false
-			};
-		}
 		const b = bounds;
+		const span = `Economy runs ${Math.round(b.x0)} to ${Math.round(b.x1)} and personal choices ${Math.round(b.y0)} to ${Math.round(b.y1)}`;
+		if (atFit) {
+			return {
+				title: 'Axes are fitted to the data.',
+				text: `${span}, not the full −100…100, so distances here are magnified. Zero is still marked on both axes.`,
+				warn: true
+			};
+		}
+		if (zoom > 1) {
+			return {
+				title: 'Zoomed out.',
+				text: `${span}. Closer to the true scale, but companies crowd together. Press the fit button to return.`,
+				warn: false
+			};
+		}
 		return {
-			title: 'Axes are zoomed to fit the data.',
-			text: `Economy runs ${Math.round(b.x0)} to ${Math.round(b.x1)} and personal choices ${Math.round(b.y0)} to ${Math.round(b.y1)}, not the full −100…100, so distances here are magnified. Zero is still marked on both axes.`,
+			title: 'Zoomed in.',
+			text: `${span}. Companies outside the window are pinned to the edge as hollow dots. Press the fit button to return.`,
 			warn: true
 		};
 	});
@@ -332,18 +370,44 @@
 
 			<div class="zoom-row">
 				<span class="zoom-label">Zoom</span>
-				<div role="group" aria-label="Zoom level" class="zoom-group">
-					{#each views as v (v.id)}
-						<button
-							type="button"
-							class="zoom-btn"
-							class:on={view === v.id}
-							aria-pressed={view === v.id}
-							onclick={() => (view = v.id)}
-						>
-							{v.label}
-						</button>
-					{/each}
+				<div role="group" aria-label="Zoom" class="zoom-group">
+					<button
+						type="button"
+						class="zoom-btn"
+						aria-label="Zoom out"
+						title="Zoom out"
+						disabled={!canZoomOut}
+						onclick={zoomOut}
+					>
+						<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+							<path d="M3.5 8h9" />
+						</svg>
+					</button>
+					<button
+						type="button"
+						class="zoom-btn"
+						aria-label="Zoom in"
+						title="Zoom in"
+						disabled={!canZoomIn}
+						onclick={zoomIn}
+					>
+						<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+							<path d="M8 3.5v9M3.5 8h9" />
+						</svg>
+					</button>
+					<button
+						type="button"
+						class="zoom-btn"
+						class:on={atFit}
+						aria-label="Fit to data"
+						aria-pressed={atFit}
+						title="Fit to data"
+						onclick={zoomFit}
+					>
+						<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+							<path d="M2 5.5V2.5h3M11 2.5h3v3M14 10.5v3h-3M5 13.5H2v-3" />
+						</svg>
+					</button>
 				</div>
 			</div>
 
@@ -609,15 +673,30 @@
 
 
 	.zoom-btn {
-		min-height: 40px;
-		padding: 8px 14px;
-		border-radius: 999px;
+		width: 38px;
+		height: 38px;
+		padding: 0;
+		border-radius: 10px;
 		border: 2px solid var(--ink);
 		background: var(--card);
 		color: var(--ink);
-		font-size: 13px;
-		font-weight: 700;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
 		cursor: pointer;
+	}
+
+	.zoom-btn:hover:not(:disabled) {
+		background: var(--selected-soft);
+	}
+
+	.zoom-btn:disabled {
+		opacity: 0.4;
+		cursor: default;
+	}
+
+	.zoom-group {
+		gap: 6px;
 	}
 
 	.zoom-btn.on {
