@@ -166,29 +166,30 @@
 		return () => clearTimeout(t);
 	});
 
-	// Labels: the reader's own companies first, else the biggest givers. Hidden while
-	// dragging so they do not strobe.
+	// Labels, in spec-v4 §6A.2 priority: the reader's own companies first, then the
+	// field companies by dollars. Field labels are capped (7, or 12 with a report);
+	// the reader's own companies are always attempted. Hidden while dragging so they
+	// do not strobe.
 	const labels = $derived.by(() => {
 		if (dragging) return [];
 		// Re-run when the view settles, not on every intermediate view.
 		settled;
-		const source = mineMarks.length > 0 ? mineMarks : fieldMarks;
-		const cap = mineMarks.length > 0 ? 12 : 7;
-		const items = source
-			.filter((m) => !m.outside)
-			.map((m) => ({
-				id: m.c.entity_id,
-				text: displayName(m.c.name),
-				x: m.x,
-				y: m.y,
-				r: m.r,
-				mine: m.isMine
-			}));
-		// A label may never cover the reader's dot, the highlight, or a labelled dot.
-		const protect = items.map((i) => ({ x: i.x, y: i.y, r: i.r + 2 }));
+		const byDollars = (a: Mark, b: Mark) => (b.c.dollars_mapped ?? 0) - (a.c.dollars_mapped ?? 0);
+		const mine = mineMarks.filter((m) => !m.outside).sort(byDollars);
+		const field = fieldMarks.filter((m) => !m.outside).sort(byDollars);
+		const items = [...mine, ...field].map((m) => ({
+			id: m.c.entity_id,
+			text: displayName(m.c.name),
+			x: m.x,
+			y: m.y,
+			r: m.r,
+			mine: m.isMine
+		}));
+		// Only the fixed marks: placeLabels blocks each dot as it passes over it.
+		const protect: { x: number; y: number; r: number }[] = [];
 		if (youPt) protect.push({ x: youPt.x, y: youPt.y, r: 22 });
 		if (pinMark) protect.push({ x: pinMark.x, y: pinMark.y, r: pinMark.r + 8 });
-		return placeLabels(items, protect, VW, VH, cap);
+		return placeLabels(items, protect, VW, VH, mine.length > 0 ? 12 : 7);
 	});
 
 	const active = $derived(

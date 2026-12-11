@@ -412,26 +412,39 @@ function inside(r: Rect, w: number, h: number): boolean {
 }
 
 /**
- * Greedy placement in priority order. `protect` holds the marks a label must not
- * cover (the reader's dot, the highlight, and every dot being labelled).
+ * Greedy placement in priority order (spec-v4 §6A.2). `protect` holds the fixed
+ * marks a label may never cover — the reader's position and the highlight.
+ *
+ * A label may overlap lower-priority dots: protecting every dot in the field
+ * leaves no free space in the dense centre, so the biggest givers all get dropped
+ * and the labels drift out to whichever small companies happen to sit in empty
+ * space. Only dots already passed over block a later label.
+ *
+ * `fieldCap` bounds how many field-company (non-`mine`) labels may be placed;
+ * the reader's own companies are always attempted. Items arrive in priority
+ * order, so the cap is checked only on field items.
  */
 export function placeLabels(
 	items: LabelInput[],
 	protect: Circle[],
 	w: number,
 	h: number,
-	cap: number
+	fieldCap: number
 ): PlacedLabel[] {
 	const placed: PlacedLabel[] = [];
 	const taken: Rect[] = [];
+	const blocked: Circle[] = [...protect];
+	let fieldPlaced = 0;
 
 	const free = (r: Rect) =>
-		inside(r, w, h) && !taken.some((t) => hitsRect(r, t)) && !protect.some((c) => hitsCircle(r, c));
+		inside(r, w, h) && !taken.some((t) => hitsRect(r, t)) && !blocked.some((c) => hitsCircle(r, c));
 
 	for (const it of items) {
-		if (placed.length >= cap) break;
+		if (!it.mine && fieldPlaced >= fieldCap) break;
 		const tw = labelWidth(it.text);
 		const g = it.r;
+		// Higher priority than everything that follows, so it blocks later labels.
+		blocked.push({ x: it.x, y: it.y, r: it.r + 2 });
 
 		// Right and left first: they read best and keep the label on the dot's baseline.
 		const candidates: [number, number, PlacedLabel['anchor']][] = [
@@ -453,6 +466,7 @@ export function placeLabels(
 			if (!free(r)) continue;
 			taken.push(r);
 			placed.push({ id: it.id, text: it.text, x: bx, y: by, anchor, mine: it.mine, leader: null });
+			if (!it.mine) fieldPlaced += 1;
 			done = true;
 			break;
 		}
@@ -482,6 +496,7 @@ export function placeLabels(
 						y2: by - 4
 					}
 				});
+				if (!it.mine) fieldPlaced += 1;
 				done = true;
 			}
 			if (done) break;
