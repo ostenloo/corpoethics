@@ -248,9 +248,7 @@ fairer baseline for the comparison.
 Keep the dots `aria-hidden`, and keep hover delegated from one listener on the plot. While a drag is in progress, don't update hover.
 
 ### Page copy
-- **H1:** "Where you and the companies with PAC money stand" with a report; otherwise unchanged.
-- **Lead:** keep it, but replace the old claim that closer means "the more closely that company's political money matches your views" with: *"…a company near you is one whose PAC money went to lawmakers who voted the way you answered, not one that necessarily shares your views."*
-- Show the quiz CTA only when there is no report.
+- **Intro (revised):** the H1, the lead paragraph explaining how dots are placed, and the "Take the quiz to add your dot" CTA are removed. The page opens with just the "Alignment map · N companies" eyebrow and the map.
 - Add `<meta name="robots" content="noindex">` when there is a report.
 - Keep the footnote word for word.
 
