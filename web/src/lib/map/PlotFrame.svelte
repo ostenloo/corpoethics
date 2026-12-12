@@ -195,30 +195,32 @@
 	.zoom-row {
 		display: inline-flex;
 		align-items: center;
-		gap: 10px;
+		gap: 8px;
 	}
 
 	.zoom-label,
 	.zoom-pct {
 		font-size: 12px;
-		font-weight: 700;
+		font-weight: 600;
 		color: var(--muted);
 		font-variant-numeric: tabular-nums;
 	}
 
 	.zoom-group {
 		display: inline-flex;
-		gap: 6px;
+		gap: 4px;
 	}
 
+	/* Quiet controls, per mockups4: these sit inside the legend row, so the thick
+	   ink border of a primary button made them shout over the plot. */
 	.zoom-btn {
-		width: 38px;
-		height: 38px;
+		width: 30px;
+		height: 30px;
 		padding: 0;
-		border-radius: 10px;
-		border: 2px solid var(--ink);
-		background: var(--card);
-		color: var(--ink);
+		border-radius: 8px;
+		border: 1.5px solid var(--line);
+		background: transparent;
+		color: var(--muted);
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
@@ -226,7 +228,8 @@
 	}
 
 	.zoom-btn:hover:not(:disabled) {
-		background: var(--selected-soft);
+		border-color: var(--control);
+		color: var(--ink);
 	}
 
 	.zoom-btn:disabled {
@@ -235,9 +238,9 @@
 	}
 
 	.zoom-btn.on {
-		background: var(--orange);
-		color: var(--orange-ink);
-		box-shadow: 2px 2px 0 var(--ink);
+		border-color: var(--control);
+		background: var(--fill);
+		color: var(--ink);
 	}
 
 	.view-note {

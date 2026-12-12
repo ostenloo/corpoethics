@@ -20,15 +20,15 @@
 |---|---|
 | D1 | There is one map at `/map`. `/r/[id]/map` becomes a **301 redirect** to `/map?report=[id]`. Delete its `+page.svelte`. |
 | D2 | `?report=<id>` and `?company=<slug>` can be combined. |
-| D3 | The reader's companies with no position are **not drawn**. ~~A line above the plot says how many can't be placed and why~~ — **superseded**: the count line was removed at Austin's request; the report banner keeps only its two links (see §7). |
+| D3 | The reader's companies with no position are **not drawn**. ~~A line above the plot says how many can't be placed and why~~ — **superseded**: the count line was removed at Austin's request, and the banner itself followed it (see §7). |
 | D4 | The "you" mark gets its own icon (the existing target icon). The reader's placed companies get their own. ~~An orange diamond~~ — **superseded by D10**: an orange target. |
 | D5 | Fitting the view includes the reader's dot, so "you" is never pinned to an edge at fit. |
 | D6 | "Closest to you" is measured on the **true −100…100 scale**, never in plot pixels, so zooming never changes who is closest. |
-| D7 | A map that includes a report is never cached publicly, and there is a visible "View without your report" link, because sharing a `?report=` URL shares the reader's political position. |
+| D7 | A map that includes a report is never cached publicly, because sharing a `?report=` URL shares the reader's political position. ~~and there is a visible "View without your report" link~~ — **superseded**: the link was removed at Austin's request; `no-store` still stands (see §7). |
 | D8 | **Both axes are reoriented** so that positive means *more* government. This inverts the sign of every stored and computed position, and needs a backend change plus a data migration — see §3A. |
 | D9 | `/map` renders the plot as **one inline `<svg>`**, not absolutely-positioned DOM nodes. Three renderers are compared: `/map` (SVG), `/map/canvas` (canvas in TypeScript) and `/map/wasm` (canvas drawn from Rust). |
 | D10 | The reader's placed companies use the **target icon in orange**, not a diamond. "You" is the same target in **olive** (`--olive`). |
-| D11 | Marking a company from the sidebar **persists in `localStorage`, keyed by report id**, and stores only the companies the reader explicitly marked. |
+| D11 | Marking a company **persists in `localStorage`, keyed by report id**, and stores only the companies the reader explicitly marked. **Revised:** marking is driven from the plot as well as the sidebar — clicking a dot toggles it — and a marked dot is drawn as in mockups4: a solid `--orange` fill plus a `--orange` ring at `r + 5`, not a hollow `--ink-2` ring. |
 
 ### Defaults the agent should use unless Austin overrides them
 - **Swaps (`kind: "alternative"`) are dropped from the map entirely.** The backend currently suggests junk (alphabetically-first companies), and showing them would undermine everything else. Bringing them back later is a separate task.
@@ -294,7 +294,7 @@ The live ticks read +46, +27, +7, −12, −32 and −101, −49, **+2**, +54, +
 - **Test change:** the drag test currently checks that the first `.x-ticks span` *text* changes. With round ticks, the text can stay the same after a short drag. Change it to check that the first tick's inline `left` style changes, or that `data-x0` changes (expose `data-x0`/`data-x1` on the plot box with the window's bounds).
 
 ### 6A.5 Controls row
-- **Zoom group:** the buttons are crushed together and overlapping the "Zoom" label (the stray `.zoom-group,` selector bug). The group should be `display: inline-flex; gap: 6px`, with each button 38×38 and the label 10px from the group.
+- **Zoom group:** the buttons are crushed together and overlapping the "Zoom" label (the stray `.zoom-group,` selector bug). The group should be `display: inline-flex; gap: 4px`, with the label 8px from the group. ~~each button 38×38~~ — **superseded by mockups4**: each button is 30×30 with an 8px radius, a 1.5px `--line` border, a transparent background and `--muted` glyph; hover tightens the border to `--control`, and the pressed "fit" button takes `--fill` behind `--ink`. A thick ink border made these shout over the plot they sit above.
 - **Legend:** the "sized by PAC dollars" and "Where most sit" swatches are invisible because they have no size. Swatches must be visible, as in §7.
 - **Order** on one row: legend, then a flexible spacer, then Uncertainty and zoom on the right. Below 640px, wrap to two rows.
 - **Honesty note:** shrink it to a one-line caption *under* the plot title (13px, `--muted`). It currently pushes the plot ~70px down. The exact titles **"Axes are fitted to the data."**, **"Zoomed in."** and **"Zoomed out."** stay, since tests match them. **Dropped:** the mustard "Fitted" pill and the "What does this mean?" disclosure.
@@ -323,6 +323,11 @@ At 2400px the whole card is about 1050px wide and the plot about 670px.
 - The grey bullet before each row means nothing. Replace it with the row's **rank number** (in display type, `--control`), or with the diamond/ring when the row is the reader's company or the highlight.
 - **Dropped:** the "Show all 455 companies" button (revised). The list shows every company by default, scrolling inside the card; search results stay capped at 60.
 - Make the list scroll inside the card at the plot's height on desktop, so the card has no empty strip at the bottom. The sidebar's max height = the plot column's height, kept in sync with a `ResizeObserver`.
+- **Sort control:** a pill, as in mockups4 — `appearance: none`, no border, `--fill`
+  background, 999px radius, `10px 34px 10px 14px` padding, with its own 12px chevron
+  absolutely positioned 13px from the right and `pointer-events: none`. The bordered
+  8px-radius box with the native arrow read as a form field in the middle of a card
+  that has none.
 
 ### 6A.10 Hard shadow overlapping the ticks
 The plot's 4px offset shadow sits on top of the first x-tick label. Increase the plot-grid `row-gap` under the plot to 12px, and give `.y-ticks` 6px more right padding.
@@ -332,14 +337,23 @@ The plot's 4px offset shadow sits on top of the first x-tick label. Increase the
 ## 7. Shared components
 
 ### `ReportBanner.svelte` (above the map card)
-- **`ok` (revised):** the banner shows **only the two links**. The "You are at economy …" line, the "not enough political answers" line, and the "N of M companies have no federal corporate PAC on record" count line (`map-report-count`) are all removed — this supersedes D3's line-above-the-plot requirement.
-- Links: **"← Back to your report"** (`/r/{id}`, an existing test depends on this label) and **"View without your report"** (`/map`).
+- **`ok` (revised twice):** there is **no banner**. The "You are at economy …" line, the
+  "not enough political answers" line and the count line (`map-report-count`) went
+  first; then the box and the second link went too. What remains is a single link,
+  **"← Back to your report"** (`/r/{id}`, `data-testid="map-report"` — an existing test
+  depends on both the label and the testid), rendered by the **page** as a plain link on
+  the eyebrow row, right-aligned opposite "Alignment map · N companies". No border, no
+  card, no pill: the reader gets one way back and nothing boxing it.
+- **Dropped:** "View without your report". `cache-control: private, no-store` is what
+  keeps a shared `?report=` URL from being cached (D7); the link was a second, weaker
+  answer to the same problem and it cost a whole row of chrome.
+- `ReportBanner` is now only the two warning states, which still want a box of their own:
 - **`missing`:** "That report link didn't match a report, so this is the public map without your dot." (`data-testid="map-report-missing"`)
 - **`failed`:** "Your report couldn't be loaded right now…" (`data-testid="map-report-failed"`)
 
 > **Resolved (was an open risk).** The count line was built, then removed at Austin's
-> request: the banner keeps only its two links, and D3's line-above-the-plot requirement
-> is superseded.
+> request, and on the next pass so were the banner box and the second link. D3's
+> line-above-the-plot requirement and D7's visible-link requirement are both superseded.
 
 ### `CompanySidebar.svelte`
 - Move the current sidebar here unchanged (`data-testid="map-company-list"`, search, the full company list in a scrollable area, links to `/e/{slug}`). It remains **the keyboard and screen-reader route to every company.**
@@ -361,6 +375,14 @@ The plot's 4px offset shadow sits on top of the first x-tick label. Increase the
     to the server.
 - Hovering a row highlights its dot (`onHover` callback). Clicking the row's locate
   affordance also calls `centreOn` when the company is outside the window.
+- **Selecting from the plot (revised).** Clicking a dot toggles the same mark, so the
+  plot and the sidebar's button drive one piece of state. A pan ends in a click too, so
+  the press only counts when the pointer moved less than 5px. Clicks on the reader's own
+  companies and on the `?company` highlight are ignored: those marks are already drawn.
+  A selected dot is filled solid `--orange` at full opacity with an `--orange` ring at
+  `r + 5`, and keeps that fill under the cursor so hover never reads as "nothing is
+  selected here". Click is a shortcut, not a route: the sidebar's Mark button stays the
+  keyboard and screen-reader way in.
 
 ### `PlotFrame.svelte`
 Contains the heading, legend, zoom row, honesty note, y-ticks, x-ticks and axis captions, and renders the plot through a `plot` snippet. It takes `bounds`, `view`, `maxZoom`, `bind:showSd`, `hasYou`, `hasMine`, `highlightName`, and the zoom callbacks.
@@ -477,7 +499,7 @@ Write the results into `docs/map-renderer-comparison.md` as a table, with one pa
 **Add:**
 - `/r/<id>/map` returns 301 to `/map?report=<id>`.
 - With a fixture report: `map-dot-you` is visible, the reader's placed companies have class `mine`, and "Back to your report" links to `/r/<id>`.
-- A fixture report with **zero placed companies**: the page renders, the you dot is present, the report banner shows its two links, and the "Closest to you" sort is selected with distance pills.
+- A fixture report with **zero placed companies**: the page renders, the you dot is present, the "← Back to your report" link is on the eyebrow row (`map-report`), and the "Closest to you" sort is selected with distance pills. "View without your report" must be absent (`toHaveCount(0)`).
 - `?report=not-a-uuid` gives `map-report-missing`, and the plot still renders.
 - `?report=…` sets the response header `cache-control: private, no-store`.
 - `?report=…&company=…` gives both a you dot and a pin ring.
@@ -486,7 +508,9 @@ Write the results into `docs/map-renderer-comparison.md` as a table, with one pa
 - At 390px wide, there is no horizontal page scroll, with and without a report.
 - Marking (D11): toggle a row's mark, reload with the same `?report`, and the mark is
   still set; load the same URL with a **different** `?report` and it is not; the
-  reader's own companies are not written to storage.
+  reader's own companies are not written to storage. Also click a **field dot** on the
+  plot: it gains the `marked` class, storage grows by one, and clicking it again clears
+  both.
 - Axis reorientation (§3A): a known company's sign matches the new convention — with
   live data, a company whose PAC money favours lower corporate taxes sits **left** of
   zero, not right.

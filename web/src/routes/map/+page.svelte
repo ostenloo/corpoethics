@@ -237,6 +237,25 @@
 		const el = (e.target as Element | null)?.closest('[data-id]');
 		activeId = el instanceof SVGElement || el instanceof HTMLElement ? (el.dataset.id ?? null) : null;
 	}
+
+	// Clicking a dot selects it, as in mockups4, so the plot and the sidebar's mark
+	// button drive the same state. A pan also ends in a click, so the press has to
+	// have stayed put for it to count as a click on a dot.
+	let pressAt: { x: number; y: number } | null = null;
+
+	function onPlotClick(e: MouseEvent) {
+		const start = pressAt;
+		pressAt = null;
+		if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 5) return;
+		const el = (e.target as Element | null)?.closest('[data-id]');
+		const id = el instanceof SVGElement || el instanceof HTMLElement ? el.dataset.id : null;
+		if (!id) return;
+		const c = companies.find((x) => x.entity_id === id);
+		// Your own companies and the ?company highlight already carry a mark of their
+		// own, so selecting them would say nothing.
+		if (!c || mine.has(id) || highlighted?.entity_id === id) return;
+		toggleMark(c);
+	}
 </script>
 
 <svelte:head>
@@ -254,6 +273,12 @@
 <main class="wrap" id="main-content">
 	<div class="page-head">
 		<div class="eyebrow">Alignment map · {data.count} companies</div>
+		{#if data.reportStatus === 'ok' && report}
+			<!-- The reader's one way back, on the eyebrow row and unboxed. -->
+			<a class="back-link" href="/r/{report.profileId}" data-testid="map-report"
+				>← Back to your report</a
+			>
+		{/if}
 	</div>
 
 	<ReportBanner {report} status={data.reportStatus} />
@@ -294,6 +319,10 @@
 					     the full keyboard route to every company. -->
 					<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 					<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+					<!-- Selecting by click is a shortcut, not the only route: the plot's own
+					     keydown handlers come from attachGestures, and every company can be
+					     selected from the sidebar's Mark button. -->
+					<!-- svelte-ignore a11y_click_events_have_key_events -->
 					<div
 						class="plot-box"
 						class:pannable={canPan}
@@ -308,6 +337,8 @@
 						aria-label="Alignment map of {data.count} companies. Arrow keys pan when zoomed in, plus and minus zoom, 0 fits. The company list beside the plot names every one."
 						onmouseover={onPlotHover}
 						onmouseout={() => (activeId = null)}
+						onpointerdown={(e) => (pressAt = { x: e.clientX, y: e.clientY })}
+						onclick={onPlotClick}
 						onfocusin={onPlotHover}
 						onfocusout={() => (activeId = null)}
 					>
@@ -343,6 +374,7 @@
 											data-testid="map-dot-{m.c.entity_id}"
 											class="dot"
 											class:active={activeId === m.c.entity_id}
+											class:marked={marked.has(m.c.entity_id)}
 										/>
 									{/if}
 								{/each}
@@ -367,10 +399,10 @@
 								<circle
 									cx={m.x}
 									cy={m.y}
-									r={m.r + 4}
+									r={m.r + 5}
 									fill="none"
-									stroke="var(--ink-2)"
-									stroke-width="1.5"
+									stroke="var(--orange)"
+									stroke-width="2.5"
 									vector-effect="non-scaling-stroke"
 								/>
 							{/each}
@@ -496,6 +528,12 @@
 		color: var(--orange);
 	}
 
+	.back-link {
+		font-size: 13px;
+		font-weight: 700;
+		white-space: nowrap;
+	}
+
 	.highlight-note {
 		display: flex;
 		align-items: center;
@@ -576,8 +614,20 @@
 		height: 100%;
 	}
 
+	.dot {
+		cursor: pointer;
+	}
+
 	.dot.active {
 		fill: var(--orange-2);
+		fill-opacity: 1;
+	}
+
+	/* A selected dot keeps its colour under the cursor, so hovering it does not read
+	   as "nothing is selected here". */
+	.dot.marked,
+	.dot.marked.active {
+		fill: var(--orange);
 		fill-opacity: 1;
 	}
 

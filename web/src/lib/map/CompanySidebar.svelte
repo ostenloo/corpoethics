@@ -81,11 +81,26 @@
 		</label>
 		<label class="side-sort">
 			<span>Sort by</span>
-			<select value={sort} onchange={(e) => (chosenSort = e.currentTarget.value as SortId)}>
-				{#each sorts as o (o.id)}
-					<option value={o.id}>{o.label}</option>
-				{/each}
-			</select>
+			<span class="sort-field">
+				<select value={sort} onchange={(e) => (chosenSort = e.currentTarget.value as SortId)}>
+					{#each sorts as o (o.id)}
+						<option value={o.id}>{o.label}</option>
+					{/each}
+				</select>
+				<!-- The native arrow goes with appearance: none, so the pill draws its own. -->
+				<svg
+					class="sort-chev"
+					aria-hidden="true"
+					width="12"
+					height="12"
+					viewBox="0 0 12 12"
+					fill="none"
+					stroke="currentColor"
+					stroke-width="1.8"
+					stroke-linecap="round"
+					stroke-linejoin="round"><path d="M3 4.5l3 3 3-3" /></svg
+				>
+			</span>
 		</label>
 	</div>
 
@@ -206,20 +221,43 @@
 		color: var(--muted);
 		display: flex;
 		align-items: center;
-		gap: 6px;
+		gap: 10px;
+	}
+
+	.side-sort > span:first-child {
+		white-space: nowrap;
+	}
+
+	.sort-field {
+		position: relative;
+		flex: 1;
+		min-width: 0;
+		display: flex;
 	}
 
 	.side-sort select {
+		appearance: none;
+		-webkit-appearance: none;
 		flex: 1;
 		min-width: 0;
-		border: 1.5px solid var(--control);
-		border-radius: 8px;
-		background: var(--card);
-		padding: 6px 8px;
+		border: none;
+		border-radius: 999px;
+		background: var(--fill);
+		padding: 10px 34px 10px 14px;
 		font: inherit;
 		font-size: 13px;
 		font-weight: 700;
 		color: var(--ink);
+		cursor: pointer;
+	}
+
+	.sort-chev {
+		position: absolute;
+		right: 13px;
+		top: 50%;
+		transform: translateY(-50%);
+		pointer-events: none;
+		color: var(--ink-2);
 	}
 
 	.rows {

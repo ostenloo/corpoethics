@@ -18,17 +18,12 @@
 	<div class="banner warn" data-testid="map-report-failed">
 		Your report couldn't be loaded right now, so this is the public map without your dot.
 	</div>
-{:else if status === 'ok' && report}
-	<!-- Revised per Austin: the banner carries only its two links. The "You are at
-	     economy …" line and the "N of M companies have no federal corporate PAC on
-	     record" line (map-report-count) are gone. -->
-	<div class="banner" data-testid="map-report">
-		<p class="links">
-			<a href="/r/{report.profileId}">← Back to your report</a>
-			<a href="/map">View without your report</a>
-		</p>
-	</div>
 {/if}
+
+<!-- Revised per Austin: with a healthy report there is no banner at all. The one
+     remaining link ("← Back to your report") sits on the page's eyebrow row, so
+     nothing boxes it, and "View without your report" is gone. Only the two
+     warning states still need a banner of their own. -->
 
 <style>
 	.banner {
@@ -46,14 +41,5 @@
 		background: var(--selected-soft);
 		border-color: var(--mustard);
 		font-size: 14px;
-	}
-
-	.links {
-		margin: 0;
-		display: flex;
-		flex-wrap: wrap;
-		gap: 16px;
-		font-size: 13px;
-		font-weight: 600;
 	}
 </style>

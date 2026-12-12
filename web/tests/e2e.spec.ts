@@ -456,7 +456,8 @@ test.describe('Corpoethics v3 quiz, report, map & redesign', () => {
 			'href',
 			`/r/${PLACED}`
 		);
-		await expect(page.getByRole('link', { name: 'View without your report' })).toBeVisible();
+		// Revised: the link sits unboxed on the eyebrow row, and it is the only one.
+		await expect(page.getByRole('link', { name: 'View without your report' })).toHaveCount(0);
 
 		// Sharing a ?report= URL shares a political position, so it must never be
 		// publicly cacheable.
@@ -464,11 +465,10 @@ test.describe('Corpoethics v3 quiz, report, map & redesign', () => {
 		expect(headers['cache-control']).toContain('no-store');
 
 		// Zero of the reader's companies placed is the common case: the page still
-		// renders, with just the report banner's two links, and sorts the list by closeness.
+		// renders, with the one link back to the report, and sorts the list by closeness.
 		await page.goto(`/map?report=${EMPTY}`);
 		await expect(page.getByTestId('map-dot-you')).toBeVisible();
 		await expect(page.getByTestId('map-report')).toBeVisible();
-		await expect(page.getByRole('link', { name: 'View without your report' })).toBeVisible();
 		await expect(page.getByTestId('map-company-list').getByRole('combobox')).toHaveValue('near');
 		await expect(page.getByTestId('map-company-list').locator('.dist-pill').first()).toBeVisible();
 
@@ -500,6 +500,20 @@ test.describe('Corpoethics v3 quiz, report, map & redesign', () => {
 		// Only what was clicked is stored.
 		const stored = await page.evaluate((k) => JSON.parse(localStorage.getItem(k) || '[]'), key);
 		expect(stored).toHaveLength(1);
+
+		// The plot selects too: clicking a field dot fills it in and stores it, so the
+		// dot and the sidebar's button drive one piece of state.
+		const field = page
+			.getByTestId('public-alignment-plot')
+			.getByTestId('map-dot-44444444-4444-4444-8444-444444444444');
+		await expect(field).not.toHaveClass(/marked/);
+		await field.click();
+		await expect(field).toHaveClass(/marked/);
+		expect(
+			await page.evaluate((k) => JSON.parse(localStorage.getItem(k) || '[]'), key)
+		).toHaveLength(2);
+		await field.click();
+		await expect(field).not.toHaveClass(/marked/);
 
 		await page.reload();
 		await expect(
