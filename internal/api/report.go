@@ -33,7 +33,7 @@ func (s *Server) handleReport(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = s.db.TouchProfileLastViewed(ctx, id)
 
-	payload, asOf, used, err := s.computeReport(ctx, profile)
+	payload, asOf, used, err := s.computeReport(ctx, profile, reportOpts{withAlternatives: true})
 	if err != nil {
 		s.serverError(w, r, err)
 		return
@@ -57,7 +57,9 @@ func (s *Server) handleMap(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = s.db.TouchProfileLastViewed(ctx, id)
 
-	payload, asOf, used, err := s.computeReport(ctx, profile)
+	// The map draws owners and the reader's own position; it shows no swaps at all
+	// (spec-v4 D1), so it does not pay for them.
+	payload, asOf, used, err := s.computeReport(ctx, profile, reportOpts{withAlternatives: false})
 	if err != nil {
 		s.serverError(w, r, err)
 		return
@@ -79,7 +81,19 @@ func (s *Server) respondStruct(w http.ResponseWriter, r *http.Request, status in
 	s.respond(w, r, status, asOf, sources, m)
 }
 
-func (s *Server) computeReport(ctx context.Context, profile db.Profile) (report.Payload, *time.Time, []string, error) {
+// reportOpts says how much of the computation to run.
+//
+// Resolving alternatives means pulling every entity that shares a category with one
+// of the reader's products -- 44,328 of them for `grocery` -- and carrying that set
+// through UltimateParentsOfMany, GetEntities, ScoresForEntities (about thirteen
+// score rows apiece) and CompanyPoliticalPositionsForEntities, to rank them in Go
+// and keep five. It dominates the request: ~3s against ~6ms for the whole public
+// map. Callers that do not show swaps must not pay for it.
+type reportOpts struct {
+	withAlternatives bool
+}
+
+func (s *Server) computeReport(ctx context.Context, profile db.Profile, opts reportOpts) (report.Payload, *time.Time, []string, error) {
 	used := map[string]bool{}
 	memo := newReportMemo()
 
@@ -151,6 +165,12 @@ func (s *Server) computeReport(ctx context.Context, profile db.Profile) (report.
 		if len(cats) == 0 {
 			continue
 		}
+		// The category itself still names the product's shelf in the payload, so it is
+		// resolved either way; only the peers behind it are expensive.
+		itemPools[i] = candPool{catCode: cats[0].Code, catName: cats[0].Name}
+		if !opts.withAlternatives {
+			continue
+		}
 		codes := make([]string, len(cats))
 		for j, c := range cats {
 			codes[j] = c.Code
@@ -161,7 +181,7 @@ func (s *Server) computeReport(ctx context.Context, profile db.Profile) (report.
 		if err != nil {
 			return report.Payload{}, nil, nil, err
 		}
-		itemPools[i] = candPool{catCode: cats[0].Code, catName: cats[0].Name, peers: peers}
+		itemPools[i].peers = peers
 		for _, pid := range peers {
 			allIDSet[pid] = true
 		}

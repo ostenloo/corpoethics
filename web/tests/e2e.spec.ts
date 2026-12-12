@@ -478,9 +478,12 @@ test.describe('Corpoethics v3 quiz, report, map & redesign', () => {
 		await expect(page.getByRole('link', { name: 'View without your report' })).toHaveCount(0);
 
 		// Sharing a ?report= URL shares a political position, so it must never be
-		// publicly cacheable.
+		// publicly cacheable. It may be cached by the one browser that asked for it --
+		// recomputing the report on every reload is what made this page slow -- so the
+		// invariant is `private`, never `public`.
 		const headers = res?.headers() ?? {};
-		expect(headers['cache-control']).toContain('no-store');
+		expect(headers['cache-control']).toContain('private');
+		expect(headers['cache-control']).not.toContain('public');
 
 		// Zero of the reader's companies placed is the common case: the page still
 		// renders, with the one link back to the report, and sorts the list by closeness.

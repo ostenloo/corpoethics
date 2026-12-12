@@ -438,8 +438,13 @@ export interface paths {
         /**
          * Alignment map coordinates and product links
          * @description Returns the user's two-axis political position, the placed and unplaced
-         *     owners and alternatives from the same computation as `/report`, and the
-         *     product filter mappings.
+         *     owners from the same computation as `/report`, and the product filter
+         *     mappings.
+         *
+         *     `alternatives` is always empty here, and `companies` holds owners only. The
+         *     map shows no swaps (spec-v4 D1), and resolving candidates means walking every
+         *     entity in each product's category, which costs seconds. Use `/report` when the
+         *     alternatives are needed.
          */
         get: operations["getAlignmentMap"];
         put?: never;

@@ -42,7 +42,10 @@ export async function loadAlignmentMap(
 	const validReport = reportParam && UUID.test(reportParam) ? reportParam : null;
 
 	// Sharing a ?report= URL shares the reader's political position, so it must never
-	// sit in a shared cache.
+	// sit in a shared cache -- `private` keeps it in the one browser that asked. It is
+	// still cacheable there: a reload used to recompute the whole report, and no-store
+	// bought nothing that `private` does not already give, beyond hiding it from the
+	// back button on a shared machine.
 	//
 	// Without a report the page is the same for everyone -- the header's saved reports
 	// are read from localStorage after hydration, so nothing reader-specific is ever
@@ -52,7 +55,7 @@ export async function loadAlignmentMap(
 	// while revalidating so a recompute still reaches readers within the hour.
 	setHeaders({
 		'cache-control': reportParam
-			? 'private, no-store'
+			? 'private, max-age=300, stale-while-revalidate=3600'
 			: 'public, max-age=300, stale-while-revalidate=3600'
 	});
 
