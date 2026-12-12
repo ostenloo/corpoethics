@@ -43,7 +43,18 @@ export async function loadAlignmentMap(
 
 	// Sharing a ?report= URL shares the reader's political position, so it must never
 	// sit in a shared cache.
-	if (reportParam) setHeaders({ 'cache-control': 'private, no-store' });
+	//
+	// Without a report the page is the same for everyone -- the header's saved reports
+	// are read from localStorage after hydration, so nothing reader-specific is ever
+	// rendered here. SvelteKit otherwise stamps `private, no-store` on the data
+	// response, which made every visit refetch ~145KB of positions that change only
+	// when the scores are recomputed. Let the browser keep it, and serve it stale
+	// while revalidating so a recompute still reaches readers within the hour.
+	setHeaders({
+		'cache-control': reportParam
+			? 'private, no-store'
+			: 'public, max-age=300, stale-while-revalidate=3600'
+	});
 
 	const [pub, rep] = await Promise.all([
 		api.GET('/v1/politics/map'),
