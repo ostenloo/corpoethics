@@ -25,7 +25,6 @@
 	} = $props();
 
 	let query = $state('');
-	let shown = $state(50);
 	// The default follows the data (nearest-first once there is a "you"), but an
 	// explicit choice must survive that default changing.
 	let chosenSort = $state<SortId | null>(null);
@@ -65,7 +64,8 @@
 				)
 				.slice(0, 60);
 		}
-		return sorted.slice(0, shown);
+		// No query: every company, scrollable in the list.
+		return sorted;
 	});
 </script>
 
@@ -148,14 +148,6 @@
 			<li class="row-empty">No company matches “{query}”.</li>
 		{/if}
 	</ol>
-
-	{#if !query.trim() && shown < sorted.length}
-		<div class="more-wrap">
-			<button type="button" class="more-btn" onclick={() => (shown = sorted.length)}>
-				Show all {sorted.length} companies
-			</button>
-		</div>
-	{/if}
 </aside>
 
 <style>
@@ -234,9 +226,9 @@
 		list-style: none;
 		margin: 0;
 		padding: 0;
-		/* The cap is what makes overflow-y do anything: as a flex child with no
-		   bounded parent the list grew to its full content height (4050px for 50
-		   rows), stretching the card and the plot column with it. */
+		/* Bounded height is what makes overflow-y scroll: without it the flex child
+		   would grow to its full content height, stretching the card and the plot
+		   column with it. */
 		max-height: 640px;
 		overflow-y: auto;
 	}
@@ -352,22 +344,6 @@
 		padding: 16px;
 		font-size: 13px;
 		color: var(--muted);
-	}
-
-	.more-wrap {
-		margin: 12px 16px 16px;
-	}
-
-	.more-btn {
-		border: 2px solid var(--ink);
-		background: var(--card);
-		border-radius: 999px;
-		padding: 9px 16px;
-		font-size: 13px;
-		font-weight: 700;
-		color: var(--ink);
-		cursor: pointer;
-		box-shadow: 2px 2px 0 var(--ink);
 	}
 
 	.sr-only {

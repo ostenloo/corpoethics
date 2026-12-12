@@ -323,7 +323,7 @@ At 2400px the whole card is about 1050px wide and the plot about 670px.
 
 ### 6A.9 Sidebar polish
 - The grey bullet before each row means nothing. Replace it with the row's **rank number** (in display type, `--control`), or with the diamond/ring when the row is the reader's company or the highlight.
-- "Show all 455 companies" is full width and its border runs into the card edge. Make it an inset pill (`margin: 12px 16px 16px`, left-aligned), as in §7.
+- **Dropped:** the "Show all 455 companies" button (revised). The list shows every company by default, scrolling inside the card; search results stay capped at 60.
 - Make the list scroll inside the card at the plot's height on desktop, so the card has no empty strip at the bottom. The sidebar's max height = the plot column's height, kept in sync with a `ResizeObserver`.
 
 ### 6A.10 Hard shadow overlapping the ticks
@@ -353,7 +353,7 @@ The plot's 4px offset shadow sits on top of the first x-tick label. Increase the
 > no list. Build that unless Austin says otherwise.
 
 ### `CompanySidebar.svelte`
-- Move the current sidebar here unchanged (`data-testid="map-company-list"`, search, 50 rows plus "Show all", links to `/e/{slug}`). It remains **the keyboard and screen-reader route to every company.**
+- Move the current sidebar here unchanged (`data-testid="map-company-list"`, search, the full company list in a scrollable area, links to `/e/{slug}`). It remains **the keyboard and screen-reader route to every company.**
 - New sort, **"Closest to you"**: listed first and used as the **default** when `you` exists. Store the user's explicit choice separately from the default so the default can change without overwriting it.
 - New `dist-pill` on each row ("12 pts", with title "Distance from you on the full −100…100 scale") when `you` exists.
 - Rows show the rank number (§6A.9), the company name, "Makes your X" when it is one of the reader's, both scores, and the dollars line.
