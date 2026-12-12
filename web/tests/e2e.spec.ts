@@ -464,10 +464,11 @@ test.describe('Corpoethics v3 quiz, report, map & redesign', () => {
 		expect(headers['cache-control']).toContain('no-store');
 
 		// Zero of the reader's companies placed is the common case: the page still
-		// renders, says so, and sorts the list by closeness.
+		// renders, with just the report banner's two links, and sorts the list by closeness.
 		await page.goto(`/map?report=${EMPTY}`);
 		await expect(page.getByTestId('map-dot-you')).toBeVisible();
-		await expect(page.getByTestId('map-report-count')).toContainText('no federal corporate PAC');
+		await expect(page.getByTestId('map-report')).toBeVisible();
+		await expect(page.getByRole('link', { name: 'View without your report' })).toBeVisible();
 		await expect(page.getByTestId('map-company-list').getByRole('combobox')).toHaveValue('near');
 		await expect(page.getByTestId('map-company-list').locator('.dist-pill').first()).toBeVisible();
 

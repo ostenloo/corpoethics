@@ -20,7 +20,7 @@
 |---|---|
 | D1 | There is one map at `/map`. `/r/[id]/map` becomes a **301 redirect** to `/map?report=[id]`. Delete its `+page.svelte`. |
 | D2 | `?report=<id>` and `?company=<slug>` can be combined. |
-| D3 | The reader's companies with no position are **not drawn**, but a line above the plot says how many can't be placed and why, and can expand to list them. Without that line, a missing brand looks like a bug. |
+| D3 | The reader's companies with no position are **not drawn**. ~~A line above the plot says how many can't be placed and why~~ — **superseded**: the count line was removed at Austin's request; the report banner keeps only its two links (see §7). |
 | D4 | The "you" mark gets its own icon (the existing target icon). The reader's placed companies get their own. ~~An orange diamond~~ — **superseded by D10**: an orange target. |
 | D5 | Fitting the view includes the reader's dot, so "you" is never pinned to an edge at fit. |
 | D6 | "Closest to you" is measured on the **true −100…100 scale**, never in plot pixels, so zooming never changes who is closest. |
@@ -332,23 +332,14 @@ The plot's 4px offset shadow sits on top of the first x-tick label. Increase the
 ## 7. Shared components
 
 ### `ReportBanner.svelte` (above the map card)
-- **`ok` with `you`:** "**You** are at economy **+0**, personal choices **+17**, from your answers to 8 political statements."
-- **`ok` without `you`:** "Your report doesn't have enough political answers to place you yet (it needs at least two on each axis). [Add political questions in your report]"
-- **Dropped:** the "◆ N of M companies behind your products can be placed…" count line
-  (`map-report-count`), the "Show which" disclosure and the unplaced list, and the
-  orange company chips.
+- **`ok` (revised):** the banner shows **only the two links**. The "You are at economy …" line, the "not enough political answers" line, and the "N of M companies have no federal corporate PAC on record" count line (`map-report-count`) are all removed — this supersedes D3's line-above-the-plot requirement.
 - Links: **"← Back to your report"** (`/r/{id}`, an existing test depends on this label) and **"View without your report"** (`/map`).
 - **`missing`:** "That report link didn't match a report, so this is the public map without your dot." (`data-testid="map-report-missing"`)
 - **`failed`:** "Your report couldn't be loaded right now…" (`data-testid="map-report-failed"`)
 
-> **Open risk, flagged not resolved.** Dropping the count line removes the only place
-> that explained why a reader's brands are missing from the plot. Measured on live
-> data, **3 of 47** of a reader's companies can be placed and two of six reports place
-> none at all, so "nothing of mine is here" is the normal experience. D3 still requires
-> *a* line above the plot saying how many cannot be placed and why. The minimum that
-> satisfies D3 is one sentence — "7 of your 9 companies have no federal corporate PAC
-> on record, so there is nothing to place them by." — with no chips, no disclosure and
-> no list. Build that unless Austin says otherwise.
+> **Resolved (was an open risk).** The count line was built, then removed at Austin's
+> request: the banner keeps only its two links, and D3's line-above-the-plot requirement
+> is superseded.
 
 ### `CompanySidebar.svelte`
 - Move the current sidebar here unchanged (`data-testid="map-company-list"`, search, the full company list in a scrollable area, links to `/e/{slug}`). It remains **the keyboard and screen-reader route to every company.**
@@ -486,7 +477,7 @@ Write the results into `docs/map-renderer-comparison.md` as a table, with one pa
 **Add:**
 - `/r/<id>/map` returns 301 to `/map?report=<id>`.
 - With a fixture report: `map-dot-you` is visible, the reader's placed companies have class `mine`, and "Back to your report" links to `/r/<id>`.
-- A fixture report with **zero placed companies**: the page renders, the you dot is present, the line required by D3 says how many cannot be placed, and the "Closest to you" sort is selected with distance pills.
+- A fixture report with **zero placed companies**: the page renders, the you dot is present, the report banner shows its two links, and the "Closest to you" sort is selected with distance pills.
 - `?report=not-a-uuid` gives `map-report-missing`, and the plot still renders.
 - `?report=…` sets the response header `cache-control: private, no-store`.
 - `?report=…&company=…` gives both a you dot and a pin ring.
