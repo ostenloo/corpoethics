@@ -309,7 +309,7 @@ The live ticks read +46, +27, +7, −12, −32 and −101, −49, **+2**, +54, +
 
 ### 6A.7 Plot size and page width
 At 2400px the whole card is about 1050px wide and the plot about 670px.
-- Raise this page's `.wrap` max-width to **1320px**.
+- **Keep this page's `.wrap` at the standard container width (`--container`, 1120px)** so it matches the homepage navbar and every other page. (Supersedes the earlier proposal to raise it to 1320px, which left the map card wider than the header/footer.)
 - Change the plot's aspect ratio from 4/3 to **3/2** on screens ≥ 1100px. The fitted data is wider than it is tall, so this uses the space better.
 - Give the sidebar a max width of 360px.
 

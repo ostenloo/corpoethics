@@ -489,9 +489,10 @@
 
 <style>
 	.wrap {
-		max-width: 1320px;
-		margin: 0 auto;
-		padding: 24px 16px 64px;
+		/* Standard container width (spec-v4 §6A.7, revised): the map stays the same
+			 width as the rest of the site so header and footer align everywhere. */
+		padding-top: 24px;
+		padding-bottom: 64px;
 	}
 
 	.page-head {

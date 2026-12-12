@@ -1,12 +1,5 @@
-<script lang="ts">
-	import { page } from '$app/stores';
-	// The alignment map page is wider than the default container (spec-v4 §6A.7);
-	// the footer follows it so it aligns with the map card.
-	const isMap = $derived($page.url.pathname === '/map');
-</script>
-
 <footer class="site-footer">
-	<div class="wrap footer-inner" class:wide={isMap}>
+	<div class="wrap footer-inner">
 		<span class="footer-note">
 			corpoethics is free and non-commercial. Scores come only from public records.
 		</span>
@@ -32,11 +25,6 @@
 		align-items: center;
 		justify-content: space-between;
 		gap: 16px;
-	}
-
-	.footer-inner.wide {
-		/* Keep the footer in line with the wider map page (spec-v4 §6A.7). */
-		max-width: 1320px;
 	}
 
 	.footer-note {

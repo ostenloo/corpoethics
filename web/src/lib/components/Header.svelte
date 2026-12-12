@@ -170,13 +170,10 @@
 	}
 
 	const onQuiz = $derived($page.url.pathname === '/quiz');
-	// The alignment map page is wider than the default container (spec-v4 §6A.7);
-	// the header follows it so the nav aligns with the map card.
-	const isMap = $derived($page.url.pathname === '/map');
 </script>
 
 <header class="site-header">
-	<div class="wrap header-inner" class:wide={isMap}>
+	<div class="wrap header-inner">
 		<a href="/" class="brand" aria-label="corpoethics home">
 			<svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true" class="brand-sun">
 				<defs>
@@ -323,10 +320,6 @@
 		gap: 12px;
 		padding-top: 8px;
 		padding-bottom: 8px;
-	}
-
-	.header-inner.wide {
-		max-width: 1320px;
 	}
 
 	.brand {
