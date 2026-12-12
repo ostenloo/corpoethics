@@ -120,3 +120,63 @@ func TestCategoryCodesAreInTheSeedTree(t *testing.T) {
 		}
 	}
 }
+
+func TestCategoryRulesOverMatchGroupTags(t *testing.T) {
+	// Real categories_tags from the 2026-12-08 dump. Open Food Facts lists a
+	// product's whole ancestor chain, so a bag of corn chips carries the grouping
+	// tag en:cereals-and-potatoes, and mapCategories' substring test reads that as
+	// breakfast cereal. These assertions document the defect rather than endorse it:
+	// the `want` lists are what the rules do today, and the fix described on
+	// mapCategories should change them.
+	cases := []struct {
+		name string
+		tags string
+		want []string
+	}{
+		{
+			name: "corn chips are filed as cereal",
+			tags: "en:plant-based-foods-and-beverages,en:plant-based-foods,en:snacks," +
+				"en:cereals-and-potatoes,en:cereals-and-their-products,en:salty-snacks," +
+				"en:appetizers,en:chips-and-fries,en:crisps,en:corns-and-their-products," +
+				"en:corn-chips",
+			want: []string{"grocery.cereal", "grocery.snacks"},
+		},
+		{
+			name: "branded salsa is filed as produce",
+			tags: "en:plant-based-foods-and-beverages,en:plant-based-foods," +
+				"en:fruits-and-vegetables-based-foods,en:vegetable-based-foods-and-beverages," +
+				"en:condiments,en:vegetables-based-foods,en:tomatoes-and-their-products," +
+				"en:sauces,en:tomato-sauces",
+			want: []string{"grocery.produce"},
+		},
+		{
+			name: "fortified cereal is filed as over-the-counter health",
+			tags: "en:plant-based-foods-and-beverages,en:plant-based-foods,en:breakfasts," +
+				"en:cereals-and-potatoes,en:cereals-and-their-products,en:breakfast-cereals," +
+				"en:extruded-cereals," +
+				"en:breakfast-cereals-puffed-cereals-wholemeal-fortified-with-vitamins-and-chemical-elements",
+			want: []string{"grocery.cereal", "household.otc_health"},
+		},
+		{
+			// The loose keywords are not all noise, which is why deleting them is
+			// not the fix: these two shelves are reached only through them.
+			name: "canned vegetables are reached only by the loose keyword",
+			tags: "en:plant-based-foods-and-beverages,en:plant-based-foods," +
+				"en:fruits-and-vegetables-based-foods,en:canned-foods,en:canned-vegetables",
+			want: []string{"grocery.produce"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := mapCategories(tc.tags)
+			if len(got) != len(tc.want) {
+				t.Fatalf("mapCategories = %v, want %v", got, tc.want)
+			}
+			for i := range got {
+				if got[i] != tc.want[i] {
+					t.Fatalf("mapCategories = %v, want %v", got, tc.want)
+				}
+			}
+		})
+	}
+}

@@ -1859,7 +1859,13 @@ components:
         item_id: { type: string }
         label: { type: string }
         usage: { type: string }
-        category: { type: string }
+        category:
+          type: string
+          description: >-
+            The shelf this product sits on. A brand carries up to three category
+            tags and nothing records which is the real one, so when the tags are
+            siblings this is the parent they share ("Groceries") rather than an
+            arbitrary one of them, and it is empty when they share no parent.
         lineage:
           type: array
           items: { $ref: "#/components/schemas/ReportLineageNode" }
@@ -1904,7 +1910,13 @@ components:
         item_id: { type: string }
         product: { type: string }
         usage: { type: string }
-        category: { type: string }
+        category:
+          type: string
+          description: >-
+            The shelf this product sits on. A brand carries up to three category
+            tags and nothing records which is the real one, so when the tags are
+            siblings this is the parent they share ("Groceries") rather than an
+            arbitrary one of them, and it is empty when they share no parent.
         kind: { type: string, enum: [swap, keep, none] }
         owner_id: { type: string, format: uuid }
         owner_slug: { type: string }

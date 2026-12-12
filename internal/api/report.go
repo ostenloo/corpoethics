@@ -81,10 +81,45 @@ func (s *Server) respondStruct(w http.ResponseWriter, r *http.Request, status in
 	s.respond(w, r, status, asOf, sources, m)
 }
 
+// categoryLabel names the shelf a product sits on, for the payload's category field.
+//
+// A brand carries up to three category tags (off.topCategories), and nothing records
+// which of them is the real one, so taking cats[0] -- the code that happens to sort
+// first -- labelled Doritos "Cereal and breakfast": its tags are grocery.cereal,
+// grocery.produce and grocery.snacks, and cereal sorts first. One tag is a shelf;
+// three sibling tags are not, so name the shelf they share rather than guessing
+// between them, and name nothing when they share nothing. The reader sees this
+// string in one place, the "no alternatives found for X" line, where a vaguer label
+// beats a wrong one.
+//
+// The tags themselves are over-broad -- Doritos is tagged produce because OFF files
+// its salsa under `en:vegetables-based-foods` -- and fixing that is a separate job
+// in internal/sources/off/categories.go that needs a re-ingest.
+func categoryLabel(cats []db.Category) (code, name string) {
+	if len(cats) == 0 {
+		return "", ""
+	}
+	if len(cats) == 1 {
+		return cats[0].Code, cats[0].Name
+	}
+	parent, parentName := cats[0].ParentCode, cats[0].ParentName
+	if parent == nil || parentName == nil {
+		return "", ""
+	}
+	for _, c := range cats[1:] {
+		if c.ParentCode == nil || *c.ParentCode != *parent {
+			return "", ""
+		}
+	}
+	return *parent, *parentName
+}
+
 // reportOpts says how much of the computation to run.
 //
 // Resolving alternatives means pulling every entity that shares a category with one
-// of the reader's products -- 44,328 of them for `grocery` -- and carrying that set
+// of the reader's products -- the union of a brand's sibling categories runs to tens
+// of thousands of entities, 42,771 before dedupe for a brand tagged with
+// grocery.cereal, grocery.produce and grocery.snacks -- and carrying that set
 // through UltimateParentsOfMany, GetEntities, ScoresForEntities (about thirteen
 // score rows apiece) and CompanyPoliticalPositionsForEntities, to rank them in Go
 // and keep five. It dominates the request: ~3s against ~6ms for the whole public
@@ -167,7 +202,8 @@ func (s *Server) computeReport(ctx context.Context, profile db.Profile, opts rep
 		}
 		// The category itself still names the product's shelf in the payload, so it is
 		// resolved either way; only the peers behind it are expensive.
-		itemPools[i] = candPool{catCode: cats[0].Code, catName: cats[0].Name}
+		code, name := categoryLabel(cats)
+		itemPools[i] = candPool{catCode: code, catName: name}
 		if !opts.withAlternatives {
 			continue
 		}

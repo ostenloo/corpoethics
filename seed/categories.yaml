@@ -9,7 +9,9 @@ categories:
       - { code: grocery.cereal,       name: Cereal and breakfast }
       - { code: grocery.snacks,       name: Snacks and chips }
       - { code: grocery.soft_drinks,  name: Soft drinks }
-      - { code: grocery.beer_wine,    name: Beer, wine and spirits }
+      # Quoted: inside flow braces an unquoted comma ends the scalar, so this
+      # seeded as name "Beer" plus a junk key for the rest.
+      - { code: grocery.beer_wine,    name: "Beer, wine and spirits" }
       - { code: grocery.dairy,        name: Dairy and eggs }
       - { code: grocery.meat,         name: Meat and poultry }
       - { code: grocery.produce,      name: Produce }

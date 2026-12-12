@@ -20,8 +20,10 @@ var countryByName = map[string]string{
 }
 
 // categoryRules map Open Food Facts category tags onto the consumer categories in
-// seed/categories.yaml. The first matching rule wins, so the more specific rules come
-// first: a chocolate spread is chocolate, not a generic snack.
+// seed/categories.yaml. The order is specific-to-generic -- a chocolate spread should
+// read as chocolate, not as a generic snack -- but mapCategories keeps every rule
+// that matches rather than stopping at the first, and nothing downstream records the
+// order, so the intent is currently decorative. See the note on mapCategories.
 var categoryRules = []struct {
 	Keywords []string
 	Code     string
@@ -46,6 +48,28 @@ var categoryRules = []struct {
 }
 
 // mapCategories turns a product's categories_tags into our category codes.
+//
+// It returns every rule that matches, not just the first. Because the match is a
+// substring test against the whole comma-joined tag list, a rule also fires on Open
+// Food Facts' broad grouping tags, which name a product's ingredient family rather
+// than its shelf. Measured against the 2026-12-08 dump, 2,063,461 products with tags:
+//
+//	`cereals`               fires on en:cereals-and-potatoes and
+//	                        en:cereals-and-their-products, so corn chips are cereal
+//	                        (154,921 products, 7.5%)
+//	`fruits` / `vegetables` fire on en:fruits-and-vegetables-based-foods and
+//	                        en:vegetables-based-foods, so ketchup and jam are produce
+//	                        (160,212 products, 7.8%)
+//	`vitamin`               fires inside
+//	                        en:breakfast-cereals-fortified-with-vitamins-and-chemical-elements,
+//	                        so fortified cereal is over-the-counter health
+//	                        (1,489 products, 0.1%)
+//
+// Dropping those keywords is too blunt: the same loose match is the only thing
+// catching en:canned-vegetables and en:dried-fruits. A fix means matching tag by tag
+// instead of against the joined string, which changes the keyword table throughout
+// and needs a re-ingest. TestCategoryRulesOverMatchGroupTags pins the current
+// behaviour so the change is visible when someone makes it.
 func mapCategories(tags string) []string {
 	if tags == "" {
 		return nil

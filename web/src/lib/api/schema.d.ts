@@ -1177,6 +1177,7 @@ export interface components {
             item_id: string;
             label: string;
             usage: string;
+            /** @description The shelf this product sits on. A brand carries up to three category tags and nothing records which is the real one, so when the tags are siblings this is the parent they share ("Groceries") rather than an arbitrary one of them, and it is empty when they share no parent. */
             category?: string;
             lineage: components["schemas"]["ReportLineageNode"][];
             incidents: components["schemas"]["ReportIncidentChip"][];
@@ -1206,6 +1207,7 @@ export interface components {
             item_id: string;
             product: string;
             usage: string;
+            /** @description The shelf this product sits on. A brand carries up to three category tags and nothing records which is the real one, so when the tags are siblings this is the parent they share ("Groceries") rather than an arbitrary one of them, and it is empty when they share no parent. */
             category?: string;
             /** @enum {string} */
             kind: "swap" | "keep" | "none";

@@ -355,6 +355,10 @@ type Category struct {
 	Code       string  `json:"code"`
 	Name       string  `json:"name"`
 	ParentCode *string `json:"parent_code,omitempty"`
+	// ParentName is filled in by CategoriesForEntity only, for callers that need to
+	// name the shelf a set of sibling categories shares. It stays out of the JSON:
+	// the tree endpoint already carries every name, keyed by code.
+	ParentName *string `json:"-"`
 	// EntityCount counts scorable entities in this category or its children. A
 	// category with none is a dead end to browse, so the client can hide it.
 	EntityCount int64 `json:"entity_count"`
@@ -423,7 +427,7 @@ func (d *DB) CategoriesForEntity(ctx context.Context, id uuid.UUID) ([]Category,
 	out := []Category{}
 	for rows.Next() {
 		var c Category
-		if err := rows.Scan(&c.Code, &c.Name); err != nil {
+		if err := rows.Scan(&c.Code, &c.Name, &c.ParentCode, &c.ParentName); err != nil {
 			return nil, err
 		}
 		out = append(out, c)

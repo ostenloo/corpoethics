@@ -190,8 +190,13 @@ INSERT INTO entity_categories (entity_id, category_code, source_id) VALUES ($1, 
 ON CONFLICT (entity_id, category_code) DO NOTHING;
 
 -- name: CategoriesForEntity
-SELECT c.code, c.name FROM entity_categories ec
+-- The parent comes back too: a brand tagged with several sibling categories has no
+-- one specific shelf, and the report labels it with the shelf they share rather than
+-- picking whichever code sorts first (see categoryLabel in internal/api/report.go).
+SELECT c.code, c.name, c.parent_code, p.name AS parent_name
+FROM entity_categories ec
 JOIN categories c ON c.code = ec.category_code
+LEFT JOIN categories p ON p.code = c.parent_code
 WHERE ec.entity_id = $1 ORDER BY c.code;
 
 -- name: EntitiesInCategories
