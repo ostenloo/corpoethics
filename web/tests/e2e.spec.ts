@@ -314,7 +314,7 @@ test.describe('Corpoethics v3 quiz, report, map & redesign', () => {
 
 		await mapLink.click();
 		await expect(page).toHaveURL(/\/map\?company=halvard-group$/);
-		await expect(page.getByRole('heading', { name: 'Where the companies with PAC money stand' })).toBeVisible();
+		await expect(page.getByText(/Alignment map \u00b7 \d+ companies/)).toBeVisible();
 
 		// Every placed company is drawn, not just the one we arrived with.
 		const plot = page.getByTestId('public-alignment-plot');
