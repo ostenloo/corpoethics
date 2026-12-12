@@ -15,6 +15,7 @@
 		dotDiameter,
 		fitBounds,
 		maxZoomFor,
+		money,
 		monogram,
 		placeLabels,
 		panPixels,
@@ -166,30 +167,29 @@
 		return () => clearTimeout(t);
 	});
 
-	// Labels, in spec-v4 §6A.2 priority: the reader's own companies first, then the
-	// field companies by dollars. Field labels are capped (7, or 12 with a report);
-	// the reader's own companies are always attempted. Hidden while dragging so they
-	// do not strobe.
+	// Labels appear only for the companies the reader has selected: the ones they
+	// marked (target button, persisted per report) plus the company they arrived
+	// with (the ringed pin). Nothing is auto-labelled. Hidden while dragging so
+	// they do not strobe.
 	const labels = $derived.by(() => {
 		if (dragging) return [];
 		// Re-run when the view settles, not on every intermediate view.
 		settled;
-		const byDollars = (a: Mark, b: Mark) => (b.c.dollars_mapped ?? 0) - (a.c.dollars_mapped ?? 0);
-		const mine = mineMarks.filter((m) => !m.outside).sort(byDollars);
-		const field = fieldMarks.filter((m) => !m.outside).sort(byDollars);
-		const items = [...mine, ...field].map((m) => ({
-			id: m.c.entity_id,
-			text: displayName(m.c.name),
-			x: m.x,
-			y: m.y,
-			r: m.r,
-			mine: m.isMine
-		}));
+		const selected = marks
+			.filter((m) => (marked.has(m.c.entity_id) || m.isPin) && !m.outside)
+			.map((m) => ({
+				id: m.c.entity_id,
+				text: displayName(m.c.name),
+				x: m.x,
+				y: m.y,
+				r: m.r,
+				mine: m.isMine
+			}));
 		// Only the fixed marks: placeLabels blocks each dot as it passes over it.
 		const protect: { x: number; y: number; r: number }[] = [];
 		if (youPt) protect.push({ x: youPt.x, y: youPt.y, r: 22 });
 		if (pinMark) protect.push({ x: pinMark.x, y: pinMark.y, r: pinMark.r + 8 });
-		return placeLabels(items, protect, VW, VH, mine.length > 0 ? 12 : 7);
+		return placeLabels(selected, protect, VW, VH, selected.length);
 	});
 
 	const active = $derived(
@@ -483,6 +483,7 @@
 									<span class="tip-mine">Makes your {mine.get(active.entity_id)?.join(', ')}</span>
 								{/if}
 								<span>Economy {signed(active.economy)} · choices {signed(active.choices)}</span>
+								<span>{money(active.dollars_mapped ?? 0)} to {active.recipients ?? 0} lawmakers</span>
 								{#if you}
 									<span>{Math.round(distance(active, you))} points from you</span>
 								{/if}

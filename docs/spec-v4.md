@@ -254,7 +254,7 @@ fairer baseline for the comparison.
 7. `?company` highlight: keep `.pin-ring`, `.pin-core` and `.pin-mono` exactly as they are. When `highlightVia` is set, the note above the plot reads "**Morningside Coffee** is owned by **Halvard Group**, which is the company that gives the money — it's the ringed dot", so a brand slug never silently becomes someone else's dot. **The tag flips to the left when the company is near the right edge** (new).
 8. **You:** the same 24-viewBox target in `--olive` (`#5e6b22`) at 26px, plus a "You" pill in `--olive` with `--card` text. Always on top. At 0.7 opacity when pinned to an edge. Olive keeps "you" distinct from both the ink field and the orange of your own companies.
 9. (Quadrant counts move out of the plot into the axis captions; see §6A.6.)
-10. Hover tooltip, `data-testid="map-tooltip"`: name, "Makes your X" if it's one of the reader's companies, both scores, and "N points from you" if there is a report. Flips left or up near the far edges.
+10. Hover tooltip, `data-testid="map-tooltip"`: name, "Makes your X" if it's one of the reader's companies, both scores, the PAC giving line ("$3.9M to 262 lawmakers"), and "N points from you" if there is a report. Flips left or up near the far edges.
 
 Keep the dots `aria-hidden`, and keep hover delegated from one listener on the plot. While a drag is in progress, don't update hover.
 
@@ -277,14 +277,13 @@ The live note reads "Economy runs −101 to 105", which is *wider* than −100�
 - The fit can no longer go past ±100, so remove that case from the note text.
 
 ### 6A.2 Labels collide in the centre
-"General Dynamics", "Comcast", "BOEING CO", "AT&T", "UBS" and "The Home Depot" are stacked on top of each other and none can be read. Replace "label the top N" with **greedy label placement**:
-- **Priority order:** You → `?company` highlight → the reader's companies → field companies by dollars.
+"General Dynamics", "Comcast", "BOEING CO", "AT&T", "UBS" and "The Home Depot" are stacked on top of each other and none can be read. **Revised:** only the reader's **selected** companies are labelled — the ones they marked (target button) plus the company they arrived with (`?company`). Nothing is auto-labelled: the top-N givers and the reader's own companies are no longer labelled on their own. Placement is **greedy**:
+- **Candidates:** the marked companies and the `?company` highlight (the ringed pin). No other companies are labelled.
 - For each label, try 8 candidate positions around its dot (right, left, above, below, then the diagonals). Estimate width as `chars × 6.4px + 12px`, height 18px.
 - Accept the first position that overlaps no placed label, no higher-priority mark, and doesn't cross the plot edge.
 - If none fits, try one **leader-line** placement: a label in the nearest free spot within 60px, joined to the dot by a 1px `--ink-2` line.
 - If that fails too, **drop the label.** A dropped label is better than an unreadable pile.
-- Field-company labels are capped at 7 placed (12 with a report).
-- Re-run placement whenever the view changes, but only after 120ms with no interaction; hide field labels while a drag or pinch is in progress.
+- Re-run placement whenever the view changes, but only after 120ms with no interaction; hide labels while a drag or pinch is in progress.
 - In the DOM renderer, labels stay DOM elements. In the WASM renderer, placement runs in Rust and the overlay only positions the results (expose `label_layout() -> Vec<f64>` returning `[index, x, y, anchorX, anchorY]…`).
 
 ### 6A.3 The density shading looks like a rendering glitch

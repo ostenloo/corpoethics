@@ -316,10 +316,11 @@ export function displayName(name: string): string {
 
 // ── label placement (spec-v4 §6A.2) ─────────────────────────────────────────
 //
-// "Label the top N" stacked General Dynamics, Comcast, AT&T, UBS and The Home
-// Depot on top of each other in the dense centre, where none could be read.
-// Placement is greedy: try eight positions around the dot, then one leader-line
-// spot, then give up. A dropped label beats an unreadable pile.
+// Only the reader's selected companies are labelled (the marked ones plus the
+// company they arrived with); nothing is auto-labelled. Even so, a handful of
+// those can stack on top of each other in the dense centre where none could be
+// read. Placement is greedy: try eight positions around the dot, then one
+// leader-line spot, then give up. A dropped label beats an unreadable pile.
 
 export interface LabelInput {
 	id: string;
