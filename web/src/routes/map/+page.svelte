@@ -253,23 +253,7 @@
 
 <main class="wrap" id="main-content">
 	<div class="page-head">
-		<div>
-			<div class="eyebrow">Alignment map · {data.count} companies</div>
-			<h1 class="display page-h1">
-				{report
-					? 'Where you and the companies with PAC money stand'
-					: 'Where the companies with PAC money stand'}
-			</h1>
-			<p class="lead">
-				A company's dot comes from how the lawmakers its PAC funds voted on the same questions you
-				answered, weighted by how much money each one got. It is not a party label, and a company
-				near you is one whose PAC money went to lawmakers who voted the way you answered, not one
-				that necessarily shares your views.
-			</p>
-		</div>
-		{#if !report}
-			<a href="/quiz" class="quiz-cta">Take the quiz to add your dot →</a>
-		{/if}
+		<div class="eyebrow">Alignment map · {data.count} companies</div>
 	</div>
 
 	<ReportBanner {report} status={data.reportStatus} />
@@ -510,33 +494,6 @@
 		letter-spacing: 0.12em;
 		text-transform: uppercase;
 		color: var(--orange);
-		margin-bottom: 10px;
-	}
-
-	.page-h1 {
-		font-size: 40px;
-		line-height: 1.1;
-		margin: 0 0 10px;
-	}
-
-	.lead {
-		font-size: 16px;
-		line-height: 1.5;
-		margin: 0;
-		max-width: 72ch;
-	}
-
-	.quiz-cta {
-		flex: none;
-		padding: 10px 18px;
-		border-radius: 999px;
-		border: 2px solid var(--ink);
-		background: var(--orange);
-		color: var(--orange-ink);
-		box-shadow: 2px 2px 0 var(--ink);
-		font-weight: 700;
-		font-size: 14px;
-		text-decoration: none;
 	}
 
 	.highlight-note {
@@ -698,9 +655,6 @@
 	}
 
 	@media (max-width: 640px) {
-		.page-h1 {
-			font-size: 28px;
-		}
 		.lbl:not(.mine) {
 			display: none;
 		}
