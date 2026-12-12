@@ -287,16 +287,25 @@
 		<div class="highlight-note" data-testid="map-highlight">
 			<span class="mono-badge" aria-hidden="true">{monogram(highlighted.name)}</span>
 			<span>
-				Showing <strong>{displayName(highlighted.name)}</strong> among all {data.count} placed
-				companies — it's the ringed dot. Economy
+				{#if data.highlightVia}
+					<!-- The reader asked for a brand. The PAC belongs to the company that owns
+					     it, so say whose dot this actually is. -->
+					<strong>{data.highlightVia.name}</strong> is owned by
+					<strong>{displayName(highlighted.name)}</strong>, which is the company that
+					gives the money — it's the ringed dot. Economy
+				{:else}
+					Showing <strong>{displayName(highlighted.name)}</strong> among all {data.count} placed
+					companies — it's the ringed dot. Economy
+				{/if}
 				<strong>{signed(highlighted.economy)}</strong>, personal choices
 				<strong>{signed(highlighted.choices)}</strong>.
 			</span>
 		</div>
 	{:else if data.highlight}
 		<div class="highlight-note muted" data-testid="map-highlight-missing">
-			That company has no federal corporate PAC giving on record, so it cannot be placed. The full
-			map is below.
+			That company isn't on this map. Only companies with a federal corporate PAC of their own
+			are placed here, and a brand appears under whichever company owns it. The full map is
+			below.
 		</div>
 	{/if}
 

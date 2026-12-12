@@ -15,6 +15,12 @@ export interface AlignmentMapData {
 	companies: MapCompany[];
 	count: number;
 	highlight: string | null;
+	/**
+	 * Set when `?company=` named a brand and the highlight was moved up to the company
+	 * that actually holds the position — `{ name: 'Doritos', slug: 'doritos' }`. The
+	 * page says whose dot the reader is really looking at.
+	 */
+	highlightVia: { name: string; slug: string } | null;
 	report: ReportLayer | null;
 	reportStatus: 'none' | 'ok' | 'missing' | 'failed';
 }
@@ -51,10 +57,12 @@ export async function loadAlignmentMap(
 	}
 
 	const companies = (pub.data.companies ?? []) as MapCompany[];
+	const { slug: resolved, via } = await resolveHighlight(api, companies, highlight);
 	const base: AlignmentMapData = {
 		companies,
 		count: pub.data.count ?? companies.length,
-		highlight,
+		highlight: resolved,
+		highlightVia: via,
 		report: null,
 		reportStatus: 'none'
 	};
@@ -135,4 +143,31 @@ export async function loadAlignmentMap(
 		},
 		reportStatus: 'ok'
 	};
+}
+
+/**
+ * A brand is never on this map: the PAC belongs to the company that owns it, so
+ * /e/doritos shows PepsiCo's giving and PepsiCo is the dot. Resolve a slug that is
+ * not in the field to its ultimate parent — the same rollup the political endpoint
+ * does — rather than telling the reader their company has no PAC giving when the
+ * page they came from just showed them some.
+ *
+ * Costs one extra request, and only on a miss.
+ */
+async function resolveHighlight(
+	api: ReturnType<typeof createServerApi>,
+	companies: MapCompany[],
+	slug: string | null
+): Promise<{ slug: string | null; via: { name: string; slug: string } | null }> {
+	if (!slug || companies.some((c) => c.slug === slug)) return { slug, via: null };
+
+	const ent = await api.GET('/v1/entities/{id}', { params: { path: { id: slug } } });
+	const parentId = ent.data?.ultimate_parent_id;
+	const name = ent.data?.entity?.name;
+	if (!parentId || !name || parentId === ent.data?.entity?.id) return { slug, via: null };
+
+	const owner = companies.find((c) => c.entity_id === parentId);
+	// The parent may be unplaced too, in which case this is a genuine miss.
+	if (!owner) return { slug, via: null };
+	return { slug: owner.slug, via: { name, slug } };
 }

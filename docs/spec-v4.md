@@ -93,6 +93,17 @@ Rules:
   - An owner is **placed** if it exists in the public field. If the profile marks it `placed` with coordinates but it's missing from the public field (the two endpoints were computed at different times), append it to `companies` so it still renders.
   - Otherwise it's **unplaced**. Sort unplaced owners by name.
 - `you` is set only when `has_political_position` is true **and** both `you.economy` and `you.choices` are non-null. Don't fall back to `?? 0` like the old page did: that drew people at a made-up origin.
+- **Resolve `?company=` to the company that holds the position (added).** A brand is
+  never in the field: the PAC belongs to the company that owns it, and
+  `/v1/entities/{id}/political` already rolls giving up to the ultimate parent — which
+  is why `/e/doritos` shows PepsiCo's $207K. When the slug is not in the field, fetch
+  `/v1/entities/{slug}`, and if its `ultimate_parent_id` **is** in the field, highlight
+  that company and return `highlightVia: { name, slug }` so the page can say whose dot
+  it is. One extra request, only on a miss. If the parent is unplaced too, it is a
+  genuine miss and `highlightVia` stays null.
+  Without this, a reader clicking "see where it sits on the alignment map" from a brand
+  page was told the company has no federal PAC giving on record, directly contradicting
+  the PAC block they had just read.
 
 Both `+page.server.ts` files become one line: `export const load = ({ url, fetch, setHeaders }) => loadAlignmentMap(url, fetch, setHeaders);`
 
@@ -240,7 +251,7 @@ fairer baseline for the comparison.
    - **Without one:** label the top 7 givers in view, as now.
    - Never label the highlighted company here (it has its own tag).
    - Below 640px, hide all labels except the reader's.
-7. `?company` highlight: keep `.pin-ring`, `.pin-core` and `.pin-mono` exactly as they are. **The tag flips to the left when the company is near the right edge** (new).
+7. `?company` highlight: keep `.pin-ring`, `.pin-core` and `.pin-mono` exactly as they are. When `highlightVia` is set, the note above the plot reads "**Morningside Coffee** is owned by **Halvard Group**, which is the company that gives the money — it's the ringed dot", so a brand slug never silently becomes someone else's dot. **The tag flips to the left when the company is near the right edge** (new).
 8. **You:** the same 24-viewBox target in `--olive` (`#5e6b22`) at 26px, plus a "You" pill in `--olive` with `--card` text. Always on top. At 0.7 opacity when pinned to an edge. Olive keeps "you" distinct from both the ink field and the orange of your own companies.
 9. (Quadrant counts move out of the plot into the axis captions; see §6A.6.)
 10. Hover tooltip, `data-testid="map-tooltip"`: name, "Makes your X" if it's one of the reader's companies, both scores, and "N points from you" if there is a report. Flips left or up near the far edges.
@@ -249,6 +260,7 @@ Keep the dots `aria-hidden`, and keep hover delegated from one listener on the p
 
 ### Page copy
 - **Intro (revised):** the H1, the lead paragraph explaining how dots are placed, and the "Take the quiz to add your dot" CTA are removed. The page opens with just the "Alignment map · N companies" eyebrow and the map.
+- The `map-highlight-missing` copy must not claim the company has no PAC giving — after the brand resolution above, a miss means the company is not placed, which is a different thing: "That company isn't on this map. Only companies with a federal corporate PAC of their own are placed here, and a brand appears under whichever company owns it."
 - Add `<meta name="robots" content="noindex">` when there is a report.
 - Keep the footnote word for word.
 
@@ -511,6 +523,7 @@ Write the results into `docs/map-renderer-comparison.md` as a table, with one pa
   reader's own companies are not written to storage. Also click a **field dot** on the
   plot: it gains the `marked` class, storage grows by one, and clicking it again clears
   both.
+- `?company=<brand slug>` highlights the brand's parent, with the "is owned by" note, and `map-highlight-missing` is absent; the company page's link points at the parent's slug and names it.
 - Axis reorientation (§3A): a known company's sign matches the new convention — with
   live data, a company whose PAC money favours lower corporate taxes sits **left** of
   zero, not right.

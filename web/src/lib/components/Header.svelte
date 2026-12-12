@@ -235,11 +235,11 @@
 													maxlength="60"
 													class="rename-input"
 												/>
-												<button type="button" class="round-btn round-save" aria-label="Save name" title="Save" onclick={(e) => { e.stopPropagation(); saveRename(); }}>
-													<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+												<button type="button" class="icon-btn icon-ok" aria-label="Save name" title="Save" onclick={(e) => { e.stopPropagation(); saveRename(); }}>
+													<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
 												</button>
-												<button type="button" class="round-btn round-cancel" aria-label="Cancel rename" title="Cancel" onclick={(e) => { e.stopPropagation(); cancelRow(); }}>
-													<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+												<button type="button" class="icon-btn" aria-label="Cancel rename" title="Cancel" onclick={(e) => { e.stopPropagation(); cancelRow(); }}>
+													<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
 												</button>
 											</div>
 										{:else if removing}
@@ -461,6 +461,10 @@
 	}
 
 	.pop-item {
+		/* One height for the row in every state. 64px clears the link row's natural
+		   62.5px (two lines of text) with a little slack, so renaming cannot make the
+		   menu jump. */
+		--pop-row-h: 64px;
 		border-radius: 12px;
 	}
 
@@ -473,6 +477,8 @@
 		align-items: center;
 		gap: 6px;
 		padding: 6px 6px 6px 10px;
+		min-height: var(--pop-row-h);
+		box-sizing: border-box;
 		border-radius: 12px;
 	}
 
@@ -524,6 +530,7 @@
 		align-items: center;
 		justify-content: center;
 		padding: 0;
+		cursor: pointer;
 	}
 
 	.icon-btn:hover {
@@ -536,21 +543,30 @@
 		color: var(--rust);
 	}
 
+	.icon-ok:hover {
+		background: var(--olive-soft);
+		color: var(--olive-ink);
+	}
+
+	/* Renaming swaps into the row in place, so it carries the same padding and the
+	   same min-height: the menu must not jump when the pencil is clicked. */
 	.rename-row {
 		display: flex;
 		align-items: center;
 		gap: 6px;
-		padding: 8px;
+		padding: 6px 6px 6px 10px;
+		min-height: var(--pop-row-h);
+		box-sizing: border-box;
 	}
 
 	.rename-input {
 		flex: 1;
 		min-width: 0;
-		height: 40px;
-		padding: 0 12px;
+		height: 36px;
+		padding: 0 10px;
 		border-radius: 10px;
-		border: 2px solid var(--ink);
-		background: #fffaf0;
+		border: 1.5px solid var(--control);
+		background: var(--card);
 		font-size: 15px;
 		font-weight: 600;
 		color: var(--ink);
@@ -558,40 +574,8 @@
 
 	.rename-input:focus {
 		outline: none;
+		border-color: var(--ink);
 		box-shadow: 0 0 0 3px var(--mustard-soft);
-	}
-
-	.round-btn {
-		width: 40px;
-		height: 40px;
-		flex: none;
-		border-radius: 50%;
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		padding: 0;
-	}
-
-	.round-save {
-		border: 2px solid var(--ink);
-		background: var(--orange);
-		color: var(--orange-ink);
-		box-shadow: 2px 2px 0 var(--ink);
-	}
-
-	.round-save:active {
-		transform: translate(1px, 1px);
-		box-shadow: 1px 1px 0 var(--ink);
-	}
-
-	.round-cancel {
-		border: 1.5px solid var(--control);
-		background: transparent;
-		color: var(--ink);
-	}
-
-	.round-cancel:hover {
-		background: var(--card);
 	}
 
 	.confirm-row {

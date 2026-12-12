@@ -312,6 +312,23 @@ test.describe('Corpoethics v3 quiz, report, map & redesign', () => {
 		await expect(mapLink).toBeVisible();
 		await expect(mapLink).toHaveAttribute('href', '/map?company=halvard-group');
 
+		// A brand has no PAC of its own: the giving shown on its page is its parent's,
+		// so the link and the map must both land on the parent rather than claiming the
+		// brand has no PAC giving on record.
+		await page.goto('/e/morningside-coffee');
+		const brandLink = page.getByRole('link', {
+			name: /See where Halvard Group sits on the alignment map/i
+		});
+		await expect(brandLink).toHaveAttribute('href', '/map?company=halvard-group');
+
+		await page.goto('/map?company=morningside-coffee');
+		const via = page.getByTestId('map-highlight');
+		await expect(via).toContainText('Morningside Coffee is owned by Halvard Group');
+		await expect(page.getByTestId('public-alignment-plot').locator('.pin-ring')).toHaveCount(1);
+		await expect(page.getByTestId('map-highlight-missing')).toHaveCount(0);
+
+		// Back to the company page to follow its own link.
+		await page.goto('/e/halvard-group');
 		await mapLink.click();
 		await expect(page).toHaveURL(/\/map\?company=halvard-group$/);
 		await expect(page.getByText(/Alignment map \u00b7 \d+ companies/)).toBeVisible();

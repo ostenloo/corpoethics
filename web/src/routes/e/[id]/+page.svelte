@@ -41,6 +41,16 @@
 	// ------------------------------------------------------------------ header
 
 	const isTop = $derived(data.lineage.length === 0);
+
+	// The PAC belongs to the ultimate parent — /v1/entities/{id}/political rolls the
+	// giving up to it — so the dot on the alignment map is the parent's, not this
+	// entity's. Link there and say whose it is, rather than sending a brand slug to a
+	// map that only holds placeable companies.
+	const mapTarget = $derived(
+		data.ultimateParentId && data.ultimateParentId !== entity.id
+			? (data.lineage.find((l) => l.id === data.ultimateParentId) ?? null)
+			: null
+	);
 	// Nearest parent first from the API; the breadcrumb reads from the top down.
 	const chainTopDown = $derived([...data.lineage].reverse());
 
@@ -879,9 +889,15 @@
 			</div>
 			<!-- The public map, not the reader's own quiz report: this is a company page,
 			     and /r/{id}/map only contains the handful of items in one saved report. -->
-			<a href="/map?company={entity.slug}" class="card-link">
-				See where it sits on the alignment map →
-			</a>
+			{#if mapTarget}
+				<a href="/map?company={mapTarget.slug}" class="card-link">
+					See where {mapTarget.name} sits on the alignment map →
+				</a>
+			{:else}
+				<a href="/map?company={entity.slug}" class="card-link">
+					See where it sits on the alignment map →
+				</a>
+			{/if}
 		</div>
 		<div class="card-box pol-card">
 			<h2 class="display card-h2">Other public data</h2>
