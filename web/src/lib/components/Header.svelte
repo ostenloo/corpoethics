@@ -548,6 +548,19 @@
 		color: var(--olive-ink);
 	}
 
+	/* The rename and confirm rows sit on an --selected-soft row, where the default
+	   icon hover paints that very tint and so reads as no hover at all. Step it up
+	   a shade there, and restate the check's olive so it wins on specificity. */
+	.pop-item.active .icon-btn:hover {
+		background: var(--mustard-soft);
+		color: var(--ink);
+	}
+
+	.pop-item.active .icon-ok:hover {
+		background: var(--olive-soft);
+		color: var(--olive-ink);
+	}
+
 	/* Renaming swaps into the row in place, so it carries the same padding and the
 	   same min-height: the menu must not jump when the pencil is clicked. */
 	.rename-row {
