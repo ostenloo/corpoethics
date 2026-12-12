@@ -50,9 +50,9 @@ function percentile(sorted: number[], p: number): number {
  *
  * On live data the extremes are −86.7 and +90.8 while two thirds of companies sit
  * within ±25 of the origin, so a min/max fit leaves the cluster filling about 15% of
- * the plot while the note claims the axes are fitted. Widened to include "you" and the
- * highlighted company so neither is ever pinned at fit, then clamped to ±100 — the fit
- * can never be wider than the real scale.
+ * the plot. Widened to include "you" and the highlighted company so neither is ever
+ * pinned at fit, then clamped to ±100 — the fit can never be wider than the real
+ * scale, and the tick labels along both axes show the window it settled on.
  */
 export function fitBounds(
 	points: { economy: number; choices: number }[],
@@ -258,35 +258,6 @@ export function distance(
 
 export function dotDiameter(dollars: number, max: number): number {
 	return 5 + Math.sqrt((dollars || 0) / (max || 1)) * 11;
-}
-
-export interface Note {
-	title: string;
-	text: string;
-	warn: boolean;
-}
-
-export function noteFor(b: Bounds, v: View): Note {
-	const span = `Economy runs ${Math.round(b.x0)} to ${Math.round(b.x1)} and personal choices ${Math.round(b.y0)} to ${Math.round(b.y1)}`;
-	if (Math.abs(v.zoom - 1) < 0.001) {
-		return {
-			title: 'Axes are fitted to the data.',
-			text: `${span}, not the full −100…100, so distances here are magnified. Zero is still marked on both axes.`,
-			warn: true
-		};
-	}
-	if (v.zoom > 1) {
-		return {
-			title: 'Zoomed out.',
-			text: `${span}. Closer to the true scale, but companies crowd together. Press the fit button to return.`,
-			warn: false
-		};
-	}
-	return {
-		title: 'Zoomed in.',
-		text: `${span}. Drag, scroll or use the arrow keys to move around; companies outside the window are pinned to the edge as hollow dots. Press the fit button to return.`,
-		warn: true
-	};
 }
 
 // ── formatting ─────────────────────────────────────────────────────────────

@@ -326,15 +326,13 @@ test.describe('Corpoethics v3 quiz, report, map & redesign', () => {
 		await expect(plot.locator('.pin-ring')).toHaveCount(1);
 		await expect(plot.locator('.pin-mono')).toHaveText('HG');
 
-		// Zoomed-to-data by default, and the note says so rather than silently
-		// rescaling the axes under the reader.
+		// Zoomed-to-data by default: the fit button reads as pressed, and the ticks
+		// show the window it settled on.
 		const fitBtn = page.getByRole('button', { name: 'Fit to data' });
 		await expect(fitBtn).toHaveAttribute('aria-pressed', 'true');
-		await expect(page.getByText('Axes are fitted to the data.')).toBeVisible();
 
 		// + and − step the window; fit returns to the data-fitted bounds.
 		await page.getByRole('button', { name: 'Zoom in' }).click();
-		await expect(page.getByText('Zoomed in.')).toBeVisible();
 		await expect(fitBtn).toHaveAttribute('aria-pressed', 'false');
 
 		// Zoomed in, the plot can be dragged. The tick labels move because the axis
@@ -357,11 +355,14 @@ test.describe('Corpoethics v3 quiz, report, map & redesign', () => {
 		// Fit resets the pan as well as the zoom.
 		await fitBtn.click();
 		await expect(plotBox).not.toHaveClass(/pannable/);
+		const fitX0 = await plotBox.getAttribute('data-x0');
 		await page.getByRole('button', { name: 'Zoom out' }).click();
 		await page.getByRole('button', { name: 'Zoom out' }).click();
-		await expect(page.getByText('Zoomed out.')).toBeVisible();
+		await expect(fitBtn).toHaveAttribute('aria-pressed', 'false');
+		await expect.poll(async () => plotBox.getAttribute('data-x0')).not.toBe(fitX0);
 		await fitBtn.click();
-		await expect(page.getByText('Axes are fitted to the data.')).toBeVisible();
+		await expect(fitBtn).toHaveAttribute('aria-pressed', 'true');
+		await expect(plotBox).toHaveAttribute('data-x0', fitX0!);
 
 		// Every company is reachable in the sidebar list, which is the a11y route.
 		const list = page.getByTestId('map-company-list');
@@ -536,7 +537,10 @@ test.describe('Corpoethics v3 quiz, report, map & redesign', () => {
 
 		await plot.focus();
 		await page.keyboard.press('+');
-		await expect(page.getByText('Zoomed in.')).toBeVisible();
+		await expect(page.getByRole('button', { name: 'Fit to data' })).toHaveAttribute(
+			'aria-pressed',
+			'false'
+		);
 
 		// Round ticks mean the label can repeat after a pan, so assert the window.
 		const x0 = await plot.getAttribute('data-x0');
@@ -560,7 +564,10 @@ test.describe('Corpoethics v3 quiz, report, map & redesign', () => {
 				new WheelEvent('wheel', { deltaY: -200, ctrlKey: true, bubbles: true, cancelable: true })
 			);
 		});
-		await expect(page.getByText('Axes are fitted to the data.')).toHaveCount(0);
+		await expect(page.getByRole('button', { name: 'Fit to data' })).toHaveAttribute(
+			'aria-pressed',
+			'false'
+		);
 		expect(await page.evaluate(() => window.scrollY)).toBe(before);
 	});
 

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import type { Bounds, View } from './model';
-	import { noteFor, ticks, MIN_ZOOM } from './model';
+	import { ticks, MIN_ZOOM } from './model';
 
 	let {
 		bounds,
@@ -27,7 +27,6 @@
 		plot: Snippet;
 	} = $props();
 
-	const note = $derived(noteFor(bounds, view));
 	const xTicks = $derived(ticks(bounds.x0, bounds.x1));
 	const yTicks = $derived(ticks(bounds.y0, bounds.y1));
 	const atFit = $derived(Math.abs(view.zoom - 1) < 0.001);
@@ -105,13 +104,6 @@
 		<span class="zoom-pct">{pctLabel}</span>
 	</div>
 </div>
-
-<!-- The scale note is load-bearing: at fit the axes are magnified, and the page must
-     never present that as the true scale. -->
-<p class="view-note" class:warn={note.warn}>
-	<strong>{note.title}</strong>
-	{note.text}
-</p>
 
 <div class="plot-grid">
 	<div></div>
@@ -240,17 +232,6 @@
 	.zoom-btn.on {
 		border-color: var(--control);
 		background: var(--fill);
-		color: var(--ink);
-	}
-
-	.view-note {
-		margin: 0 0 12px;
-		font-size: 13px;
-		line-height: 1.5;
-		color: var(--muted);
-	}
-
-	.view-note.warn strong {
 		color: var(--ink);
 	}
 

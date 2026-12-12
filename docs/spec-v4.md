@@ -190,7 +190,7 @@ MIN_ZOOM = 0.2;  ZOOM_STEP = 0.7;  FIT_VIEW = { zoom: 1, panX: 0, panY: 0 }
 - **`distance(a, b)`** = `hypot` on the true scale.
 - **`nearCentre(c)`** = `|economy| < 15 && |choices| < 15` (used for the caveat in §7).
 - **`dotDiameter(dollars, max)`** = `5 + sqrt(dollars/max)·11`, unchanged.
-- **`noteFor(bounds, view)`** returns the honesty note. Keep the exact titles **"Axes are fitted to the data."**, **"Zoomed in."** and **"Zoomed out."** and the current body text. Add "arrow keys" to the "zoomed in" hint.
+- ~~**`noteFor(bounds, view)`** returns the honesty note~~ — **superseded**: the note was removed at Austin's request and `noteFor` with it (see §6A.5). The axis tick labels already carry the window the fit settled on, on the true scale.
 - Also move `monogram`, `signed`, `money` and `shortName` here.
 
 **True zero:** draw zero as its own darker line at the exact position of 0 whenever 0 is in view. Today the zero line is just "the tick that happens to be nearest zero", which is wrong after panning.
@@ -297,7 +297,7 @@ The live ticks read +46, +27, +7, −12, −32 and −101, −49, **+2**, +54, +
 - **Zoom group:** the buttons are crushed together and overlapping the "Zoom" label (the stray `.zoom-group,` selector bug). The group should be `display: inline-flex; gap: 4px`, with the label 8px from the group. ~~each button 38×38~~ — **superseded by mockups4**: each button is 30×30 with an 8px radius, a 1.5px `--line` border, a transparent background and `--muted` glyph; hover tightens the border to `--control`, and the pressed "fit" button takes `--fill` behind `--ink`. A thick ink border made these shout over the plot they sit above.
 - **Legend:** the "sized by PAC dollars" and "Where most sit" swatches are invisible because they have no size. Swatches must be visible, as in §7.
 - **Order** on one row: legend, then a flexible spacer, then Uncertainty and zoom on the right. Below 640px, wrap to two rows.
-- **Honesty note:** shrink it to a one-line caption *under* the plot title (13px, `--muted`). It currently pushes the plot ~70px down. The exact titles **"Axes are fitted to the data."**, **"Zoomed in."** and **"Zoomed out."** stay, since tests match them. **Dropped:** the mustard "Fitted" pill and the "What does this mean?" disclosure.
+- **Honesty note:** ~~shrink it to a one-line caption under the plot title~~ — **superseded**: the note is **removed entirely**, titles and all, at Austin's request. It was shrunk first; three sentences of apparatus above the plot still earned less than the room they took. The honesty it was there for is carried by the axis ticks, which are labelled on the true −100…100 scale and show exactly the window in view, and by the zoom readout beside the buttons. **Also dropped earlier:** the mustard "Fitted" pill and the "What does this mean?" disclosure.
 
 ### 6A.6 Quadrant counts are unlabelled numbers
 48 / 235 / 53 / 119 in the corners have no explanation and sit on top of dots.
@@ -385,7 +385,7 @@ The plot's 4px offset shadow sits on top of the first x-tick label. Increase the
   keyboard and screen-reader way in.
 
 ### `PlotFrame.svelte`
-Contains the heading, legend, zoom row, honesty note, y-ticks, x-ticks and axis captions, and renders the plot through a `plot` snippet. It takes `bounds`, `view`, `maxZoom`, `bind:showSd`, `hasYou`, `hasMine`, `highlightName`, and the zoom callbacks.
+Contains the heading, legend, zoom row, y-ticks, x-ticks and axis captions, and renders the plot through a `plot` snippet. It takes `bounds`, `view`, `maxZoom`, `bind:showSd`, `hasYou`, `hasMine`, `highlightName`, and the zoom callbacks.
 - **Legend:** You, Your companies, the highlighted company's name, and "Companies, sized by PAC dollars". Show the first three only when they apply. The swatches must have an explicit size (§11) — the live ones are invisible. **Dropped:** "Where most sit" and the "Uncertainty" toggle.
 
 ---
@@ -493,7 +493,7 @@ Write the results into `docs/map-renderer-comparison.md` as a table, with one pa
 - exactly one `.pin-ring` and one `.pin-mono` holding the two-character monogram
 - buttons named "Zoom in", "Zoom out", "Fit to data" (fit has `aria-pressed`)
 - `.pannable` present only when zoomed in
-- the three note strings
+- ~~the three note strings~~ — the note is gone (§6A.5); zoom state is asserted on the fit button's `aria-pressed` and on `data-x0`
 - the drag test, **updated per §6A.4** (check the tick position or `data-x0`, not the label text)
 
 **Add:**
@@ -503,7 +503,7 @@ Write the results into `docs/map-renderer-comparison.md` as a table, with one pa
 - `?report=not-a-uuid` gives `map-report-missing`, and the plot still renders.
 - `?report=…` sets the response header `cache-control: private, no-store`.
 - `?report=…&company=…` gives both a you dot and a pin ring.
-- Ctrl+wheel over the plot changes the scale note away from "Axes are fitted to the data." and leaves `window.scrollY` unchanged.
+- Ctrl+wheel over the plot leaves the fit button unpressed (it used to assert the scale note) and leaves `window.scrollY` unchanged.
 - Keyboard: focus the plot, press `+`, then `ArrowRight`, and check the first tick label changes; press `0` and check fit is pressed.
 - At 390px wide, there is no horizontal page scroll, with and without a report.
 - Marking (D11): toggle a row's mark, reload with the same `?report`, and the mark is
