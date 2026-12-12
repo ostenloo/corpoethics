@@ -379,11 +379,11 @@ test.describe('Corpoethics v3 quiz, report, map & redesign', () => {
 		await expect(navMap).toBeVisible();
 		await navMap.click();
 		await expect(page).toHaveURL(/\/map$/);
-		await expect(page.getByRole('heading', { name: 'Where the companies with PAC money stand' })).toBeVisible();
+		await expect(page.getByText(/Alignment map \u00b7 \d+ companies/)).toBeVisible();
 
 		// Reachable directly, with no saved report and no company parameter.
 		await page.goto('/map');
-		await expect(page.getByRole('heading', { name: 'Where the companies with PAC money stand' })).toBeVisible();
+		await expect(page.getByText(/Alignment map \u00b7 \d+ companies/)).toBeVisible();
 		await expect(plot.getByTestId('map-dot-44444444-4444-4444-8444-444444444444')).toBeVisible();
 	});
 
