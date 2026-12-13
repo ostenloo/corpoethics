@@ -184,7 +184,8 @@ Pure functions only, so they can be unit-tested. The Rust crate mirrors these fu
 ```ts
 type Bounds = { x0; x1; y0; y1 };          // data units
 type View   = { zoom; panX; panY };         // zoom = multiple of the fitted window; pan = centre offset, data units
-MIN_ZOOM = 0.2;  ZOOM_STEP = 0.7;  FIT_VIEW = { zoom: 1, panX: 0, panY: 0 }
+MIN_ZOOM = 0.2;  FIT_VIEW = { zoom: 1, panX: 0, panY: 0 }
+ZOOM_PCTS = [25, 50, 75, 100, 150, 200, 300, 500]   // superseded ZOOM_STEP = 0.7; see §6A.11
 ```
 
 - **`fitBounds(points, you?)`**: a **robust fit** (superseding min/max; see §6A.1). On each axis, take the 2nd–98th percentile of companies, widen it to include `you` and the `?company` highlight, pad by 8% of the range, then **clamp to −100…100**. With no points, use −100…100.
@@ -196,7 +197,9 @@ MIN_ZOOM = 0.2;  ZOOM_STEP = 0.7;  FIT_VIEW = { zoom: 1, panX: 0, panY: 0 }
 - **`viewBounds(f, v)`**: the centre is the fit centre plus pan, and the half-sizes are the fit half-sizes times zoom.
 - **`zoomAt(f, v, factor, fx, fy, maxZoom)`**: zooms while keeping the data point under (fx, fy) fixed, where fx and fy are 0…1 from the top-left. Formula: find the point `p` under the cursor; the new half-sizes are `h' = h_fit · zoom'`; the new centre is `cx' = px − (fx − ½)·2hx'` and `cy' = py + (fy − ½)·2hy'`; then clamp.
 - **`panPixels(f, v, dx, dy, w, h, maxZoom)`**: positive dx and dy move the field right and down, following the pointer. `panX −= dx·(x-range/w)`, `panY += dy·(y-range/h)`, then clamp.
-- **`centreOn(f, v, x, y, maxZoom)`**: used by the sidebar's locate button when the company is outside the current window.
+- ~~**`centreOn(f, v, x, y, maxZoom)`**: used by the sidebar's locate button~~ — **superseded by `reveal` (§6A.11).** `centreOn` stays, as the pan half of `reveal`, but it is not what the locate button calls: on its own it was a no-op at fit.
+- **`reveal(f, v, x, y, maxZoom)`**: what the locate button calls. Returns `v` unchanged if the point is already in the window; pans (`centreOn`) if the point is inside the *fitted* box; otherwise widens the window by the least that contains it. See §6A.11.
+- **`zoomRungs(maxZoom)` / `nextZoom(current, dir, maxZoom)`**: the zoom button ladder (§6A.11). `dir` is `+1` to magnify, which is a *smaller* zoom multiple.
 - **`ticks(b)`**: **round-number ticks** (superseding the quarter-point ticks; see §6A.4). Choose a step from {1, 2, 5, 10, 20, 25, 50} that gives 4–6 ticks across the window, and place ticks at multiples of that step, so 0 is a tick whenever it's in view. Gridlines go at the same values. Each tick returns `{ v, pos, label, zero: v === 0 }`.
 - **`distance(a, b)`** = `hypot` on the true scale.
 - **`nearCentre(c)`** = `|economy| < 15 && |choices| < 15` (used for the caveat in §7).
@@ -214,7 +217,7 @@ MIN_ZOOM = 0.2;  ZOOM_STEP = 0.7;  FIT_VIEW = { zoom: 1, panX: 0, panY: 0 }
 
 | Input | Behaviour |
 |---|---|
-| `−` / `+` / fit buttons | Step zoom ×0.7 or ÷0.7 about the **centre**, or reset to `FIT_VIEW`. Each button is disabled at its limit. |
+| `−` / `+` / fit buttons | **Snap to the next rung** of `ZOOM_PCTS` about the **centre** (superseding ×0.7 / ÷0.7; see §6A.11), or reset to `FIT_VIEW`. Each button is disabled at its limit. |
 | Mouse drag / one-finger drag | Pans, **only when zoomed in** (`zoom < 0.999`). |
 | Wheel / two-finger trackpad scroll | Pans, **only when zoomed in**. At fit the page scrolls normally, as now. |
 | Ctrl/⌘ + wheel, and trackpad pinch (which browsers report as ctrl+wheel) | Zooms about the cursor at any zoom level: `factor = exp(deltaY · 0.0025)`. |
@@ -342,6 +345,57 @@ At 2400px the whole card is about 1050px wide and the plot about 670px.
 
 ### 6A.10 Hard shadow overlapping the ticks
 The plot's 4px offset shadow sits on top of the first x-tick label. Increase the plot-grid `row-gap` under the plot to 12px, and give `.y-ticks` 6px more right padding.
+
+### 6A.11 At fit, a selected company could be neither reached nor named
+
+Three findings from using the shipped page, and what replaced them.
+
+**The locate button was a no-op at fit.** The pan slack is `hxFit · (1 − zoom)` and the
+half-window is `hxFit · zoom`, so their sum is `hxFit` at every zoom: panning only ever
+reaches inside the *fitted* box, and at `zoom >= 1` there is no slack at all. The fit is
+the 2nd–98th percentile, so the ~20–30 companies it pins to the edge sit outside that box
+at every zoom level — exactly the extremes a reader goes looking for, and exactly what
+`centreOn` could never bring into view. `reveal` (§4) replaces it: already in view → no
+change; inside the fitted box → pan; outside it → widen by the least that contains the
+point, plus the same 8% padding `fitBounds` uses. Verified against the live 453: marking
+Wynn Resorts (economy −87) now moves the window from x0 −32.1 to −95.9 at a 49% zoom,
+where before nothing moved at all.
+
+**An edge-pinned dot lost its name.** Label placement excluded `outside` marks, so a
+company the reader had selected was left as an anonymous hollow ring at the frame. Labels
+now include edge-pinned selections, prefixed or suffixed with a caret on the dot's side
+(`‹ Wynn Resorts`) so the name reads as a direction rather than a position. The existing
+candidate order already flips inward at the edges, so no new placement logic was needed.
+
+**The zoom readout walked odd numbers.** A geometric ×0.7 step read 143%, 204%, 291%,
+416% and then a partial clamped step at each end, and a pinch left it anywhere at all.
+The buttons now snap to the next rung of `ZOOM_PCTS` instead of multiplying: on live data
+the ladder is 100 → 150 → 200 → 300 → 500% in, and 100 → 75 → 50 → 25% out, with the
+widest rung appended only when the data-dependent limit falls short of the last round
+one. From a pinched 237%, `−` gives 200% and `+` gives 300%.
+
+### 6A.12 The plot had no route to a company page
+Dots were selectable but not navigable: the only link to `/e/{slug}` was in the sidebar
+row, and the hover card was `pointer-events: none`.
+- **The hover card is the link.** It becomes an `<a href="/e/{slug}">` carrying a
+  `data-id` of its own, so the plot's delegated hover keeps it alive under the cursor,
+  with an "Open company page →" line. Clearing the hover is now delayed 140ms while
+  setting it stays immediate: the card is anchored at `translateY(-115%)`, which leaves a
+  ~15px sliver of bare plot between it and its dot, and an immediate clear destroyed the
+  card the reader was moving toward. `onPlotClick` ignores clicks inside `.tip`, and the
+  card stops `pointerdown`, so a press on it never starts a pan and never toggles a mark.
+- **Picking a dot points the sidebar at it.** Clicking a dot sets a `focusId`; the sidebar
+  scrolls that row into view (`block: 'nearest'`, with `scroll-margin-top` to clear the
+  sticky head) and flashes it. This is the only route from a dot to a company page on
+  touch, where there is no hover card, and it carries the keyboard route too.
+- **Not done: clickable labels.** 11px SVG text is a thin target, it fights the drag
+  gesture (a real `<a>` navigates even after a 40px pan), and labels are hidden below
+  640px.
+- **"Your companies first" is a pinned group, not a sort option.** A sort mode would make
+  the rank column lie, since rank was the row's position in the rendered list. The
+  reader's companies, the `?company` pin and anything marked go into a sticky **Yours**
+  group above a sticky **All companies** group, and rank is now computed from the
+  company's place in the chosen sort — so a pinned row reads "455", not "1".
 
 ---
 

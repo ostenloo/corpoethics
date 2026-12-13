@@ -35,8 +35,17 @@ export interface View {
 }
 
 export const MIN_ZOOM = 0.2;
-export const ZOOM_STEP = 0.7;
 export const FIT_VIEW: View = { zoom: 1, panX: 0, panY: 0 };
+
+/**
+ * The zoom button ladder, as a percentage of the fitted window.
+ *
+ * Supersedes a geometric x0.7 step, which read 143%, 204%, 291%, 416% and then a
+ * partial clamped step at each end. The buttons snap to the next rung rather than
+ * multiplying, so a pinch to 237% still steps to 200% or 300%. 500% is exactly
+ * MIN_ZOOM; the widest view is data-dependent and gets a rung of its own.
+ */
+export const ZOOM_PCTS = [25, 50, 75, 100, 150, 200, 300, 500];
 const FULL: Bounds = { x0: -100, x1: 100, y0: -100, y1: 100 };
 
 function percentile(sorted: number[], p: number): number {
@@ -108,6 +117,35 @@ export function maxZoomFor(f: Bounds): number {
 	const cx = (f.x0 + f.x1) / 2;
 	const cy = (f.y0 + f.y1) / 2;
 	return Math.max((100 + Math.abs(cx)) / hx, (100 + Math.abs(cy)) / hy, 1);
+}
+
+/**
+ * The ladder in zoom multiples, ascending - which is descending magnification.
+ *
+ * Rungs outside [MIN_ZOOM, maxZoom] are dropped, and the widest view is appended as
+ * its own rung so it is never an unreachable gap past the last round one.
+ */
+export function zoomRungs(maxZoom: number): number[] {
+	const hi = Math.max(maxZoom, MIN_ZOOM);
+	const out: number[] = [];
+	for (let i = ZOOM_PCTS.length - 1; i >= 0; i--) {
+		const z = 100 / ZOOM_PCTS[i];
+		if (z >= MIN_ZOOM - 1e-9 && z <= hi + 1e-9) out.push(z);
+	}
+	if (out.length === 0 || hi - out[out.length - 1] > 0.02) out.push(hi);
+	if (out[0] - MIN_ZOOM > 0.02) out.unshift(MIN_ZOOM);
+	return out;
+}
+
+/** The next rung in or out. `dir` is +1 to magnify, which is a *smaller* multiple. */
+export function nextZoom(current: number, dir: 1 | -1, maxZoom: number): number {
+	const rungs = zoomRungs(maxZoom);
+	if (dir > 0) {
+		for (let i = rungs.length - 1; i >= 0; i--) if (rungs[i] < current - 0.001) return rungs[i];
+		return rungs[0];
+	}
+	for (const z of rungs) if (z > current + 0.001) return z;
+	return rungs[rungs.length - 1];
 }
 
 /** Clamp zoom and pan, and snap to exactly fit when very close to it. */
@@ -190,6 +228,34 @@ export function centreOn(f: Bounds, v: View, x: number, y: number, maxZoom: numb
 	const fcx = (f.x0 + f.x1) / 2;
 	const fcy = (f.y0 + f.y1) / 2;
 	return clampView(f, { zoom: v.zoom, panX: x - fcx, panY: y - fcy }, maxZoom);
+}
+
+/**
+ * Bring a data point inside the window, for the sidebar's locate button.
+ *
+ * Panning cannot always do it, and `centreOn` alone was a no-op for exactly the
+ * companies the button exists to find. The pan slack is `hxFit · (1 − zoom)` and the
+ * half-window is `hxFit · zoom`, so their sum is `hxFit` at every zoom: panning can
+ * only ever reach inside the *fitted* box, and at fit there is no slack at all. The
+ * fit is the 2nd-98th percentile, so the extremes it pins to the edge sit outside
+ * that box at every zoom level. Reaching them means widening the window.
+ */
+export function reveal(f: Bounds, v: View, x: number, y: number, maxZoom: number): View {
+	const b = viewBounds(f, v);
+	// Already on screen: leave the reader's view exactly where they put it.
+	if (x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1) return v;
+
+	const hxFit = (f.x1 - f.x0) / 2 || 1;
+	const hyFit = (f.y1 - f.y0) / 2 || 1;
+	const cx = (f.x0 + f.x1) / 2;
+	const cy = (f.y0 + f.y1) / 2;
+	const reach = Math.max(Math.abs(x - cx) / hxFit, Math.abs(y - cy) / hyFit);
+	// Inside the fitted box, so panning gets there at whatever zoom they are on.
+	if (reach <= 1) return centreOn(f, v, x, y, maxZoom);
+	// Outside it: widen, never magnify, by the least that contains the point plus the
+	// 8% breathing room fitBounds pads with, so the dot does not land on the frame.
+	// maxZoomFor guarantees the clamp still reaches anything within -100..100.
+	return clampView(f, { zoom: Math.max(v.zoom, reach * 1.08), panX: 0, panY: 0 }, maxZoom);
 }
 
 export interface Tick {

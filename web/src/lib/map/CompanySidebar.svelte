@@ -10,6 +10,7 @@
 		mine = new Map(),
 		highlightId = null,
 		marked = new Set(),
+		focusId = null,
 		onHover,
 		onLocate,
 		onToggleMark
@@ -19,6 +20,7 @@
 		mine?: Map<string, string[]>;
 		highlightId?: string | null;
 		marked?: Set<string>;
+		focusId?: string | null;
 		onHover: (id: string | null) => void;
 		onLocate: (c: MapCompany) => void;
 		onToggleMark: (c: MapCompany) => void;
@@ -67,6 +69,41 @@
 		// No query: every company, scrollable in the list.
 		return sorted;
 	});
+
+	// Rank is a company's place in the chosen sort, not its place in the rendered list.
+	// The reader's own companies are pinned above the list, and a pinned row must not
+	// claim to be the biggest giver just because it was moved to the top.
+	const ranks = $derived.by(() => {
+		const m = new Map<string, number>();
+		sorted.forEach((c, i) => m.set(c.entity_id, i + 1));
+		return m;
+	});
+
+	const isPinned = (c: MapCompany) =>
+		mine.has(c.entity_id) || c.entity_id === highlightId || marked.has(c.entity_id);
+
+	// A "your companies first" sort option would have to fight the ranking it reorders.
+	// A pinned group leaves the ranking alone, and its sticky heads keep both sections
+	// legible while the long list scrolls under them.
+	const groups = $derived.by(() => {
+		const pinned = visible.filter(isPinned);
+		if (pinned.length === 0) return [{ head: null, items: visible }];
+		return [
+			{ head: 'Yours', items: pinned },
+			{ head: 'All companies', items: visible.filter((c) => !isPinned(c)) }
+		];
+	});
+
+	let listEl = $state<HTMLElement | null>(null);
+
+	// Picking a dot has to land somewhere the reader can act on: the row carries the
+	// link to the company page, the full numbers and the keyboard route. `nearest`
+	// leaves the list alone when the row is already on screen.
+	$effect(() => {
+		const id = focusId;
+		if (!id || !listEl) return;
+		listEl.querySelector(`[data-row-id="${id}"]`)?.scrollIntoView({ block: 'nearest' });
+	});
 </script>
 
 <aside class="side" data-testid="map-company-list">
@@ -104,59 +141,68 @@
 		</label>
 	</div>
 
-	<ol class="rows">
-		{#each visible as c, i (c.entity_id)}
-			{@const isMine = mine.has(c.entity_id)}
-			{@const isPin = highlightId === c.entity_id}
-			{@const isMarked = marked.has(c.entity_id)}
-			<li
-				class="row"
-				class:is-mine={isMine}
-				class:is-pin={isPin}
-				onmouseenter={() => onHover(c.entity_id)}
-				onmouseleave={() => onHover(null)}
-			>
-				{#if isMine}
-					<span class="row-mark mine" aria-hidden="true"></span>
-				{:else if isPin}
-					<span class="row-mark pin" aria-hidden="true"></span>
-				{:else}
-					<span class="display row-rank" aria-hidden="true">{i + 1}</span>
-				{/if}
-
-				<div class="row-main">
-					<a href="/e/{c.slug}" title={c.name}>{displayName(c.name)}</a>
-					{#if isMine}
-						<div class="row-meta mine-line">Makes your {mine.get(c.entity_id)?.join(', ')}</div>
-					{/if}
-					<div class="row-meta">
-						Economy {signed(c.economy)} · choices {signed(c.choices)}
-					</div>
-					<div class="row-meta">{money(c.dollars_mapped ?? 0)} to {c.recipients ?? 0} lawmakers</div>
-				</div>
-
-				{#if you}
-					<span class="dist-pill" title="Distance from you on the full −100…100 scale">
-						{Math.round(distance(c, you))} pts
-					</span>
-				{/if}
-
-				<button
-					type="button"
-					class="row-locate"
-					class:on={isMarked}
-					aria-label="Mark {displayName(c.name)} on the map"
-					aria-pressed={isMarked}
-					onclick={() => {
-						onToggleMark(c);
-						onLocate(c);
-					}}
+	<ol class="rows" bind:this={listEl}>
+		{#each groups as g (g.head ?? 'all')}
+			{#if g.head}
+				<li class="group-head">{g.head}</li>
+			{/if}
+			{#each g.items as c (c.entity_id)}
+				{@const isMine = mine.has(c.entity_id)}
+				{@const isPin = highlightId === c.entity_id}
+				{@const isMarked = marked.has(c.entity_id)}
+				<li
+					class="row"
+					class:is-mine={isMine}
+					class:is-pin={isPin}
+					class:is-focus={focusId === c.entity_id}
+					data-row-id={c.entity_id}
+					onmouseenter={() => onHover(c.entity_id)}
+					onmouseleave={() => onHover(null)}
 				>
-					<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8">
-						<circle cx="8" cy="8" r="6" /><circle cx="8" cy="8" r="2.5" fill="currentColor" />
-					</svg>
-				</button>
-			</li>
+					{#if isMine}
+						<span class="row-mark mine" aria-hidden="true"></span>
+					{:else if isPin}
+						<span class="row-mark pin" aria-hidden="true"></span>
+					{:else}
+						<span class="display row-rank" aria-hidden="true">{ranks.get(c.entity_id)}</span>
+					{/if}
+
+					<div class="row-main">
+						<a href="/e/{c.slug}" title={c.name}>{displayName(c.name)}</a>
+						{#if isMine}
+							<div class="row-meta mine-line">Makes your {mine.get(c.entity_id)?.join(', ')}</div>
+						{/if}
+						<div class="row-meta">
+							Economy {signed(c.economy)} · choices {signed(c.choices)}
+						</div>
+						<div class="row-meta">
+							{money(c.dollars_mapped ?? 0)} to {c.recipients ?? 0} lawmakers
+						</div>
+					</div>
+
+					{#if you}
+						<span class="dist-pill" title="Distance from you on the full −100…100 scale">
+							{Math.round(distance(c, you))} pts
+						</span>
+					{/if}
+
+					<button
+						type="button"
+						class="row-locate"
+						class:on={isMarked}
+						aria-label="Mark {displayName(c.name)} on the map"
+						aria-pressed={isMarked}
+						onclick={() => {
+							onToggleMark(c);
+							onLocate(c);
+						}}
+					>
+						<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8">
+							<circle cx="8" cy="8" r="6" /><circle cx="8" cy="8" r="2.5" fill="currentColor" />
+						</svg>
+					</button>
+				</li>
+			{/each}
 		{/each}
 
 		{#if visible.length === 0}
@@ -271,12 +317,51 @@
 		overflow-y: auto;
 	}
 
+	.group-head {
+		position: sticky;
+		top: 0;
+		z-index: 1;
+		padding: 6px 14px;
+		background: var(--fill);
+		border-bottom: 1px solid var(--line);
+		font-size: 11px;
+		font-weight: 800;
+		letter-spacing: 0.08em;
+		text-transform: uppercase;
+		color: var(--muted);
+	}
+
 	.row {
 		display: flex;
 		align-items: flex-start;
 		gap: 10px;
 		padding: 10px 14px;
 		border-bottom: 1px solid var(--line-soft);
+		/* Clears the sticky group head, which would otherwise cover the top of whichever
+		   row scrollIntoView brings up. */
+		scroll-margin-top: 30px;
+	}
+
+	/* The picked row flashes rather than keeping a colour: is-mine and is-pin already
+	   say what a row is, and a third standing tint would compete with both. */
+	.row.is-focus {
+		animation: row-flash 1.4s ease-out;
+	}
+
+	@keyframes row-flash {
+		from {
+			background: var(--selected-soft);
+		}
+		to {
+			background: transparent;
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.row.is-focus {
+			animation: none;
+			box-shadow: inset 3px 0 0 var(--control);
+		}
 	}
 
 	.row.is-mine {

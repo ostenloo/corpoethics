@@ -9,7 +9,8 @@ export interface GestureTarget {
 	canPan(): boolean;
 	panBy(dx: number, dy: number): void;
 	zoomAt(factor: number, fx: number, fy: number): void;
-	zoomStep(factor: number): void;
+	/** A step along the zoom ladder: +1 magnifies, −1 widens. Not a factor. */
+	zoomStep(dir: 1 | -1): void;
 	fit(): void;
 	onDragChange?(dragging: boolean): void;
 }
@@ -149,12 +150,12 @@ export function attachGestures(el: HTMLElement, t: GestureTarget): () => void {
 			case '+':
 			case '=':
 				e.preventDefault();
-				t.zoomStep(0.7);
+				t.zoomStep(1);
 				return;
 			case '-':
 			case '_':
 				e.preventDefault();
-				t.zoomStep(1 / 0.7);
+				t.zoomStep(-1);
 				return;
 			case '0':
 				e.preventDefault();

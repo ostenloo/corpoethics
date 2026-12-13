@@ -7,8 +7,6 @@
 	import type { MapCompany, View } from '$lib/map/model';
 	import {
 		FIT_VIEW,
-		ZOOM_STEP,
-		centreOn,
 		clampView,
 		displayName,
 		distance,
@@ -17,8 +15,10 @@
 		maxZoomFor,
 		money,
 		monogram,
+		nextZoom,
 		placeLabels,
 		panPixels,
+		reveal,
 		signed,
 		ticks,
 		viewBounds,
@@ -62,6 +62,10 @@
 	let plotEl = $state<HTMLElement | null>(null);
 	let dragging = $state(false);
 	let activeId = $state<string | null>(null);
+	// The company the reader last picked on the plot, so the sidebar can bring its row
+	// — and the link to its company page — into view. Touch has no hover card, so this
+	// is the only route from a dot to /e/{slug} on a phone.
+	let focusId = $state<string | null>(null);
 
 	// ── marks (spec-v4 D11): per report, only what the reader clicked ───────
 	const markKey = $derived(report ? `corpoethics.map.marked.v1:${report.profileId}` : null);
@@ -115,6 +119,10 @@
 		y: number;
 		r: number;
 		outside: boolean;
+		// Which way the dot was pinned (−1 low, +1 high, 0 in range), so a label on an
+		// edge-pinned dot can read as a direction rather than as a position.
+		offX: number;
+		offY: number;
 		isMine: boolean;
 		isPin: boolean;
 	}
@@ -129,6 +137,8 @@
 				y: clampY(rawY),
 				r: dotDiameter(c.dollars_mapped ?? 0, maxDollars) / 2,
 				outside: rawX < 0 || rawX > VW || rawY < 0 || rawY > VH,
+				offX: rawX < 0 ? -1 : rawX > VW ? 1 : 0,
+				offY: rawY < 0 ? -1 : rawY > VH ? 1 : 0,
 				isMine: mine.has(c.entity_id),
 				isPin: highlighted?.entity_id === c.entity_id
 			};
@@ -167,6 +177,17 @@
 		return () => clearTimeout(t);
 	});
 
+	// An edge-pinned dot keeps its name. Dropping it left the reader's own selection
+	// anonymous at fit, which is exactly where the extremes are pinned; the caret sits
+	// on the dot's side of the text and points off the window.
+	function offLabel(m: Mark, name: string): string {
+		if (!m.outside) return name;
+		if (m.offX < 0) return `‹ ${name}`;
+		if (m.offX > 0) return `${name} ›`;
+		if (m.offY < 0) return `▴ ${name}`;
+		return `${name} ▾`;
+	}
+
 	// Labels appear only for the companies the reader has selected: the ones they
 	// marked (target button, persisted per report) plus the company they arrived
 	// with (the ringed pin). Nothing is auto-labelled. Hidden while dragging so
@@ -176,10 +197,10 @@
 		// Re-run when the view settles, not on every intermediate view.
 		settled;
 		const selected = marks
-			.filter((m) => (marked.has(m.c.entity_id) || m.isPin) && !m.outside)
+			.filter((m) => marked.has(m.c.entity_id) || m.isPin)
 			.map((m) => ({
 				id: m.c.entity_id,
-				text: displayName(m.c.name),
+				text: offLabel(m, displayName(m.c.name)),
 				x: m.x,
 				y: m.y,
 				r: m.r,
@@ -203,17 +224,23 @@
 	function setView(v: View) {
 		view = clampView(fit, v, maxZoom);
 	}
-	function zoomStep(factor: number) {
-		setView(zoomAt(fit, view, factor, 0.5, 0.5, maxZoom));
+	// The buttons and +/− snap to the next rung of the percentage ladder rather than
+	// multiplying, so the readout stays on round numbers from any starting point —
+	// including the arbitrary one a pinch leaves behind.
+	function zoomStep(dir: 1 | -1) {
+		const target = nextZoom(view.zoom, dir, maxZoom);
+		setView(zoomAt(fit, view, target / view.zoom, 0.5, 0.5, maxZoom));
 	}
 	function doFit() {
 		view = { ...FIT_VIEW };
 	}
 	function locate(c: MapCompany) {
 		activeId = c.entity_id;
-		const inX = c.economy >= bounds.x0 && c.economy <= bounds.x1;
-		const inY = c.choices >= bounds.y0 && c.choices <= bounds.y1;
-		if (!inX || !inY) setView(centreOn(fit, view, c.economy, c.choices, maxZoom));
+		focusId = c.entity_id;
+		// reveal() decides for itself whether to pan or to widen: at fit there is no pan
+		// slack to spend, so centring alone was a no-op for exactly the companies this
+		// button exists to find.
+		setView(reveal(fit, view, c.economy, c.choices, maxZoom));
 	}
 
 	$effect(() => {
@@ -232,10 +259,35 @@
 		});
 	});
 
+	// Clearing the hover is delayed; setting it is not. The card is anchored just above
+	// its dot, so the pointer crosses a sliver of bare plot to reach it, and clearing on
+	// the way destroyed the card the reader was heading for. The same grace stops it
+	// flickering as the pointer crosses the gaps between dots in the dense centre.
+	let clearTimer: ReturnType<typeof setTimeout> | null = null;
+
+	function setActive(id: string | null) {
+		if (clearTimer) {
+			clearTimeout(clearTimer);
+			clearTimer = null;
+		}
+		if (id) {
+			activeId = id;
+			return;
+		}
+		clearTimer = setTimeout(() => {
+			clearTimer = null;
+			activeId = null;
+		}, 140);
+	}
+
+	$effect(() => () => {
+		if (clearTimer) clearTimeout(clearTimer);
+	});
+
 	function onPlotHover(e: MouseEvent | FocusEvent) {
 		if (dragging) return;
 		const el = (e.target as Element | null)?.closest('[data-id]');
-		activeId = el instanceof SVGElement || el instanceof HTMLElement ? (el.dataset.id ?? null) : null;
+		setActive(el instanceof SVGElement || el instanceof HTMLElement ? (el.dataset.id ?? null) : null);
 	}
 
 	// Clicking a dot selects it, as in mockups4, so the plot and the sidebar's mark
@@ -247,10 +299,16 @@
 		const start = pressAt;
 		pressAt = null;
 		if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 5) return;
+		// The hover card is itself a link to the company page, and it carries a data-id
+		// so that hovering it keeps itself alive. Let that navigation happen.
+		if ((e.target as Element | null)?.closest('.tip')) return;
 		const el = (e.target as Element | null)?.closest('[data-id]');
 		const id = el instanceof SVGElement || el instanceof HTMLElement ? el.dataset.id : null;
 		if (!id) return;
 		const c = companies.find((x) => x.entity_id === id);
+		// Picking a dot always points the sidebar at it, even when there is no mark to
+		// toggle: the row is where the link and the full numbers are.
+		focusId = id;
 		// Your own companies and the ?company highlight already carry a mark of their
 		// own, so selecting them would say nothing.
 		if (!c || mine.has(id) || highlighted?.entity_id === id) return;
@@ -318,8 +376,8 @@
 				hasYou={!!you}
 				hasMine={mineMarks.length > 0}
 				highlightName={highlighted ? displayName(highlighted.name) : null}
-				onZoomIn={() => zoomStep(ZOOM_STEP)}
-				onZoomOut={() => zoomStep(1 / ZOOM_STEP)}
+				onZoomIn={() => zoomStep(1)}
+				onZoomOut={() => zoomStep(-1)}
 				onFit={doFit}
 			>
 				{#snippet plot()}
@@ -345,11 +403,11 @@
 						aria-roledescription="map"
 						aria-label="Alignment map of {data.count} companies. Arrow keys pan when zoomed in, plus and minus zoom, 0 fits. The company list beside the plot names every one."
 						onmouseover={onPlotHover}
-						onmouseout={() => (activeId = null)}
+						onmouseout={() => setActive(null)}
 						onpointerdown={(e) => (pressAt = { x: e.clientX, y: e.clientY })}
 						onclick={onPlotClick}
 						onfocusin={onPlotHover}
-						onfocusout={() => (activeId = null)}
+						onfocusout={() => setActive(null)}
 					>
 						<svg viewBox="0 0 {VW} {VH}" preserveAspectRatio="none" aria-hidden="true">
 							<g stroke="var(--line-soft)" stroke-width="1" vector-effect="non-scaling-stroke">
@@ -472,13 +530,19 @@
 						{/if}
 
 						{#if active && activeMark}
-							<div
+							<!-- The card is the plot's route to the company page. Its data-id keeps it
+							     alive under the cursor through the plot's delegated hover, and stopping
+							     pointerdown keeps a press on it from starting a pan. -->
+							<a
 								class="tip"
+								href="/e/{active.slug}"
 								data-testid="map-tooltip"
+								data-id={active.entity_id}
+								onpointerdown={(e) => e.stopPropagation()}
 								style="left: {(activeMark.x / VW) * 100}%; top: {(activeMark.y / VH) *
 									100}%; transform: translate({activeMark.x > VW * 0.6 ? '-100%' : '0'}, -115%)"
 							>
-								<strong>{displayName(active.name)}</strong>
+								<strong class="tip-name">{displayName(active.name)}</strong>
 								{#if mine.has(active.entity_id)}
 									<span class="tip-mine">Makes your {mine.get(active.entity_id)?.join(', ')}</span>
 								{/if}
@@ -487,7 +551,8 @@
 								{#if you}
 									<span>{Math.round(distance(active, you))} points from you</span>
 								{/if}
-							</div>
+								<span class="tip-go">Open company page →</span>
+							</a>
 						{/if}
 					</div>
 				{/snippet}
@@ -499,8 +564,9 @@
 			{you}
 			{mine}
 			{marked}
+			{focusId}
 			highlightId={highlighted?.entity_id ?? null}
-			onHover={(id) => (activeId = id)}
+			onHover={setActive}
 			onLocate={locate}
 			onToggleMark={toggleMark}
 		/>
@@ -690,8 +756,27 @@
 		border-radius: 8px;
 		font-size: 12px;
 		white-space: nowrap;
-		pointer-events: none;
+		/* The card is reachable, not just readable: it holds the link to the company
+		   page. It sits above the dot, so there is no gap to cross to get into it. */
+		pointer-events: auto;
+		color: var(--ink);
+		text-decoration: none;
 		z-index: 5;
+	}
+
+	.tip-name {
+		font-size: 13px;
+	}
+
+	.tip:hover .tip-name,
+	.tip:focus-visible .tip-name {
+		text-decoration: underline;
+	}
+
+	.tip-go {
+		margin-top: 2px;
+		color: var(--orange);
+		font-weight: 700;
 	}
 
 	.tip-mine {
