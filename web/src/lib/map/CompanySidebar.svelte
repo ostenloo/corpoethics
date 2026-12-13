@@ -116,12 +116,13 @@
 	$effect(() => {
 		const id = focusId;
 		if (!id) return;
-		// A collapsed group must not swallow the row the reader just picked on the plot:
-		// marking a dot moves it into Yours, so a shut Yours would hide the only
-		// feedback there is. Read untracked, or writing `collapsed` here re-runs this.
+		// A collapsed "All companies" must not swallow the row the reader just picked on
+		// the plot. Yours is the exception: the reader shut it on purpose, and picking
+		// dots while it's shut should leave it shut. Read untracked, or writing
+		// `collapsed` here re-runs this.
 		untrack(() => {
 			const g = groups.find((x) => x.items.some((c) => c.entity_id === id));
-			if (g && collapsed.has(g.key)) toggleGroup(g.key);
+			if (g && g.key !== 'yours' && collapsed.has(g.key)) toggleGroup(g.key);
 		});
 		// After the expansion lands, not before: the row may not exist yet.
 		tick().then(() => {
