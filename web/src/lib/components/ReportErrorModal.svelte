@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { createBrowserApi } from '$lib/api/client';
+	import Select from './Select.svelte';
 
 	interface Props {
 		targetKind: 'entity' | 'incident' | 'report';
@@ -93,29 +94,10 @@
 				</div>
 			{:else}
 				<form onsubmit={handleSubmit} class="form">
-					<label class="field">
-						<span>What’s wrong?</span>
-						<span class="select-field">
-							<select bind:value={reason}>
-								{#each reasons as r (r.value)}
-									<option value={r.value}>{r.label}</option>
-								{/each}
-							</select>
-							<!-- appearance: none drops the native arrow, so the field draws its own. -->
-							<svg
-								class="select-chev"
-								aria-hidden="true"
-								width="12"
-								height="12"
-								viewBox="0 0 12 12"
-								fill="none"
-								stroke="currentColor"
-								stroke-width="1.8"
-								stroke-linecap="round"
-								stroke-linejoin="round"><path d="M3 4.5l3 3 3-3" /></svg
-							>
-						</span>
-					</label>
+					<div class="field">
+						<span id="report-reason-label">What’s wrong?</span>
+						<Select bind:value={reason} options={reasons} labelledby="report-reason-label" />
+					</div>
 
 					<label class="field">
 						<span>Details (links to official sources help)</span>
@@ -223,7 +205,6 @@
 		color: var(--muted);
 	}
 
-	select,
 	textarea,
 	input {
 		width: 100%;
@@ -236,35 +217,6 @@
 		color: var(--ink);
 	}
 
-	/* The native select chrome (grey well, system arrow, platform font) was the one
-	   thing in this modal that did not look like the rest of the site. */
-	.select-field {
-		position: relative;
-		display: flex;
-	}
-
-	.select-field select {
-		appearance: none;
-		-webkit-appearance: none;
-		padding-right: 38px;
-		font-weight: 600;
-		cursor: pointer;
-	}
-
-	.select-field select:hover {
-		border-color: var(--ink);
-	}
-
-	.select-chev {
-		position: absolute;
-		right: 14px;
-		top: 50%;
-		transform: translateY(-50%);
-		pointer-events: none;
-		color: var(--ink-2);
-	}
-
-	select:focus-visible,
 	textarea:focus-visible,
 	input:focus-visible {
 		outline: none;
