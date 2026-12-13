@@ -241,6 +241,14 @@
 	let totalAll = $state(0);
 	let yearCounts = $state<YearCount[]>([]);
 	let loading = $state(false);
+	// What kind of load is in flight: a filter change replaces the list, a page appends.
+	let loadKind = $state<'reset' | 'more'>('reset');
+	// The busy indicator only appears once a load has run long enough to notice, so a
+	// fast response swaps the rows with no flash at all.
+	let showBusy = $state(false);
+	// The box's height while a filter change is in flight. Pinning it keeps the hidden
+	// empty-state and the outgoing rows from resizing the box before the new rows land.
+	let pinnedHeight = $state<number | null>(null);
 	let loadError = $state('');
 	let shutYears = $state<Record<string, boolean>>({});
 	let openGroups = $state<Record<string, boolean>>({});
@@ -275,6 +283,8 @@
 			openGroups = {};
 			openRows = {};
 			loadError = '';
+			loading = false;
+			pinnedHeight = null;
 			requestSeq++;
 		});
 	});
@@ -299,6 +309,8 @@
 	async function fetchPage(reset: boolean) {
 		if (!reset && (!nextCursor || loading)) return;
 		const seq = reset ? ++requestSeq : requestSeq;
+		if (reset && listBox) pinnedHeight = listBox.offsetHeight;
+		loadKind = reset ? 'reset' : 'more';
 		loading = true;
 		loadError = '';
 		try {
@@ -339,9 +351,21 @@
 		} catch {
 			if (seq === requestSeq) loadError = 'Could not load incidents. Try again.';
 		} finally {
-			if (seq === requestSeq) loading = false;
+			if (seq === requestSeq) {
+				loading = false;
+				pinnedHeight = null;
+			}
 		}
 	}
+
+	$effect(() => {
+		if (!loading) {
+			showBusy = false;
+			return;
+		}
+		const t = setTimeout(() => (showBusy = true), 250);
+		return () => clearTimeout(t);
+	});
 
 	function applyFilters() {
 		syncURL();
@@ -824,8 +848,18 @@
 					</li>
 				{/snippet}
 
+				<div class="inc-frame">
 				<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-				<div class="inc-box" bind:this={listBox} tabindex="0" role="region" aria-label="Incident list, scrolls" aria-busy={loading}>
+				<div
+					class="inc-box"
+					class:is-stale={showBusy && loadKind === 'reset'}
+					style:min-height={pinnedHeight ? `${pinnedHeight}px` : null}
+					bind:this={listBox}
+					tabindex="0"
+					role="region"
+					aria-label="Incident list, scrolls"
+					aria-busy={loading}
+				>
 					{#if sortSel === 'penalty'}
 						{#if grouped.visible.length > 0}
 							<div class="pen-head">Largest penalties first</div>
@@ -873,10 +907,14 @@
 							<button type="button" class="text-btn" onclick={() => fetchPage(incidents.length === 0)}>Retry</button>
 						</p>
 					{/if}
-					{#if loading}
-						<p class="inc-loading" role="status">Loading…</p>
-					{/if}
 					<div bind:this={sentinel} class="sentinel" aria-hidden="true"></div>
+				</div>
+				<!-- Drawn over the box, not inside its flow, so it never changes the layout:
+				     along the top for a filter change, along the bottom for the next page. -->
+				{#if showBusy}
+					<div class="inc-busy" class:at-bottom={loadKind === 'more'} aria-hidden="true"><span></span></div>
+				{/if}
+				<p class="sr-only" role="status">{loading ? 'Loading incidents…' : ''}</p>
 				</div>
 				<p class="scroll-note">
 					{#if nextCursor}
@@ -1765,17 +1803,77 @@
 		white-space: nowrap;
 	}
 
-	.inc-empty,
-	.inc-loading {
+	.inc-empty {
 		padding: 28px 20px;
 		font-size: 15px;
 		color: var(--ink-2);
 	}
 
-	.inc-loading {
-		padding: 14px 20px;
-		font-size: 13px;
-		color: var(--muted);
+	.inc-frame {
+		position: relative;
+	}
+
+	/* The outgoing rows fade back while their replacements load, so the wait reads as
+	   "updating" rather than as a list that might be the answer. */
+	.inc-box > :global(*) {
+		transition: opacity 0.2s ease;
+	}
+
+	.inc-box.is-stale > :global(*) {
+		opacity: 0.45;
+	}
+
+	/* A slim track inset from the rounded corners, with a segment in the site's stripe
+	   colours sliding across it. */
+	.inc-busy {
+		position: absolute;
+		top: 6px;
+		left: 18px;
+		right: 18px;
+		height: 4px;
+		border-radius: 999px;
+		background: var(--line-soft);
+		overflow: hidden;
+		pointer-events: none;
+		z-index: 2;
+		animation: inc-busy-in 0.2s ease-out;
+	}
+
+	.inc-busy.at-bottom {
+		top: auto;
+		bottom: 6px;
+	}
+
+	.inc-busy span {
+		position: absolute;
+		inset: 0 auto 0 0;
+		width: 35%;
+		border-radius: inherit;
+		background: linear-gradient(90deg, var(--mustard), var(--orange-2), var(--orange));
+		animation: inc-busy-slide 1.1s ease-in-out infinite;
+	}
+
+	@keyframes inc-busy-in {
+		from {
+			opacity: 0;
+		}
+	}
+
+	@keyframes inc-busy-slide {
+		from {
+			transform: translateX(-100%);
+		}
+		to {
+			transform: translateX(290%);
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.inc-busy span {
+			animation: none;
+			width: 100%;
+			opacity: 0.6;
+		}
 	}
 
 	.sentinel {

@@ -490,7 +490,7 @@ test.describe('Corpoethics v3 quiz, report, map & redesign', () => {
 		await page.goto(`/map?report=${EMPTY}`);
 		await expect(page.getByTestId('map-dot-you')).toBeVisible();
 		await expect(page.getByTestId('map-report')).toBeVisible();
-		await expect(page.getByTestId('map-company-list').getByRole('combobox')).toHaveValue('near');
+		await expect(page.getByTestId('map-company-list').getByRole('button', { name: /Sort by/ })).toHaveText('Closest to you');
 		await expect(page.getByTestId('map-company-list').locator('.dist-pill').first()).toBeVisible();
 
 		// A bad report id is a bad link, not a broken map.
