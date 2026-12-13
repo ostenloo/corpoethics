@@ -553,15 +553,17 @@
 						{/if}
 
 						{#if active && activeMark}
-							<!-- The card is the plot's route to the company page. Its data-id keeps it
-							     alive under the cursor through the plot's delegated hover, and stopping
-							     pointerdown keeps a press on it from starting a pan. -->
-							<a
+							<!-- Only the "open" row takes the pointer; the rest of the card is see-
+							     through, so the dots underneath stay clickable. The whole card used to
+							     be the link, which made it a 165x100 shield following the cursor: it
+							     swallowed 41 dots at a time and, worse, a click aimed at one of them
+							     opened the card's company instead. The row sits on the dot's side of
+							     the card (see .tip.below), so reaching it never crosses the body. -->
+							<div
 								class="tip"
-								href="/e/{active.slug}"
+								class:below={tipFlipY}
 								data-testid="map-tooltip"
 								data-id={active.entity_id}
-								onpointerdown={(e) => e.stopPropagation()}
 								bind:clientWidth={tipW}
 								bind:clientHeight={tipH}
 								style="left: {(activeMark.x / VW) * 100}%; top: {(activeMark.y / VH) *
@@ -578,8 +580,16 @@
 								{#if you}
 									<span>{Math.round(distance(active, you))} points from you</span>
 								{/if}
-								<span class="tip-go">Open company page →</span>
-							</a>
+								<!-- The press is stopped here, not on the card: a press that reaches the
+								     plot starts a pan, and this row is now the only part of the card the
+								     pointer can land on. -->
+								<a
+									class="tip-go"
+									href="/e/{active.slug}"
+									data-testid="map-tooltip-link"
+									onpointerdown={(e) => e.stopPropagation()}>Open company page →</a
+								>
+							</div>
 						{/if}
 					</div>
 				{/snippet}
@@ -783,11 +793,10 @@
 		border-radius: 8px;
 		font-size: 12px;
 		white-space: nowrap;
-		/* The card is reachable, not just readable: it holds the link to the company
-		   page. It sits above the dot, so there is no gap to cross to get into it. */
-		pointer-events: auto;
+		/* Readable, not clickable: a card that took the pointer blocked every dot it
+		   covered. Only .tip-go opts back in. */
+		pointer-events: none;
 		color: var(--ink);
-		text-decoration: none;
 		z-index: 5;
 	}
 
@@ -795,15 +804,28 @@
 		font-size: 13px;
 	}
 
-	.tip:hover .tip-name,
-	.tip:focus-visible .tip-name {
-		text-decoration: underline;
-	}
-
 	.tip-go {
-		margin-top: 2px;
+		/* The one live target in the card. The padding is the hit area, and the matching
+		   negative margin keeps it from growing the card. */
+		pointer-events: auto;
+		align-self: flex-start;
+		margin: 0 -4px -4px;
+		padding: 4px;
 		color: var(--orange);
 		font-weight: 700;
+		text-decoration: none;
+	}
+
+	/* Flipped below its dot, the card's top edge is the one facing the dot, so the live
+	   row moves there: the pointer reaches it without crossing the inert body. */
+	.tip.below .tip-go {
+		order: -1;
+		margin: -4px -4px 2px;
+	}
+
+	.tip-go:hover,
+	.tip-go:focus-visible {
+		text-decoration: underline;
 	}
 
 	.tip-mine {

@@ -391,6 +391,16 @@ row, and the hover card was `pointer-events: none`.
 - **Not done: clickable labels.** 11px SVG text is a thin target, it fights the drag
   gesture (a real `<a>` navigates even after a 40px pan), and labels are hidden below
   640px.
+- **Only the card's "open" row takes the pointer.** Making the whole card the link gave
+  it `pointer-events: auto`, which turned a 165×102 card into a shield that followed the
+  cursor: measured on the live field it covered 41 dots at once, and a click aimed at one
+  of them opened the *card's* company rather than selecting the dot. The card body is
+  `pointer-events: none`; only `.tip-go` opts back in, and it hugs whichever edge faces
+  the dot (`.tip.below` moves it to the top via `order`) so reaching it never crosses the
+  inert body. The shadow drops from the whole card to a 144×26 row — 21 dots over the
+  densest part of the cluster — and what it shadows is a visible link rather than blank
+  card. The sidebar route (click a dot, its row scrolls into view) remains the other way
+  to the company page.
 - **The card flips on both axes.** §6.10 said "flips left or up near the far edges", but
   only the left flip was built, on a fixed `x > 0.6·VW` threshold — so a dot in the top of
   the plot had its card cut off by the frame (`.plot-box` is `overflow: hidden`, for the
