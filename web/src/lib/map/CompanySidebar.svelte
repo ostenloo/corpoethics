@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { tick, untrack } from 'svelte';
 	import type { MapCompany } from './model';
 	import { displayName, distance, money, signed } from './model';
 
@@ -87,12 +88,25 @@
 	// legible while the long list scrolls under them.
 	const groups = $derived.by(() => {
 		const pinned = visible.filter(isPinned);
-		if (pinned.length === 0) return [{ head: null, items: visible }];
+		// One group is the whole list, and collapsing it would leave nothing. Only the
+		// split list gets heads, and only a head can be collapsed.
+		if (pinned.length === 0) return [{ key: 'all', head: null, items: visible }];
 		return [
-			{ head: 'Yours', items: pinned },
-			{ head: 'All companies', items: visible.filter((c) => !isPinned(c)) }
+			{ key: 'yours', head: 'Yours', items: pinned },
+			{ key: 'all', head: 'All companies', items: visible.filter((c) => !isPinned(c)) }
 		];
 	});
+
+	// Per view, not persisted: a collapsed list is a passing convenience while reading
+	// the map, not a setting worth remembering for the reader's next visit.
+	let collapsed = $state<Set<string>>(new Set());
+
+	function toggleGroup(key: string) {
+		const next = new Set(collapsed);
+		if (next.has(key)) next.delete(key);
+		else next.add(key);
+		collapsed = next;
+	}
 
 	let listEl = $state<HTMLElement | null>(null);
 
@@ -101,8 +115,18 @@
 	// leaves the list alone when the row is already on screen.
 	$effect(() => {
 		const id = focusId;
-		if (!id || !listEl) return;
-		listEl.querySelector(`[data-row-id="${id}"]`)?.scrollIntoView({ block: 'nearest' });
+		if (!id) return;
+		// A collapsed group must not swallow the row the reader just picked on the plot:
+		// marking a dot moves it into Yours, so a shut Yours would hide the only
+		// feedback there is. Read untracked, or writing `collapsed` here re-runs this.
+		untrack(() => {
+			const g = groups.find((x) => x.items.some((c) => c.entity_id === id));
+			if (g && collapsed.has(g.key)) toggleGroup(g.key);
+		});
+		// After the expansion lands, not before: the row may not exist yet.
+		tick().then(() => {
+			listEl?.querySelector(`[data-row-id="${id}"]`)?.scrollIntoView({ block: 'nearest' });
+		});
 	});
 </script>
 
@@ -142,11 +166,37 @@
 	</div>
 
 	<ol class="rows" bind:this={listEl}>
-		{#each groups as g (g.head ?? 'all')}
+		{#each groups as g (g.key)}
+			{@const shut = collapsed.has(g.key)}
 			{#if g.head}
-				<li class="group-head">{g.head}</li>
+				<li class="group-head">
+					<button
+						type="button"
+						class="group-toggle"
+						aria-expanded={!shut}
+						onclick={() => toggleGroup(g.key)}
+					>
+						<svg
+							class="group-chev"
+							class:shut
+							aria-hidden="true"
+							width="12"
+							height="12"
+							viewBox="0 0 12 12"
+							fill="none"
+							stroke="currentColor"
+							stroke-width="1.8"
+							stroke-linecap="round"
+							stroke-linejoin="round"><path d="M3 4.5l3 3 3-3" /></svg
+						>
+						<span>{g.head}</span>
+						<!-- The count is what makes a shut group legible: without it, collapsing
+						     "All companies" leaves a head above nothing. -->
+						<span class="group-count">{g.items.length}</span>
+					</button>
+				</li>
 			{/if}
-			{#each g.items as c (c.entity_id)}
+			{#each shut ? [] : g.items as c (c.entity_id)}
 				{@const isMine = mine.has(c.entity_id)}
 				{@const isPin = highlightId === c.entity_id}
 				{@const isMarked = marked.has(c.entity_id)}
@@ -321,14 +371,59 @@
 		position: sticky;
 		top: 0;
 		z-index: 1;
-		padding: 6px 14px;
 		background: var(--fill);
 		border-bottom: 1px solid var(--line);
+	}
+
+	.group-toggle {
+		display: flex;
+		align-items: center;
+		gap: 7px;
+		width: 100%;
+		padding: 6px 14px;
+		border: 0;
+		background: none;
+		font: inherit;
 		font-size: 11px;
 		font-weight: 800;
 		letter-spacing: 0.08em;
 		text-transform: uppercase;
 		color: var(--muted);
+		text-align: left;
+		cursor: pointer;
+	}
+
+	.group-toggle:hover {
+		color: var(--ink);
+	}
+
+	.group-toggle:focus-visible {
+		outline: 2px solid var(--orange);
+		outline-offset: -2px;
+	}
+
+	/* The whole indication: a chevron that turns, pointing down when the group is open
+	   and right when it is shut. */
+	.group-chev {
+		flex: none;
+		transition: transform 120ms ease;
+	}
+
+	.group-chev.shut {
+		transform: rotate(-90deg);
+	}
+
+	.group-count {
+		margin-left: auto;
+		font-weight: 700;
+		letter-spacing: 0;
+		font-variant-numeric: tabular-nums;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.group-chev {
+			transition: none;
+		}
 	}
 
 	.row {

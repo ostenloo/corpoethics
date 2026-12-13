@@ -396,6 +396,13 @@ row, and the hover card was `pointer-events: none`.
   reader's companies, the `?company` pin and anything marked go into a sticky **Yours**
   group above a sticky **All companies** group, and rank is now computed from the
   company's place in the chosen sort — so a pinned row reads "455", not "1".
+- **Both groups collapse.** Each head is a button with `aria-expanded` and a chevron that
+  turns — down when open, right when shut — plus the group's count, which is what makes a
+  shut group legible rather than a head above nothing. Collapse is per view and not
+  persisted. The single ungrouped list (nothing selected) has no head and so cannot be
+  collapsed; collapsing it would leave nothing. Picking a dot reopens whichever group
+  holds its row, because marking moves a company into **Yours** and a shut **Yours**
+  would hide the only sidebar feedback the click produces.
 
 ---
 
