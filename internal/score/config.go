@@ -86,9 +86,7 @@ type BlendRules struct {
 
 // Personalization holds the per-user scoring inputs (6.7).
 type Personalization struct {
-	DealbreakerMinSeverity int                `yaml:"dealbreaker_min_severity"`
-	DealbreakerStatuses    []string           `yaml:"dealbreaker_statuses"`
-	UsageWeights           map[string]float64 `yaml:"usage_weights"`
+	UsageWeights map[string]float64 `yaml:"usage_weights"`
 }
 
 // AlternativeRules gates which substitutes are offered (6.8).

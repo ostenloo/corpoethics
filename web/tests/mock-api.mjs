@@ -745,8 +745,7 @@ const server = http.createServer(async (req, res) => {
 			politics_answers: body.politics_answers || {},
 			fit_politics_weight: body.fit_politics_weight ?? (body.mode === 'both' ? 0.5 : 0),
 			issue_weights: body.issue_weights || {},
-			dealbreakers: [],
-			items: body.items || []
+						items: body.items || []
 		};
 		profiles.set(id, prof);
 		return send(res, 201, env({ profile: prof, edit_token, unresolved_items: [] }));

@@ -118,8 +118,7 @@ The total is divided by `max(1, sqrt(revenue in $B))` — a square root, so larg
 companies are not excused entirely — and the displayed 0-100 score is
 `100 − percentile` within the same top-level industry. Higher is cleaner.
 
-The user's weights apply last. Dealbreakers flag a company whatever its average.
-Politics is reported factually and scored only against a stated `oppose_parties`.
+The user's weights apply last. Politics is reported factually and scored only against a stated `oppose_parties`.
 
 Every constant is in `config/scoring.yaml` and stored with the scores it produced, so
 any number can be reproduced from its `scoring_version`.

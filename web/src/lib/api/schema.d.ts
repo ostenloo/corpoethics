@@ -309,8 +309,7 @@ export interface paths {
          * Per-issue scores, own and group
          * @description A brand or product shows its own incidents and the group score of its
          *     ultimate controlling parent, because that is where the money goes. With
-         *     `?profile=` the response also carries the personal score and any dealbreaker
-         *     hits.
+         *     `?profile=` the response also carries the personal score.
          */
         get: operations["getScores"];
         put?: never;
@@ -1026,8 +1025,6 @@ export interface components {
             political_prefs?: {
                 oppose_parties?: string[];
             } | null;
-            /** @description Legacy field; ignored for new profiles in v3. */
-            dealbreakers?: string[];
             replace_items?: boolean;
             items?: {
                 raw_input: string;
@@ -1068,7 +1065,6 @@ export interface components {
             political_prefs?: {
                 oppose_parties?: string[];
             } | null;
-            dealbreakers?: string[];
             items?: {
                 raw_input?: string;
                 /** Format: uuid */
@@ -1945,7 +1941,6 @@ export interface operations {
                         own_scores: components["schemas"]["IssueScore"][];
                         group_scores: components["schemas"]["IssueScore"][];
                         personal?: components["schemas"]["Personal"];
-                        dealbreaker_hits?: string[];
                     };
                 };
             };

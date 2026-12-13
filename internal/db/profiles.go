@@ -24,7 +24,6 @@ type Profile struct {
 	UpdatedAt         time.Time          `json:"updated_at"`
 	IssueWeights      map[string]float64 `json:"issue_weights"`
 	PoliticalPrefs    *PoliticalPrefs    `json:"political_prefs,omitempty"`
-	Dealbreakers      []string           `json:"dealbreakers,omitempty"`
 	Mode              *string            `json:"mode,omitempty"`
 	Length            *string            `json:"length,omitempty"`
 	ValuesAnswers     map[string]int     `json:"values_answers,omitempty"`
@@ -52,7 +51,6 @@ type ProfileItem struct {
 type ProfilePatch struct {
 	IssueWeights      map[string]float64
 	PoliticalPrefs    *PoliticalPrefs
-	Dealbreakers      []string
 	Mode              *string
 	Length            *string
 	ValuesAnswers     map[string]int
@@ -91,14 +89,11 @@ func (d *DB) InsertProfile(ctx context.Context, p Profile) (Profile, error) {
 			return p, err
 		}
 	}
-	if p.Dealbreakers == nil {
-		p.Dealbreakers = []string{}
-	}
 	if p.FitPoliticsWeight == 0 && p.Mode != nil && *p.Mode == "both" {
 		p.FitPoliticsWeight = 0.5
 	}
 	err = d.Pool.QueryRow(ctx, d.q.get("InsertProfile"),
-		weights, prefs, p.Dealbreakers,
+		weights, prefs,
 		p.Mode, p.Length, valAns, polAns, polPos,
 		p.FitPoliticsWeight, p.EditTokenHash,
 	).Scan(&p.ID, &p.CreatedAt, &p.UpdatedAt)
@@ -110,7 +105,7 @@ func (d *DB) GetProfile(ctx context.Context, id uuid.UUID) (Profile, error) {
 	var p Profile
 	var weights, prefs, valAns, polAns, polPos []byte
 	err := d.Pool.QueryRow(ctx, d.q.get("GetProfile"), id).
-		Scan(&p.ID, &p.CreatedAt, &p.UpdatedAt, &weights, &prefs, &p.Dealbreakers,
+		Scan(&p.ID, &p.CreatedAt, &p.UpdatedAt, &weights, &prefs,
 			&p.Mode, &p.Length, &valAns, &polAns, &polPos,
 			&p.FitPoliticsWeight, &p.EditTokenHash)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -159,15 +154,6 @@ func (d *DB) GetProfile(ctx context.Context, id uuid.UUID) (Profile, error) {
 	return p, nil
 }
 
-// UpdateProfile patches legacy v1/v2 fields (kept for existing callers).
-func (d *DB) UpdateProfile(ctx context.Context, id uuid.UUID, weights map[string]float64, prefs *PoliticalPrefs, dealbreakers []string) error {
-	return d.PatchProfile(ctx, id, ProfilePatch{
-		IssueWeights:   weights,
-		PoliticalPrefs: prefs,
-		Dealbreakers:   dealbreakers,
-	})
-}
-
 // PatchProfile updates any non-nil subset of fields on a profile.
 func (d *DB) PatchProfile(ctx context.Context, id uuid.UUID, patch ProfilePatch) error {
 	var w, pp, va, pa, ppos []byte
@@ -198,7 +184,7 @@ func (d *DB) PatchProfile(ctx context.Context, id uuid.UUID, patch ProfilePatch)
 		}
 	}
 	_, err = d.Pool.Exec(ctx, d.q.get("UpdateProfile"),
-		id, w, pp, patch.Dealbreakers,
+		id, w, pp,
 		patch.Mode, patch.Length, va, pa, ppos, patch.FitPoliticsWeight)
 	return err
 }

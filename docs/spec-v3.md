@@ -14,7 +14,7 @@ This spec replaces the quiz, report and home page in `docs/spec-v2.md` Workstrea
 
 - The quiz no longer asks users to pick issue groups and then rate them. It asks one question per issue, each on a fixed list.
 - Dealbreakers are removed everywhere: no toggle in the quiz, no callout in the report, no `dealbreakers` in new profiles.
-- The optional "which party do you oppose" step is replaced by a political questions step. Political results come from roll-call votes, not party labels. No political self-description is collected.
+- The optional "which party do you oppose" step is replaced by a political questions step. No political self-description is collected.
 - Questions appear only for issues with live data. No data-strength badges anywhere in the quiz.
 - Issues without enough data are omitted from every score list (report, company page). No "not enough data" rows.
 - New page: the alignment map at `/r/{id}/map`.

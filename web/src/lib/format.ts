@@ -123,7 +123,6 @@ export function humanizeSource(name: string): string {
 		wikirate: 'Wikirate',
 		wikipedia: 'Wikipedia',
 		agency_pr: 'Agency press releases',
-		violation_tracker: 'Violation Tracker',
 		rollcall: 'Congressional roll-call votes'
 	};
 	return map[name] ?? name;
@@ -154,8 +153,7 @@ export function sourceCoverageText(name: string): string {
 		opensanctions: 'Sanctions and watchlists',
 		wikirate: 'Supply-chain and climate benchmarks',
 		wikipedia: 'Sourced controversy sections',
-		agency_pr: 'DOJ, FTC, SEC, CFPB, and EEOC press releases',
-		violation_tracker: 'Cross-agency civil and criminal enforcement'
+		agency_pr: 'DOJ, FTC, SEC, CFPB, and EEOC press releases'
 	};
 	return map[name] ?? 'Public corporate records';
 }

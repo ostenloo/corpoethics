@@ -584,7 +584,6 @@ func TestProfileAndReport(t *testing.T) {
 			"env.pollution":         0.5,
 			"consumer.privacy_data": 1.0, // no v1 source -> omitted from issue_bars
 		},
-		"dealbreakers": []string{"labor.worker_safety"}, // ignored in v3
 		"items": []map[string]any{
 			{"raw_input": "Crunchos", "usage": "daily"},
 			{"raw_input": "a thing nobody sells", "usage": "rarely"},

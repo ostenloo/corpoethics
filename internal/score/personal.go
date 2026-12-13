@@ -65,41 +65,6 @@ func (c *Config) PersonalScore(weights map[string]float64, scores []db.IssueScor
 	return out
 }
 
-// DealbreakerHits counts the dealbreaker issues an entity trips: any incident with
-// severity at or above the threshold and a status that has actually been established,
-// whatever the company's average (6.7).
-func (c *Config) DealbreakerHits(dealbreakers []string, incidents []db.Incident) []string {
-	if len(dealbreakers) == 0 {
-		return nil
-	}
-	watched := make(map[string]bool, len(dealbreakers))
-	for _, code := range dealbreakers {
-		watched[code] = true
-	}
-	qualifying := make(map[string]bool, len(c.Personalization.DealbreakerStatuses))
-	for _, s := range c.Personalization.DealbreakerStatuses {
-		qualifying[s] = true
-	}
-
-	hit := map[string]bool{}
-	for _, in := range incidents {
-		if in.Severity < c.Personalization.DealbreakerMinSeverity || !qualifying[in.Status] {
-			continue
-		}
-		for _, code := range in.Issues {
-			if watched[code] {
-				hit[code] = true
-			}
-		}
-	}
-	out := make([]string, 0, len(hit))
-	for code := range hit {
-		out = append(out, code)
-	}
-	sort.Strings(out)
-	return out
-}
-
 // UsageWeight converts a usage frequency into the weight an item carries in the
 // overall score. An unstated frequency counts fully, so a silent quiz answer never
 // quietly discounts a product.

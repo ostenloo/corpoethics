@@ -863,16 +863,6 @@
 						</svg>
 						<span>No account. Your report lives at a private link.</span>
 					</div>
-					<div class="start-point">
-						<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-							<circle cx="12" cy="12" r="9" />
-							<path d="M12 11v6M12 7.5h.01" />
-						</svg>
-						<span>
-							We never label you or a company left or right. Political results come from your
-							answers and public voting records.
-						</span>
-					</div>
 				</div>
 			</section>
 

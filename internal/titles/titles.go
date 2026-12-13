@@ -51,7 +51,7 @@ func Rewrite(in Input) Result {
 		r = cpsc(in)
 	case "nhtsa":
 		r = nhtsa(in)
-	case "cpr", "violation_tracker":
+	case "cpr":
 		r = cpr(in)
 	case "opensanctions":
 		r = sanctions(in)

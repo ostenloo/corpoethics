@@ -521,14 +521,7 @@ func (s *Server) handleScores(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		personal := s.scoring.PersonalScore(profile.IssueWeights, scores[ultimate])
-		incidents, err := s.db.IncidentsForEntities(ctx, ids, db.IncidentFilter{Limit: 500})
-		if err != nil {
-			s.serverError(w, r, err)
-			return
-		}
-		hits := s.scoring.DealbreakerHits(profile.Dealbreakers, incidents)
 		payload["personal"] = personal
-		payload["dealbreaker_hits"] = orEmpty(hits)
 	}
 
 	s.respond(w, r, http.StatusOK, asOf, nil, payload)

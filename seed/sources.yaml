@@ -175,15 +175,6 @@ sources:
     max_staleness: 3 days
     phase: 2
     enabled: false
-  - name: violation_tracker
-    license_id: licensed
-    attribution: "Violation Tracker, Good Jobs First (licensed; do not scrape)"
-    homepage_url: https://violationtracker.goodjobsfirst.org
-    schedule_cron: "0 11 7 * *"
-    max_staleness: 45 days
-    phase: 2
-    enabled: false
-
   - name: rollcall
     license_id: public-domain
     attribution: "Voteview congressional roll-call votes and congress-legislators FEC crosswalk (public domain / CC0)"

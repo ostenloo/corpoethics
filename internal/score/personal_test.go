@@ -54,23 +54,6 @@ func TestPersonalScoreIsNilWhenNothingIsCovered(t *testing.T) {
 	}
 }
 
-func TestDealbreakers(t *testing.T) {
-	c := load(t)
-	incidents := []db.Incident{
-		{Severity: 4, Status: db.StatusSettled, Issues: []string{"labor.wage_theft"}},
-		{Severity: 5, Status: db.StatusAllegation, Issues: []string{"env.pollution"}},  // not established
-		{Severity: 3, Status: db.StatusAdjudicated, Issues: []string{"env.pollution"}}, // below threshold
-		{Severity: 5, Status: db.StatusDismissed, Issues: []string{"gov.antitrust"}},   // dismissed
-	}
-	hits := c.DealbreakerHits([]string{"labor.wage_theft", "env.pollution", "gov.antitrust"}, incidents)
-	if len(hits) != 1 || hits[0] != "labor.wage_theft" {
-		t.Errorf("dealbreaker hits = %v, want [labor.wage_theft]", hits)
-	}
-	if hits := c.DealbreakerHits(nil, incidents); hits != nil {
-		t.Errorf("with no dealbreakers set, hits = %v, want none", hits)
-	}
-}
-
 func TestUsageWeights(t *testing.T) {
 	c := load(t)
 	daily, rarely := "daily", "rarely"

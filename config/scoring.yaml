@@ -76,8 +76,6 @@ blend:
 
 # 6.7 Personalization.
 personalization:
-  dealbreaker_min_severity: 4
-  dealbreaker_statuses: [adjudicated, admitted, settled]
   usage_weights:         # how often the user touches the product
     daily: 1.0
     weekly: 0.6

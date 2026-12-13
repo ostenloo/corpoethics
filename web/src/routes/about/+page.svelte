@@ -2,7 +2,7 @@
 	<title>How scores work · corpoethics</title>
 </svelte:head>
 
-<main class="about-main">
+<main class="wrap about-main">
 	<section class="intro">
 		<h1 class="display about-h1">How scores work</h1>
 		<p class="about-lead">
@@ -22,9 +22,9 @@
 	<section class="sec">
 		<h2 class="display sec-h">1. Who owns what</h2>
 		<p>
-			Ownership comes from SEC filings (subsidiary lists), Wikidata and Open Food Facts, in that
-			order of trust. When they disagree, the more official source wins and a person reviews the
-			conflict. Minority stakes and index funds don’t count toward a company’s score.
+			Ownership comes from SEC filings (subsidiary lists), GLEIF (LEI ownership data), Wikidata and
+			Open Food Facts, in that order of trust. When they disagree, the more official source wins and a
+			person reviews the conflict. Minority stakes and index funds don’t count toward a company’s score.
 		</p>
 	</section>
 
@@ -71,9 +71,9 @@
 	<section class="sec">
 		<h2 class="display sec-h">3. Outcome and age matter</h2>
 		<p>
-			A conviction counts fully, a settlement a little less, a charge less again, and an allegation
-			least. Dismissed cases are shown but never counted. Older incidents fade, losing half their
-			weight every five years.
+			A conviction or admission counts fully, a settlement a little less, a charge less again, and an
+			allegation least. Dismissed cases are shown but never counted. Older incidents fade, losing half
+			their weight every five years.
 		</p>
 	</section>
 
@@ -129,9 +129,8 @@
 
 <style>
 	.about-main {
-		max-width: 760px;
-		margin: 0 auto;
-		padding: 56px 24px 72px;
+		padding-top: 56px;
+		padding-bottom: 72px;
 		display: flex;
 		flex-direction: column;
 		gap: 36px;

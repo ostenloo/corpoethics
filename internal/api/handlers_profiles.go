@@ -31,7 +31,6 @@ type profileRequest struct {
 	FitPoliticsWeight *float64           `json:"fit_politics_weight"`
 	IssueWeights      map[string]float64 `json:"issue_weights"`
 	PoliticalPrefs    *db.PoliticalPrefs `json:"political_prefs"`
-	Dealbreakers      []string           `json:"dealbreakers"`
 	Items             []itemRequest      `json:"items"`
 	ReplaceItems      bool               `json:"replace_items"`
 }
@@ -106,7 +105,7 @@ func (s *Server) deriveIssueWeights(valuesAnswers map[string]int) (map[string]fl
 }
 
 // handleCreateProfile creates a profile, returns a one-time edit_token, and resolves
-// its items (POST /v1/profiles). Dealbreakers are ignored for new profiles (spec v3).
+// its items (POST /v1/profiles).
 func (s *Server) handleCreateProfile(w http.ResponseWriter, r *http.Request) {
 	var req profileRequest
 	if err := decodeJSON(w, r, &req); err != nil {
@@ -128,7 +127,6 @@ func (s *Server) handleCreateProfile(w http.ResponseWriter, r *http.Request) {
 	profile, err := s.db.InsertProfile(ctx, db.Profile{
 		IssueWeights:      weights,
 		PoliticalPrefs:    req.PoliticalPrefs,
-		Dealbreakers:      []string{}, // dealbreakers removed in spec v3
 		Mode:              mode,
 		Length:            length,
 		ValuesAnswers:     req.ValuesAnswers,

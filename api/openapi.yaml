@@ -471,8 +471,7 @@ paths:
       description: |
         A brand or product shows its own incidents and the group score of its
         ultimate controlling parent, because that is where the money goes. With
-        `?profile=` the response also carries the personal score and any dealbreaker
-        hits.
+        `?profile=` the response also carries the personal score.
       operationId: getScores
       parameters:
         - { $ref: "#/components/parameters/EntityID" }
@@ -497,9 +496,6 @@ paths:
                         type: array
                         items: { $ref: "#/components/schemas/IssueScore" }
                       personal: { $ref: "#/components/schemas/Personal" }
-                      dealbreaker_hits:
-                        type: array
-                        items: { type: string }
 
   /v1/entities/{id}/political:
     get:
@@ -1638,10 +1634,6 @@ components:
             oppose_parties:
               type: array
               items: { type: string }
-        dealbreakers:
-          type: array
-          description: Legacy field; ignored for new profiles in v3.
-          items: { type: string }
         replace_items:
           type: boolean
         items:
@@ -1689,9 +1681,6 @@ components:
             oppose_parties:
               type: array
               items: { type: string }
-        dealbreakers:
-          type: array
-          items: { type: string }
         items:
           type: array
           items:
