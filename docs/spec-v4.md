@@ -391,6 +391,16 @@ row, and the hover card was `pointer-events: none`.
 - **Not done: clickable labels.** 11px SVG text is a thin target, it fights the drag
   gesture (a real `<a>` navigates even after a 40px pan), and labels are hidden below
   640px.
+- **The card flips on both axes.** §6.10 said "flips left or up near the far edges", but
+  only the left flip was built, on a fixed `x > 0.6·VW` threshold — so a dot in the top of
+  the plot had its card cut off by the frame (`.plot-box` is `overflow: hidden`, for the
+  rounded border). Both the plot box and the card are now measured in CSS pixels with
+  `bind:clientWidth`/`clientHeight`, and the card flips on whichever axis has no room:
+  the SVG's 900×600 units say nothing about how big the card actually is. The measured
+  sizes are seeded with a typical card (170×96) rather than 0, so the first hover is
+  already placed correctly instead of flipping a frame later. Verified inside the frame
+  at all eight edges and corners, down to a 390px viewport where the plot is 207px tall
+  and the card is 100px.
 - **"Your companies first" is a pinned group, not a sort option.** A sort mode would make
   the rank column lie, since rank was the row's position in the rendered list. The
   reader's companies, the `?company` pin and anything marked go into a sticky **Yours**
@@ -403,6 +413,23 @@ row, and the hover card was `pointer-events: none`.
   collapsed; collapsing it would leave nothing. Picking a dot reopens whichever group
   holds its row, because marking moves a company into **Yours** and a shut **Yours**
   would hide the only sidebar feedback the click produces.
+
+### 6A.13 The party bar had no key
+The PAC-giving bar on `/e/{id}` is three colours — `--control` for Republicans,
+`--mustard-soft` for Democrats, `--fill` for everyone else — and nothing said which was
+which. The legend below it states all three shares in words, so the information was on
+the page, but the colours were unreadable on their own.
+
+Each segment now names itself on hover, and on tap, in a card matching the alignment
+map's: a swatch in the segment's own colour, the party, the share and the dollars. The
+pointed-at segment takes an inset `--ink` rim so the card and the stripe it describes are
+unmistakably the same one. The card anchors to the bar's start, middle or end depending
+on which third the segment's centre falls in, rather than centring on the segment — a 1%
+sliver is narrower than the card, and centring on it would hang the card off the edge.
+
+The bar stays `aria-hidden="true"`. The legend already carries every share as text, so
+this is a pointer convenience, not a second source of truth, and assistive tech should
+not have to hear it twice.
 
 ---
 

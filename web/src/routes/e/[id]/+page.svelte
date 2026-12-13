@@ -478,6 +478,37 @@
 	});
 	const lobbying = $derived(data.political?.lobbying_total_usd ?? 0);
 
+	// The bar's three colours carried no key: the legend names the shares but never
+	// says which colour is which. Hovering (or tapping) a segment names it.
+	type PartyKey = 'rep' | 'dem' | 'oth';
+	let partyHover = $state<PartyKey | null>(null);
+
+	const partySegments = $derived.by(() => {
+		const s = polSplit;
+		if (!s) return [];
+		const rows: { key: PartyKey; label: string; pct: number; usd: number }[] = [
+			{ key: 'rep', label: 'Republicans', pct: s.repPct, usd: s.rep },
+			{ key: 'dem', label: 'Democrats', pct: s.demPct, usd: s.dem },
+			{ key: 'oth', label: 'Other parties and unaffiliated', pct: s.otherPct, usd: s.other }
+		];
+		return rows.filter((r) => r.pct > 0);
+	});
+
+	const partyTip = $derived(partySegments.find((r) => r.key === partyHover) ?? null);
+
+	// Three anchor positions rather than one centred on the segment: the card is wider
+	// than a narrow segment, so centring on a 1% sliver would hang it off the card.
+	const partyTipAnchor = $derived.by(() => {
+		if (!partyTip) return 'mid';
+		let start = 0;
+		for (const r of partySegments) {
+			if (r.key === partyTip.key) break;
+			start += r.pct;
+		}
+		const centre = start + partyTip.pct / 2;
+		return centre <= 33 ? 'start' : centre >= 67 ? 'end' : 'mid';
+	});
+
 	const contextSignals = $derived(
 		data.positiveSignals.filter((s) => s.basis === 'metric' || s.metric === 'ghgrp_co2e_tonnes')
 	);
@@ -865,10 +896,34 @@
 				<p class="muted-13">
 					Company PAC giving{data.political?.cycle ? `, ${data.political.cycle} cycle` : ''} (FEC).
 				</p>
-				<div class="party-bar" aria-hidden="true">
-					{#if polSplit.repPct > 0}<span class="rep" style="width: {polSplit.repPct}%"></span>{/if}
-					{#if polSplit.demPct > 0}<span class="dem" style="width: {polSplit.demPct}%"></span>{/if}
-					{#if polSplit.otherPct > 0}<span class="oth" style="width: {polSplit.otherPct}%"></span>{/if}
+				<!-- The bar stays aria-hidden: the legend below already states every share in
+				     text, so this is a pointer convenience, not a second source of truth. -->
+				<!-- svelte-ignore a11y_no_static_element_interactions -->
+				<!-- svelte-ignore a11y_click_events_have_key_events -->
+				<div
+					class="party-bar-wrap"
+					aria-hidden="true"
+					onmouseleave={() => (partyHover = null)}
+				>
+					<div class="party-bar">
+						{#each partySegments as seg (seg.key)}
+							<span
+								class={seg.key}
+								class:lit={partyHover === seg.key}
+								style="width: {seg.pct}%"
+								data-testid="party-seg-{seg.key}"
+								onmouseenter={() => (partyHover = seg.key)}
+								onclick={() => (partyHover = partyHover === seg.key ? null : seg.key)}
+							></span>
+						{/each}
+					</div>
+					{#if partyTip}
+						<span class="party-tip {partyTipAnchor}" data-testid="party-tip">
+							<span class="party-swatch {partyTip.key}"></span>
+							<strong>{partyTip.label}</strong>
+							{partyTip.pct}% · {formatCompactUSD(partyTip.usd)}
+						</span>
+					{/if}
 				</div>
 				<div class="party-legend">
 					<span><strong>{polSplit.repPct}%</strong> to Republicans · {formatCompactUSD(polSplit.rep)}</span>
@@ -1751,6 +1806,10 @@
 		font-size: 24px;
 	}
 
+	.party-bar-wrap {
+		position: relative;
+	}
+
 	.party-bar {
 		display: flex;
 		height: 16px;
@@ -1759,18 +1818,73 @@
 		border: 1.5px solid var(--ink);
 	}
 
-	.party-bar .rep {
+	.party-bar span {
+		cursor: pointer;
+	}
+
+	/* The pointed-at segment keeps its colour and gains an inset rim, so the card and
+	   the stripe it describes are unmistakably the same one. */
+	.party-bar span.lit {
+		box-shadow: inset 0 0 0 2px var(--ink);
+	}
+
+	.party-bar .rep,
+	.party-swatch.rep {
 		background: var(--control);
 	}
 
-	.party-bar .dem {
+	.party-bar .dem,
+	.party-swatch.dem {
 		background: var(--mustard-soft);
+	}
+
+	.party-bar .oth,
+	.party-swatch.oth {
+		background: var(--fill);
+	}
+
+	.party-bar .dem,
+	.party-bar .oth {
 		border-left: 2px solid var(--card);
 	}
 
-	.party-bar .oth {
-		background: var(--fill);
-		border-left: 2px solid var(--card);
+	.party-swatch {
+		width: 10px;
+		height: 10px;
+		flex: none;
+		border-radius: 3px;
+		border: 1.5px solid var(--ink);
+	}
+
+	/* Matches the alignment map's hover card, which is the same gesture answering the
+	   same question one page over. */
+	.party-tip {
+		position: absolute;
+		bottom: calc(100% + 8px);
+		z-index: 3;
+		display: inline-flex;
+		align-items: center;
+		gap: 7px;
+		padding: 6px 9px;
+		border: 1.5px solid var(--ink);
+		background: var(--card);
+		border-radius: 8px;
+		font-size: 12px;
+		white-space: nowrap;
+		pointer-events: none;
+	}
+
+	.party-tip.start {
+		left: 0;
+	}
+
+	.party-tip.mid {
+		left: 50%;
+		transform: translateX(-50%);
+	}
+
+	.party-tip.end {
+		right: 0;
 	}
 
 	.party-legend {

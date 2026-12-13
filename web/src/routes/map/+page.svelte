@@ -60,6 +60,16 @@
 	const canPan = $derived(view.zoom < 0.999);
 
 	let plotEl = $state<HTMLElement | null>(null);
+	// The plot box clips (overflow: hidden, for the rounded frame), so a card that
+	// overflows an edge is simply cut off rather than hanging over the page. Both the
+	// card and the box are measured in CSS pixels, because the decision is about the
+	// card's real size and the SVG's 900×600 units say nothing about it.
+	let plotW = $state(0);
+	let plotH = $state(0);
+	// Seeded with a typical card rather than 0: at 0 the first hover would render the
+	// card the wrong way round for one frame before the measurement arrived.
+	let tipW = $state(170);
+	let tipH = $state(96);
 	let dragging = $state(false);
 	let activeId = $state<string | null>(null);
 	// The company the reader last picked on the plot, so the sidebar can bring its row
@@ -218,6 +228,17 @@
 	);
 	const activeMark = $derived(
 		activeId ? (marks.find((m) => m.c.entity_id === activeId) ?? null) : null
+	);
+
+	// The card hangs above-right of its dot by default, and flips on whichever axis has
+	// no room. Flipping left was already here on a fixed 0.6 threshold; flipping down
+	// was specified (§6.10, "flips left or up") but never built, so a dot in the top of
+	// the plot had its card cut off by the frame.
+	const tipFlipX = $derived(
+		!!activeMark && plotW > 0 && (activeMark.x / VW) * plotW + tipW + 12 > plotW
+	);
+	const tipFlipY = $derived(
+		!!activeMark && plotH > 0 && (activeMark.y / VH) * plotH < tipH + 12
 	);
 
 	// ── controls ────────────────────────────────────────────────────────────
@@ -395,6 +416,8 @@
 						class:pannable={canPan}
 						class:dragging
 						bind:this={plotEl}
+						bind:clientWidth={plotW}
+						bind:clientHeight={plotH}
 						data-testid="public-alignment-plot"
 						data-x0={bounds.x0.toFixed(2)}
 						data-x1={bounds.x1.toFixed(2)}
@@ -539,8 +562,12 @@
 								data-testid="map-tooltip"
 								data-id={active.entity_id}
 								onpointerdown={(e) => e.stopPropagation()}
+								bind:clientWidth={tipW}
+								bind:clientHeight={tipH}
 								style="left: {(activeMark.x / VW) * 100}%; top: {(activeMark.y / VH) *
-									100}%; transform: translate({activeMark.x > VW * 0.6 ? '-100%' : '0'}, -115%)"
+									100}%; transform: translate({tipFlipX ? '-100%' : '0'}, {tipFlipY
+									? '15%'
+									: '-115%'})"
 							>
 								<strong class="tip-name">{displayName(active.name)}</strong>
 								{#if mine.has(active.entity_id)}
