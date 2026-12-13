@@ -654,20 +654,21 @@
 		<div class="card-box">
 			<div class="card-head">
 				<h3>Companies in the group</h3>
-				<span class="muted-13">Bars show incidents in the last 10 years. Click one to filter the incidents below.</span>
+				<span class="muted-13">Bars show incidents in the last 10 years. Open one to see its own page.</span>
 			</div>
 			<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 			<!-- A scrolling region must take focus so keyboard users can scroll it. -->
 			<div class="units-scroll" tabindex="0" role="region" aria-label="Companies in the group, scrolls">
 				<div class="units-grid">
 					{#each companies as c (c.id)}
-						{@const on = companyFilter?.id === c.id}
-						<button
-							type="button"
+						<!-- Navigation, not a filter: a list of company names reads as places to go,
+						     and a filter here would act on a list the reader cannot see. Filtering
+						     by company lives in the incident rows themselves. -->
+						<svelte:element
+							this={c.is_self ? 'div' : 'a'}
+							href={c.is_self ? undefined : `/e/${c.slug || c.id}`}
 							class="unit"
-							class:on
-							aria-pressed={on}
-							onclick={() => pickCompany(c.id, c.name)}
+							class:is-self={c.is_self}
 						>
 							<span class="unit-text">
 								<span class="unit-name">{c.name}</span>
@@ -677,7 +678,7 @@
 								<span style="width: {(c.incidents_10y / maxCompany) * 100}%"></span>
 							</span>
 							<span class="unit-n">{c.incidents_10y}</span>
-						</button>
+						</svelte:element>
 					{/each}
 				</div>
 			</div>
@@ -1329,14 +1330,21 @@
 		background: transparent;
 		text-align: left;
 		color: var(--ink);
+		text-decoration: none;
 	}
 
-	.unit:hover {
+	a.unit:hover {
 		background: var(--paper);
 	}
 
-	.unit.on {
-		background: var(--selected-soft);
+	a.unit:hover .unit-name {
+		text-decoration: underline;
+		text-underline-offset: 3px;
+	}
+
+	a.unit:focus-visible {
+		outline: 2px solid var(--ink);
+		outline-offset: -2px;
 	}
 
 	.unit-text {

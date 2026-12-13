@@ -275,8 +275,14 @@ test.describe('Corpoethics v3 quiz, report, map & redesign', () => {
 		await pollutionCard.click();
 		await expect(pollutionCard).toHaveAttribute('aria-pressed', 'false');
 
-		// Company filter from the group list
-		await page.locator('#ownership').getByRole('button', { name: /Ridgeway Logistics/ }).click();
+		// The group list links to each subsidiary's own page; it is not a filter
+		const ridgewayLink = page.locator('#ownership').getByRole('link', { name: /Ridgeway Logistics/ });
+		await expect(ridgewayLink).toHaveAttribute('href', /^\/e\/(ridgeway-logistics|33333333-)/);
+		await expect(page.locator('#ownership').getByRole('button')).toHaveCount(0);
+		await expect(page.locator('#ownership').getByRole('link', { name: /Halvard Group/ })).toHaveCount(0);
+
+		// Company filter from an incident row's company chip
+		await incidents.getByRole('button', { name: 'Ridgeway Logistics', exact: true }).first().click();
 		await expect(incidents.getByText('2 of 3 shown · filtered')).toBeVisible();
 		await expect(incidents.getByRole('button', { name: 'Remove filter Ridgeway Logistics' })).toBeVisible();
 		await expect(page).toHaveURL(/company=33333333/);
