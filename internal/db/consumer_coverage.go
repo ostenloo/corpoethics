@@ -59,17 +59,28 @@ func (d *DB) RefreshConsumerParents(ctx context.Context) error {
 }
 
 // ConsumerCoverageReport computes the spec v6 §1 consumer coverage aggregates.
+// Runs inside a read-only transaction with parallel gather disabled so large
+// hash joins stay within work_mem and never exhaust small container /dev/shm.
 func (d *DB) ConsumerCoverageReport(ctx context.Context) (*ConsumerCoverage, error) {
+	tx, err := d.Pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, "SET LOCAL max_parallel_workers_per_gather = 0"); err != nil {
+		return nil, err
+	}
+
 	rep := &ConsumerCoverage{
 		Issues: []ConsumerIssueCoverage{},
 	}
-	if err := d.Pool.QueryRow(ctx, d.q.get("ConsumerParentsSummary")).Scan(&rep.Parents, &rep.TotalReach); err != nil {
+	if err := tx.QueryRow(ctx, d.q.get("ConsumerParentsSummary")).Scan(&rep.Parents, &rep.TotalReach); err != nil {
 		return nil, fmt.Errorf("consumer parents summary: %w", err)
 	}
 
 	// Load per-source counts keyed by issue code.
 	srcMap := map[string][]ConsumerSourceCount{}
-	srows, err := d.Pool.Query(ctx, d.q.get("ConsumerCoverageSourcesByIssue"))
+	srows, err := tx.Query(ctx, d.q.get("ConsumerCoverageSourcesByIssue"))
 	if err != nil {
 		return nil, fmt.Errorf("consumer coverage sources: %w", err)
 	}
@@ -90,7 +101,7 @@ func (d *DB) ConsumerCoverageReport(ctx context.Context) (*ConsumerCoverage, err
 	}
 
 	// Load per-issue metrics.
-	rows, err := d.Pool.Query(ctx, d.q.get("ConsumerCoverageByIssue"))
+	rows, err := tx.Query(ctx, d.q.get("ConsumerCoverageByIssue"))
 	if err != nil {
 		return nil, fmt.Errorf("consumer coverage by issue: %w", err)
 	}
@@ -126,7 +137,7 @@ func (d *DB) ConsumerCoverageReport(ctx context.Context) (*ConsumerCoverage, err
 	}
 
 	// Load political axis coverage.
-	if err := d.Pool.QueryRow(ctx, d.q.get("ConsumerPoliticsCoverage")).Scan(
+	if err := tx.QueryRow(ctx, d.q.get("ConsumerPoliticsCoverage")).Scan(
 		&rep.Politics.PACAxes0,
 		&rep.Politics.PACAxes1,
 		&rep.Politics.PACAxes2,
