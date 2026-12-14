@@ -130,6 +130,16 @@ func (r *Resolver) matchName(ctx context.Context, name string, h Hints, allowBra
 			return Result{EntityID: &narrowed[0].ID, Method: db.MethodExactAlias, Score: &one,
 				Status: db.MatchAuto}, nil
 		}
+		// If every compatible candidate belongs to the exact same corporate family
+		// (e.g. Apple Inc. + its subsidiaries Apple AB, Apple GmbH, APPLE ApS),
+		// there is no cross-company ambiguity — resolve to their common ultimate parent.
+		if len(narrowed) > 1 {
+			if rootID, ok := r.commonUltimateParent(ctx, narrowed); ok {
+				one := 1.0
+				return Result{EntityID: &rootID, Method: db.MethodExactAlias, Score: &one,
+					Status: db.MatchAuto}, nil
+			}
+		}
 		return Result{Status: db.MatchNeedsReview, Method: db.MethodExactAlias,
 			Candidates: trim(exact, r.Cfg.Resolution.ReviewCandidates)}, nil
 	}
@@ -172,6 +182,35 @@ func onlyCompanies(candidates []db.Candidate) []db.Candidate {
 		}
 	}
 	return out
+}
+
+// commonUltimateParent returns the shared ultimate parent ID when every candidate
+// in a multi-way exact-alias tie belongs to the exact same corporate group.
+func (r *Resolver) commonUltimateParent(ctx context.Context, candidates []db.Candidate) (uuid.UUID, bool) {
+	if len(candidates) < 2 {
+		return uuid.Nil, false
+	}
+	ids := make([]uuid.UUID, len(candidates))
+	for i, c := range candidates {
+		ids[i] = c.ID
+	}
+	roots, err := r.DB.UltimateParentsOfMany(ctx, ids)
+	if err != nil {
+		return uuid.Nil, false
+	}
+	var common uuid.UUID
+	for _, id := range ids {
+		root, ok := roots[id]
+		if !ok || root == uuid.Nil {
+			root = id
+		}
+		if common == uuid.Nil {
+			common = root
+		} else if root != common {
+			return uuid.Nil, false
+		}
+	}
+	return common, common != uuid.Nil
 }
 
 // compatible filters candidates whose country or industry contradicts the record.
