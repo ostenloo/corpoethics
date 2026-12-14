@@ -1,12 +1,7 @@
-# Fixed values quiz questions (spec v3).
+# Values quiz questions.
 # Stem shown above the list: "How much does it matter to you if a company…"
-# A question appears in GET /v1/quiz only when its issue_code has coverage: good.
-#
-# Waiting for data (add when each source reaches coverage: good):
-# - wage_theft (labor.wage_theft, WHD)
-# - forced_child_labor (labor.forced_child_labor, WHD)
-# - climate (env.climate, GHGRP)
-# - union_busting (labor.union_busting, NLRB)
+# GET /v1/quiz dynamically gates and orders these by live data availability
+# (`quiz_issue_availability` from `ce quiz gate`).
 questions:
   - id: product_safety
     text: "sells unsafe food, drugs, cars or other products?"
@@ -18,36 +13,61 @@ questions:
     category: Environment
     issue_code: env.pollution
     lists: [short, medium, long]
-  - id: fraud
-    text: "deceives or defrauds its customers?"
-    category: Consumers
-    issue_code: consumer.fraud_deception
-    lists: [short, medium, long]
-  - id: worker_safety
-    text: "puts its workers in unsafe conditions?"
+  - id: union_busting
+    text: "blocks workers from unionizing or retaliates against organizers?"
     category: Labor
-    issue_code: labor.worker_safety
+    issue_code: labor.union_busting
     lists: [short, medium, long]
-  - id: bribery
-    text: "bribes officials or pays kickbacks?"
-    category: Business ethics
-    issue_code: gov.bribery_corruption
-    lists: [short, medium, long]
-  - id: antitrust
-    text: "fixes prices or illegally shuts out competitors?"
-    category: Business ethics
-    issue_code: gov.antitrust
-    lists: [medium, long]
-  - id: sanctions
-    text: "breaks sanctions or deals with sanctioned regimes?"
-    category: Human rights
-    issue_code: hr.conflict_sanctions
-    lists: [medium, long]
   - id: tax
     text: "evades taxes or uses abusive tax schemes?"
     category: Business ethics
     issue_code: gov.tax_avoidance
+    lists: [short, medium, long]
+  - id: climate
+    text: "emits large amounts of greenhouse gases without cutting back?"
+    category: Environment
+    issue_code: env.climate
+    lists: [short, medium, long]
+  - id: wage_theft
+    text: "underpays workers or withholds overtime and wages?"
+    category: Labor
+    issue_code: labor.wage_theft
     lists: [medium, long]
+  - id: privacy_data
+    text: "mishandles customer data or suffers preventable data breaches?"
+    category: Consumers
+    issue_code: consumer.privacy_data
+    lists: [medium, long]
+  - id: fraud
+    text: "deceives or defrauds its customers?"
+    category: Consumers
+    issue_code: consumer.fraud_deception
+    lists: [medium, long]
+  - id: supply_chain
+    text: "has labor or human-rights abuses in its supply chain?"
+    category: Human rights
+    issue_code: hr.supply_chain_abuse
+    lists: [long]
+  - id: worker_safety
+    text: "puts its workers in unsafe conditions?"
+    category: Labor
+    issue_code: labor.worker_safety
+    lists: [long]
+  - id: bribery
+    text: "bribes officials or pays kickbacks?"
+    category: Business ethics
+    issue_code: gov.bribery_corruption
+    lists: [long]
+  - id: antitrust
+    text: "fixes prices or illegally shuts out competitors?"
+    category: Business ethics
+    issue_code: gov.antitrust
+    lists: [long]
+  - id: sanctions
+    text: "breaks sanctions or deals with sanctioned regimes?"
+    category: Human rights
+    issue_code: hr.conflict_sanctions
+    lists: [long]
   - id: securities
     text: "cooks its books or misleads investors?"
     category: Business ethics

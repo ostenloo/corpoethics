@@ -22,6 +22,7 @@ type ValuesGateConfig struct {
 	MinDistinctScores        int     `yaml:"min_distinct_scores"`
 	MaxConflictingChainShare float64 `yaml:"max_conflicting_chain_share"`
 	IncludeMetricOnlyIssues  bool    `yaml:"include_metric_only_issues"`
+	RequireCaseCard          bool    `yaml:"require_case_card"`
 }
 
 // LengthLimit bounds the number of issues for short / medium / long quizzes.
@@ -42,6 +43,7 @@ func DefaultConfig() *Config {
 			MinDistinctScores:        15,
 			MaxConflictingChainShare: 0.15,
 			IncludeMetricOnlyIssues:  true,
+			RequireCaseCard:          true,
 		},
 		Lengths: map[string]LengthLimit{
 			"short":  {MaxIssues: 5},

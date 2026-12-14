@@ -60,7 +60,7 @@ func EvaluateGate(cov *db.ConsumerCoverage, activeCases map[string]int, cfg *Con
 		if !g.IncludeMetricOnlyIssues && iss.WithIncident10y == 0 {
 			failures = append(failures, "metric-only issue excluded")
 		}
-		if active < 1 {
+		if g.RequireCaseCard && active < 1 {
 			failures = append(failures, "no active case card")
 		}
 

@@ -86,7 +86,6 @@ func (s *Seeds) loadQuiz(dir string) error {
 //   - For every list (short, medium, long), on each axis, |count(+1) - count(-1)| <= 1,
 //     and lean splits evenly (count(a) == count(b)).
 func (s *Seeds) validateQuiz() error {
-	covered := s.IssueSources()
 	known := map[string]bool{}
 	for _, code := range s.IssueCodes() {
 		known[code] = true
@@ -103,9 +102,6 @@ func (s *Seeds) validateQuiz() error {
 		seenVal[q.ID] = true
 		if !known[q.IssueCode] {
 			return fmt.Errorf("quiz_values: question %q references unknown issue %q", q.ID, q.IssueCode)
-		}
-		if len(covered[q.IssueCode]) == 0 {
-			return fmt.Errorf("quiz_values: question %q references issue %q which has no covering source", q.ID, q.IssueCode)
 		}
 		if len(q.Lists) == 0 {
 			return fmt.Errorf("quiz_values: question %q has no lists", q.ID)

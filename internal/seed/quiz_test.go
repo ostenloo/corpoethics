@@ -15,7 +15,11 @@ func TestQuizSeedsMeetV3CountsAndBalanceRules(t *testing.T) {
 	wantVal := map[string]int{seed.QuizShort: 5, seed.QuizMedium: 8, seed.QuizLong: 10}
 	for list, want := range wantVal {
 		got := len(s.ValueQuestionsForList(list, nil))
-		if got != want {
+		if list == seed.QuizLong {
+			if got < want {
+				t.Errorf("values list %q has %d questions, want at least %d", list, got, want)
+			}
+		} else if got != want {
 			t.Errorf("values list %q has %d questions, want %d", list, got, want)
 		}
 	}

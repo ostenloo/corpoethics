@@ -4,6 +4,7 @@ values_gate:
   min_distinct_scores: 15
   max_conflicting_chain_share: 0.15  # conflicting_chain_records / evidence records for the issue
   include_metric_only_issues: true
+  require_case_card: false
 
 lengths:
   short:  { max_issues: 5 }

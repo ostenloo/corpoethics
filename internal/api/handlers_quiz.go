@@ -43,13 +43,43 @@ func (s *Server) handleQuiz(w http.ResponseWriter, r *http.Request) {
 
 	valQuestions := make([]seed.QuizValueQuestion, 0, len(s.seeds.QuizValues))
 	valCounts := map[string]int{"short": 0, "medium": 0, "long": 0}
+
+	// Prefer the live data gate (quiz_issue_availability from `ce quiz gate`) so the
+	// quiz only asks about issues backed by real consumer-parent data, ranked by coverage.
+	byIssue := make(map[string]seed.QuizValueQuestion, len(s.seeds.QuizValues))
 	for _, q := range s.seeds.QuizValues {
-		if len(goodIssues) > 0 && !goodIssues[q.IssueCode] {
-			continue
+		byIssue[q.IssueCode] = q
+	}
+	if availRows, err := s.db.ListQuizIssueAvailability(ctx); err == nil && len(availRows) > 0 {
+		for _, av := range availRows {
+			if !av.Available || av.Rank <= 0 {
+				continue
+			}
+			q, ok := byIssue[av.IssueCode]
+			if !ok {
+				continue
+			}
+			lists := s.quizCfg.ListsForRank(av.Rank)
+			if len(lists) == 0 {
+				continue
+			}
+			q.Lists = lists
+			valQuestions = append(valQuestions, q)
+			for _, l := range lists {
+				valCounts[l]++
+			}
 		}
-		valQuestions = append(valQuestions, q)
-		for _, l := range q.Lists {
-			valCounts[l]++
+	}
+
+	if len(valQuestions) == 0 {
+		for _, q := range s.seeds.QuizValues {
+			if len(goodIssues) > 0 && !goodIssues[q.IssueCode] {
+				continue
+			}
+			valQuestions = append(valQuestions, q)
+			for _, l := range q.Lists {
+				valCounts[l]++
+			}
 		}
 	}
 	if len(valQuestions) == 0 {
