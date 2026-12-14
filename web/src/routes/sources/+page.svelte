@@ -40,13 +40,7 @@
 </svelte:head>
 
 <main class="wrap sources-main">
-	<section class="sources-head">
-		<h1 class="display sources-h1">Sources</h1>
-		<p class="sources-lead">
-			Every record on Corpoethics comes from one of these. Each refreshes on its own schedule; a
-			source marked stale hasn’t updated on time, and its data may be out of date.
-		</p>
-	</section>
+	<h1 class="display sources-h1">Sources</h1>
 
 	{#if data.error}
 		<div class="card err-box">{data.error}</div>
@@ -110,21 +104,8 @@
 		gap: 24px;
 	}
 
-	.sources-head {
-		display: flex;
-		flex-direction: column;
-		gap: 10px;
-		max-width: 760px;
-	}
-
 	.sources-h1 {
 		font-size: clamp(34px, 4.5vw, 44px);
-	}
-
-	.sources-lead {
-		font-size: 17px;
-		line-height: 1.5;
-		color: var(--ink-2);
 	}
 
 	.err-box {
