@@ -381,9 +381,10 @@ func (s *Server) handleExplorer(w http.ResponseWriter, r *http.Request) {
 
 // explorerIncidents is the explorer path of GET /v1/entities/{id}/incidents: offset
 // pages in newest or penalty order, optionally limited to one company in the group
-// (with its brands), plus the totals and per-year counts the page shows.
+// (with its brands) or one announcement year, plus the totals and per-year counts
+// across all matching years.
 func (s *Server) explorerIncidents(w http.ResponseWriter, r *http.Request, id uuid.UUID, scope string,
-	limit int, filter db.IncidentFilter, window, sortBy, company string) {
+	limit int, filter db.IncidentFilter, window, sortBy, company string, year *int) {
 	ctx := r.Context()
 	self, err := s.db.GetEntity(ctx, id)
 	if err != nil {
@@ -436,7 +437,7 @@ func (s *Server) explorerIncidents(w http.ResponseWriter, r *http.Request, id uu
 	}
 
 	f := db.GroupIncidentFilter{Issues: filter.Issues, Status: filter.Status, Since: filter.Since,
-		Sort: sortBy, Limit: limit + 1}
+		Year: year, Sort: sortBy, Limit: limit + 1}
 	if window == "10y" {
 		since := explorerSince(time.Now().UTC())
 		if f.Since == nil || f.Since.Before(since) {
@@ -470,6 +471,8 @@ func (s *Server) explorerIncidents(w http.ResponseWriter, r *http.Request, id uu
 		next = &cursor
 	}
 
+	// Year counts and totals stay across all matching years (ignoring f.Year) so
+	// accordion headers remain visible while paging inside one year.
 	yearCounts, err := s.db.GroupIncidentYearCounts(ctx, set, f)
 	if err != nil {
 		s.serverError(w, r, err)
@@ -521,6 +524,9 @@ func (s *Server) explorerIncidents(w http.ResponseWriter, r *http.Request, id uu
 	}
 	if company != "" {
 		payload["company"] = company
+	}
+	if year != nil {
+		payload["year"] = *year
 	}
 	s.respond(w, r, http.StatusOK, nil, keys(used), payload)
 }

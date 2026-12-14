@@ -6,7 +6,7 @@
 -- name: GroupIncidents
 -- One row per incident, with the group company it happened at (a respondent first).
 -- $5 'penalty' sorts by penalty, anything else newest first. Offset paging keeps both
--- orders stable for infinite scroll.
+-- orders stable for infinite scroll. $8 and $9 optionally bound announced_on to one year.
 WITH hits AS (
   SELECT DISTINCT ON (i.id) i.id, p.entity_id AS group_entity
   FROM incident_parties p
@@ -19,6 +19,8 @@ WITH hits AS (
           WHERE ii.incident_id = i.id AND ii.issue_code = ANY($2::text[])))
     AND ($3::text IS NULL OR i.status::text = $3)
     AND ($4::date IS NULL OR i.announced_on >= $4)
+    AND ($8::date IS NULL OR i.announced_on >= $8)
+    AND ($9::date IS NULL OR i.announced_on <= $9)
   ORDER BY i.id, (p.role = 'respondent') DESC, p.entity_id
 )
 SELECT i.id, i.title, i.summary, i.status::text, i.severity, i.severity_basis,

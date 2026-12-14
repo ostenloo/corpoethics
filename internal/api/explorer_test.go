@@ -163,6 +163,10 @@ func TestIncidentsExplorerMode(t *testing.T) {
 		base + "&sort=oldest",
 		base + "&company=not-a-uuid",
 		base + "&company=" + h.ids["Honest Crisps Co."].String(),
+		base + "&year=0",
+		base + "&year=-1",
+		base + "&year=10000",
+		base + "&year=abc",
 	} {
 		if code, _, _ := h.get(bad); code != http.StatusBadRequest {
 			t.Errorf("%s = %d, want 400", bad, code)
@@ -179,5 +183,109 @@ func TestIncidentsExplorerMode(t *testing.T) {
 		if s, _ := raw.(map[string]any)["plain_title"].(string); s == "" {
 			t.Errorf("legacy incident lacks plain_title: %v", raw)
 		}
+	}
+}
+
+// Year filter on /incidents: switches to explorer mode, pages directly within one
+// calendar year, preserves window/since/company/issue/sort filters, and keeps
+// year_counts, total and total_all across all matching years.
+func TestIncidentsExplorerYearFilter(t *testing.T) {
+	h := newHarness(t)
+	parent := h.ids["Big Snacks Inc."].String()
+	sub := h.ids["Big Snacks Manufacturing LLC"].String()
+	base := "/v1/entities/" + parent + "/incidents?scope=group"
+
+	// Fixture incidents: two in 2025 (sub penalty 450000, parent penalty 0),
+	// one in 2024 (sub penalty 2000000), one in 2023 (sub penalty 300000).
+	code, body, _ := h.get(base + "&year=2025&sort=penalty&limit=1")
+	if code != http.StatusOK {
+		t.Fatalf("year=2025 page 1 = %d: %v", code, body)
+	}
+	if body["year"].(float64) != 2025 {
+		t.Errorf("year = %v, want 2025", body["year"])
+	}
+	if body["total"].(float64) != 4 || body["total_all"].(float64) != 4 {
+		t.Errorf("totals = %v/%v, want 4/4 across all matching years", body["total"], body["total_all"])
+	}
+	if counts := body["year_counts"].([]any); len(counts) != 3 {
+		t.Errorf("year_counts has %d years, want 3 across all matching years: %v", len(counts), counts)
+	}
+	page1 := body["incidents"].([]any)
+	if len(page1) != 1 {
+		t.Fatalf("year=2025 page 1 has %d incidents, want 1", len(page1))
+	}
+	if pen := page1[0].(map[string]any)["penalty_usd"].(float64); pen != 450000 {
+		t.Errorf("page 1 penalty_usd = %v, want 450000", pen)
+	}
+	cursor, _ := body["next_cursor"].(string)
+	if cursor == "" {
+		t.Fatal("year=2025 page 1 missing next_cursor")
+	}
+
+	code, body, _ = h.get(base + "&year=2025&sort=penalty&limit=1&cursor=" + cursor)
+	if code != http.StatusOK {
+		t.Fatalf("year=2025 page 2 = %d: %v", code, body)
+	}
+	page2 := body["incidents"].([]any)
+	if len(page2) != 1 || body["next_cursor"] != nil {
+		t.Errorf("year=2025 page 2 = %d incidents, next %v; want 1 and nil", len(page2), body["next_cursor"])
+	}
+	if page2[0].(map[string]any)["id"] == page1[0].(map[string]any)["id"] {
+		t.Error("year=2025 page 2 repeated page 1 incident")
+	}
+	if body["total"].(float64) != 4 || body["total_all"].(float64) != 4 {
+		t.Errorf("page 2 totals = %v/%v, want 4/4", body["total"], body["total_all"])
+	}
+
+	// Passing year alone (without window/sort/company) also uses the explorer path.
+	code, body, _ = h.get(base + "&year=2024")
+	if code != http.StatusOK {
+		t.Fatalf("year=2024 alone = %d: %v", code, body)
+	}
+	if len(body["incidents"].([]any)) != 1 || body["next_cursor"] != nil {
+		t.Errorf("year=2024 returned %d incidents, next %v; want 1 and nil", len(body["incidents"].([]any)), body["next_cursor"])
+	}
+	if body["total"].(float64) != 4 || body["total_all"].(float64) != 4 {
+		t.Errorf("year=2024 totals = %v/%v, want 4/4", body["total"], body["total_all"])
+	}
+
+	// Preserves company filter while keeping year_counts/total for the company across all years.
+	code, body, _ = h.get(base + "&window=all&company=" + sub + "&year=2025")
+	if code != http.StatusOK {
+		t.Fatalf("company+year = %d: %v", code, body)
+	}
+	if len(body["incidents"].([]any)) != 1 || body["next_cursor"] != nil {
+		t.Errorf("company+year returned %d incidents, next %v; want 1 and nil", len(body["incidents"].([]any)), body["next_cursor"])
+	}
+	if body["total"].(float64) != 3 || body["total_all"].(float64) != 4 {
+		t.Errorf("company+year totals = %v/%v, want 3/4", body["total"], body["total_all"])
+	}
+
+	// Preserves issue filter: requesting a year with no matching issue rows returns empty
+	// rows and null next_cursor while keeping year_counts and total for the issue.
+	code, body, _ = h.get(base + "&window=10y&issue=env.pollution&year=2025")
+	if code != http.StatusOK {
+		t.Fatalf("issue+year = %d: %v", code, body)
+	}
+	if len(body["incidents"].([]any)) != 0 || body["next_cursor"] != nil {
+		t.Errorf("issue+year returned %d incidents, next %v; want 0 and nil", len(body["incidents"].([]any)), body["next_cursor"])
+	}
+	if body["total"].(float64) != 1 || body["total_all"].(float64) != 4 {
+		t.Errorf("issue+year totals = %v/%v, want 1/4", body["total"], body["total_all"])
+	}
+	if counts := body["year_counts"].([]any); len(counts) != 1 || counts[0].(map[string]any)["year"].(float64) != 2023 {
+		t.Errorf("issue+year year_counts = %v, want [{2023 1}]", counts)
+	}
+
+	// Preserves since filter: since=2024-01-01 keeps 2025 and 2024 (total=3), excludes 2023.
+	code, body, _ = h.get(base + "&since=2024-01-01&year=2023")
+	if code != http.StatusOK {
+		t.Fatalf("since+year = %d: %v", code, body)
+	}
+	if len(body["incidents"].([]any)) != 0 || body["next_cursor"] != nil {
+		t.Errorf("since+year returned %d incidents, next %v; want 0 and nil", len(body["incidents"].([]any)), body["next_cursor"])
+	}
+	if body["total"].(float64) != 3 || body["total_all"].(float64) != 3 {
+		t.Errorf("since+year totals = %v/%v, want 3/3", body["total"], body["total_all"])
 	}
 }

@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -251,8 +252,23 @@ func (s *Server) handleSubsidiaries(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// parseYearParam validates the optional ?year= query parameter (integer 1-9999).
+func parseYearParam(raw string) (*int, error) {
+	if raw == "" {
+		return nil, nil
+	}
+	if strings.HasPrefix(raw, "+") {
+		return nil, errors.New("year must be an integer between 1 and 9999")
+	}
+	y, err := strconv.Atoi(raw)
+	if err != nil || y < 1 || y > 9999 {
+		return nil, errors.New("year must be an integer between 1 and 9999")
+	}
+	return &y, nil
+}
+
 // handleIncidents serves incidents with evidence, parties and the points breakdown
-// (GET /v1/entities/{id}/incidents?issue=&status=&since=&scope=own|group).
+// (GET /v1/entities/{id}/incidents?issue=&status=&since=&scope=own|group&window=&sort=&company=&year=).
 func (s *Server) handleIncidents(w http.ResponseWriter, r *http.Request) {
 	id, ok := s.resolveEntityID(w, r)
 	if !ok {
@@ -298,9 +314,10 @@ func (s *Server) handleIncidents(w http.ResponseWriter, r *http.Request) {
 		}
 		filter.Since = &t
 	}
-	// The company explorer's parameters (spec v3): a ten-year window, a penalty sort and
-	// a filter to one company in the group. Any of them switches to the explorer path,
-	// which pages by offset and reports totals; without them the response is unchanged.
+	// The company explorer's parameters (spec v3): a ten-year window, a penalty sort,
+	// a filter to one company in the group, or a single calendar year. Any of them
+	// switches to the explorer path, which pages by offset and reports totals; without
+	// them the response is unchanged.
 	window, sortBy, company := q.Get("window"), q.Get("sort"), q.Get("company")
 	if company == "" {
 		company = q.Get("entity_id")
@@ -313,8 +330,13 @@ func (s *Server) handleIncidents(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, r, "sort must be newest or penalty")
 		return
 	}
-	if window != "" || sortBy != "" || company != "" {
-		s.explorerIncidents(w, r, id, scope, limit, filter, window, sortBy, company)
+	year, err := parseYearParam(q.Get("year"))
+	if err != nil {
+		badRequest(w, r, err.Error())
+		return
+	}
+	if window != "" || sortBy != "" || company != "" || year != nil {
+		s.explorerIncidents(w, r, id, scope, limit, filter, window, sortBy, company, year)
 		return
 	}
 

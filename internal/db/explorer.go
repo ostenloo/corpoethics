@@ -12,9 +12,16 @@ type GroupIncidentFilter struct {
 	Issues []string
 	Status *string
 	Since  *time.Time
+	Year   *int   // optional calendar year (1-9999); narrows GroupIncidents only
 	Sort   string // "newest" (default) or "penalty"
 	Limit  int
 	Offset int
+}
+
+// YearDateBounds returns the inclusive UTC date range [Jan 1, Dec 31] for a year.
+func YearDateBounds(year int) (time.Time, time.Time) {
+	return time.Date(year, time.January, 1, 0, 0, 0, 0, time.UTC),
+		time.Date(year, time.December, 31, 0, 0, 0, 0, time.UTC)
 }
 
 // GroupIncident is an incident plus the group company it happened at.
@@ -38,8 +45,13 @@ func (d *DB) GroupIncidents(ctx context.Context, entityIDs []uuid.UUID, f GroupI
 	if len(f.Issues) > 0 {
 		issues = f.Issues
 	}
+	var yearFrom, yearTo *time.Time
+	if f.Year != nil {
+		from, to := YearDateBounds(*f.Year)
+		yearFrom, yearTo = &from, &to
+	}
 	rows, err := d.Pool.Query(ctx, d.q.get("GroupIncidents"),
-		entityIDs, issues, f.Status, f.Since, f.Sort, f.Limit, f.Offset)
+		entityIDs, issues, f.Status, f.Since, f.Sort, f.Limit, f.Offset, yearFrom, yearTo)
 	if err != nil {
 		return nil, err
 	}
@@ -86,7 +98,7 @@ type YearCount struct {
 }
 
 // GroupIncidentYearCounts counts incidents per year for the same filters as
-// GroupIncidents, newest year first.
+// GroupIncidents (ignoring Year, Sort, Limit and Offset), newest year first.
 func (d *DB) GroupIncidentYearCounts(ctx context.Context, entityIDs []uuid.UUID, f GroupIncidentFilter) ([]YearCount, error) {
 	out := []YearCount{}
 	if len(entityIDs) == 0 {
