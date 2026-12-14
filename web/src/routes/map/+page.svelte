@@ -120,30 +120,97 @@
 	let lastTouchTapAt = -Infinity;
 
 	// ── mobile company-list bottom sheet (spec-v5) ──────────────────────────
+	const SHEET_PEEK_BASE = 94;
+	const SHEET_OVERSCROLL = 64;
+	const SHEET_ANIM_MS = 340;
+	const SHEET_FLICK_VELOCITY = 0.35; // px/ms
+
 	let sheetExpanded = $state(false);
 	let sheetEl = $state<HTMLElement | null>(null);
-	let showListBtn = $state<HTMLButtonElement | null>(null);
-	let mapPillBtn = $state<HTMLButtonElement | null>(null);
-	let sheetDragStartY = 0;
-	let sheetDragY = $state(0);
+	let sheetScrimEl = $state<HTMLElement | null>(null);
+	let sheetToggleBtn = $state<HTMLButtonElement | null>(null);
 	let sheetDragging = $state(false);
+	let sheetAnimating = $state(false);
+	let sheetAnimTimer: ReturnType<typeof setTimeout> | null = null;
+	let lastSheetDragEndAt = -Infinity;
 
-	async function expandSheet() {
+	const sheetActive = $derived(sheetExpanded || sheetDragging || sheetAnimating);
+
+	function rubberBand(d: number, max: number): number {
+		if (d <= 0) return 0;
+		return (d * max) / (d + max * 2.2);
+	}
+
+	function measureSheetGeometry(el: HTMLElement) {
+		const safeBottom = parseFloat(getComputedStyle(el).scrollPaddingBottom) || 0;
+		const expandedTop = el.offsetTop;
+		const collapsedOffset = Math.max(
+			0,
+			el.offsetHeight - SHEET_OVERSCROLL - SHEET_PEEK_BASE - safeBottom
+		);
+		return { expandedTop, collapsedOffset };
+	}
+
+	function startSheetAnimation() {
+		if (sheetAnimTimer) {
+			clearTimeout(sheetAnimTimer);
+			sheetAnimTimer = null;
+		}
+		if (
+			typeof window !== 'undefined' &&
+			window.matchMedia('(prefers-reduced-motion: reduce)').matches
+		) {
+			sheetAnimating = false;
+			return;
+		}
+		sheetAnimating = true;
+		sheetAnimTimer = setTimeout(() => {
+			sheetAnimating = false;
+			sheetAnimTimer = null;
+		}, SHEET_ANIM_MS + 60);
+	}
+
+	function onSheetTransitionEnd(e: TransitionEvent) {
+		if (e.target !== sheetEl || e.propertyName !== 'transform') return;
+		if (sheetAnimTimer) {
+			clearTimeout(sheetAnimTimer);
+			sheetAnimTimer = null;
+		}
+		sheetAnimating = false;
+	}
+
+	async function expandSheet(focusToggle = true) {
 		picker = null;
-		sheetDragY = 0;
-		sheetExpanded = true;
-		await tick();
-		mapPillBtn?.focus();
+		sheetDragging = false;
+		if (sheetEl) sheetEl.style.transform = '';
+		if (sheetScrimEl) sheetScrimEl.style.opacity = '';
+		if (!sheetExpanded) {
+			startSheetAnimation();
+			sheetExpanded = true;
+		}
+		if (focusToggle) {
+			await tick();
+			sheetToggleBtn?.focus({ preventScroll: true });
+		}
 	}
 
 	function collapseSheet(returnFocus = true) {
-		if (!sheetExpanded) return;
-		sheetExpanded = false;
-		sheetDragY = 0;
 		sheetDragging = false;
+		if (sheetEl) sheetEl.style.transform = '';
+		if (sheetScrimEl) sheetScrimEl.style.opacity = '';
+		if (!sheetExpanded) return;
+		startSheetAnimation();
+		sheetExpanded = false;
 		if (returnFocus) {
-			tick().then(() => showListBtn?.focus());
+			tick().then(() => sheetToggleBtn?.focus({ preventScroll: true }));
 		}
+	}
+
+	function onSheetHeaderClick(e: MouseEvent) {
+		if (sheetExpanded) return;
+		if (performance.now() - lastSheetDragEndAt < 250) return;
+		if ((e.target as Element | null)?.closest('button')) return;
+		expandSheet(true);
 	}
 
 	$effect(() => {
@@ -509,6 +576,7 @@
 	$effect(() => () => {
 		if (clearTimer) clearTimeout(clearTimer);
 		if (axisHideTimer) clearTimeout(axisHideTimer);
+		if (sheetAnimTimer) clearTimeout(sheetAnimTimer);
 	});
 
 	function onPlotHover(e: PointerEvent | FocusEvent) {
@@ -536,42 +604,198 @@
 		toggleMark(c);
 	}
 
-	// Touch drag handlers for mobile company-list bottom sheet.
-	function onCollapsedTouchStart(e: TouchEvent) {
-		if (e.touches.length !== 1) return;
-		sheetDragStartY = e.touches[0].clientY;
-	}
+	// Seamless touch drag for the mobile company-list bottom sheet.
+	// Attached with { passive: false } so pulling the collapsed bar up or pulling
+	// the expanded list down from scrollTop === 0 takes over smoothly without
+	// scrolling the background page or bouncing the list.
+	$effect(() => {
+		const el = sheetEl;
+		if (!el || !isMobile) return;
 
-	function onCollapsedTouchEnd(e: TouchEvent) {
-		const ct = e.changedTouches[0];
-		if (!ct) return;
-		if (sheetDragStartY - ct.clientY > 40) {
-			expandSheet();
-		}
-	}
+		let mode: 'idle' | 'pending' | 'sheet' | 'scroll' = 'idle';
+		let startX = 0;
+		let startY = 0;
+		let dragOriginY = 0;
+		let baseY = 0;
+		let currentY = 0;
+		let collapsedOffset = 0;
+		let startedExpanded = false;
+		let inScrollable: HTMLElement | null = null;
+		let lastY = 0;
+		let lastTime = 0;
+		let velocityY = 0;
 
-	function onExpandedDragStart(e: TouchEvent) {
-		if (e.touches.length !== 1) return;
-		sheetDragStartY = e.touches[0].clientY;
-		sheetDragY = 0;
-		sheetDragging = true;
-	}
+		const applyDragPosition = (y: number) => {
+			currentY = y;
+			el.style.transform = `translate3d(0, ${y}px, 0)`;
+			if (sheetScrimEl && collapsedOffset > 0) {
+				const progress = Math.max(0, Math.min(1, 1 - y / collapsedOffset));
+				sheetScrimEl.style.opacity = String(progress);
+			}
+		};
 
-	function onExpandedDragMove(e: TouchEvent) {
-		if (!sheetDragging || e.touches.length !== 1) return;
-		const dy = e.touches[0].clientY - sheetDragStartY;
-		sheetDragY = dy > 0 ? dy : 0;
-	}
+		const reset = () => {
+			mode = 'idle';
+			inScrollable = null;
+		};
 
-	function onExpandedDragEnd() {
-		if (!sheetDragging) return;
-		sheetDragging = false;
-		if (sheetDragY > 60) {
-			collapseSheet(true);
-		} else {
-			sheetDragY = 0;
-		}
-	}
+		const onTouchStart = (e: TouchEvent) => {
+			if (e.touches.length !== 1) {
+				if (mode === 'sheet') finishDrag();
+				else reset();
+				return;
+			}
+			const target = e.target as Element | null;
+			if (target?.closest('[role="listbox"]')) return;
+
+			const t = e.touches[0];
+			startX = t.clientX;
+			startY = t.clientY;
+			lastY = t.clientY;
+			lastTime = performance.now();
+			velocityY = 0;
+			startedExpanded = sheetExpanded;
+			inScrollable = (target?.closest('.rows-scroll') as HTMLElement | null) ?? null;
+			mode = 'pending';
+		};
+
+		const beginSheetDrag = (t: Touch) => {
+			const geom = measureSheetGeometry(el);
+			collapsedOffset = geom.collapsedOffset;
+			baseY = el.getBoundingClientRect().top - geom.expandedTop;
+			dragOriginY = t.clientY;
+			lastY = t.clientY;
+			lastTime = performance.now();
+			velocityY = 0;
+			mode = 'sheet';
+			el.classList.add('dragging');
+			sheetScrimEl?.classList.add('dragging');
+			sheetDragging = true;
+			sheetAnimating = false;
+			if (sheetAnimTimer) {
+				clearTimeout(sheetAnimTimer);
+				sheetAnimTimer = null;
+			}
+			applyDragPosition(baseY);
+			if (startedExpanded && document.activeElement instanceof HTMLElement) {
+				if (document.activeElement.tagName === 'INPUT') {
+					document.activeElement.blur();
+				}
+			}
+		};
+
+		const onTouchMove = (e: TouchEvent) => {
+			if (mode === 'idle' || mode === 'scroll') return;
+			if (e.touches.length !== 1) {
+				if (mode === 'sheet') finishDrag();
+				else reset();
+				return;
+			}
+			const t = e.touches[0];
+
+			if (mode === 'pending') {
+				const dx = t.clientX - startX;
+				const dy = t.clientY - startY;
+				if (Math.hypot(dx, dy) < 6) return;
+
+				if (Math.abs(dx) > Math.abs(dy)) {
+					mode = 'scroll';
+					return;
+				}
+
+				if (!startedExpanded) {
+					beginSheetDrag(t);
+				} else if (inScrollable) {
+					// Pull down from the top of the list seamlessly dismisses the sheet;
+					// scrolling deeper in the list stays native.
+					if (dy > 0 && inScrollable.scrollTop <= 0) {
+						beginSheetDrag(t);
+					} else {
+						mode = 'scroll';
+						return;
+					}
+				} else {
+					beginSheetDrag(t);
+				}
+			}
+
+			if (mode !== 'sheet') return;
+
+			if (e.cancelable) e.preventDefault();
+
+			const now = performance.now();
+			const dt = now - lastTime;
+			if (dt > 0) {
+				const instantV = (t.clientY - lastY) / dt;
+				velocityY = velocityY * 0.4 + instantV * 0.6;
+				lastY = t.clientY;
+				lastTime = now;
+			}
+
+			const rawY = baseY + (t.clientY - dragOriginY);
+			const nextY =
+				rawY < 0
+					? -rubberBand(-rawY, 44)
+					: rawY > collapsedOffset
+						? collapsedOffset + rubberBand(rawY - collapsedOffset, 32)
+						: rawY;
+			applyDragPosition(nextY);
+		};
+
+		const finishDrag = () => {
+			if (mode !== 'sheet') {
+				reset();
+				return;
+			}
+			const now = performance.now();
+			// Decay stale velocity if finger paused before lifting.
+			const effectiveV = now - lastTime > 100 ? 0 : velocityY;
+
+			let nextExpanded = startedExpanded;
+			if (effectiveV < -SHEET_FLICK_VELOCITY) {
+				nextExpanded = true;
+			} else if (effectiveV > SHEET_FLICK_VELOCITY) {
+				nextExpanded = false;
+			} else if (!startedExpanded) {
+				const openThreshold = Math.min(100, collapsedOffset * 0.22);
+				nextExpanded = collapsedOffset - currentY > openThreshold;
+			} else {
+				const closeThreshold = Math.min(120, collapsedOffset * 0.25);
+				nextExpanded = currentY <= closeThreshold;
+			}
+
+			lastSheetDragEndAt = now;
+			reset();
+			el.classList.remove('dragging');
+			sheetScrimEl?.classList.remove('dragging');
+			el.style.transform = '';
+			if (sheetScrimEl) sheetScrimEl.style.opacity = '';
+			sheetDragging = false;
+			startSheetAnimation();
+
+			if (nextExpanded) {
+				if (!sheetExpanded) {
+					picker = null;
+					sheetExpanded = true;
+				}
+			} else {
+				if (sheetExpanded) {
+					sheetExpanded = false;
+				}
+			}
+		};
+
+		el.addEventListener('touchstart', onTouchStart, { passive: true });
+		el.addEventListener('touchmove', onTouchMove, { passive: false });
+		el.addEventListener('touchend', finishDrag, { passive: true });
+		el.addEventListener('touchcancel', finishDrag, { passive: true });
+		return () => {
+			el.removeEventListener('touchstart', onTouchStart);
+			el.removeEventListener('touchmove', onTouchMove);
+			el.removeEventListener('touchend', finishDrag);
+			el.removeEventListener('touchcancel', finishDrag);
+		};
+	});
 
 	onMount(() => {
 		const mql = window.matchMedia('(max-width: 899px)');
@@ -1095,85 +1319,82 @@
 </main>
 
 {#if isMobile}
-	{#if !sheetExpanded}
-		<!-- Collapsed mobile Companies bottom sheet -->
-		<section
-			class="map-sheet-collapsed"
-			aria-label="Companies"
-			data-testid="map-sheet-collapsed"
-			ontouchstart={onCollapsedTouchStart}
-			ontouchend={onCollapsedTouchEnd}
-		>
+	<!-- Scrim fades smoothly in sync with the bottom sheet -->
+	<!-- svelte-ignore a11y_click_events_have_key_events -->
+	<!-- svelte-ignore a11y_no_static_element_interactions -->
+	<div
+		class="map-sheet-scrim"
+		class:open={sheetExpanded}
+		class:dragging={sheetDragging}
+		aria-hidden="true"
+		bind:this={sheetScrimEl}
+		onclick={() => collapseSheet(true)}
+	></div>
+
+	<!-- Unified mobile Companies bottom sheet -->
+	<div
+		class="map-sheet"
+		class:expanded={sheetExpanded}
+		class:active={sheetActive}
+		class:dragging={sheetDragging}
+		role={sheetExpanded ? 'dialog' : 'region'}
+		aria-modal={sheetExpanded ? 'true' : undefined}
+		aria-label="Companies"
+		data-testid={sheetExpanded ? 'map-sheet-expanded' : 'map-sheet-collapsed'}
+		bind:this={sheetEl}
+		ontransitionend={onSheetTransitionEnd}
+	>
+		<!-- svelte-ignore a11y_click_events_have_key_events -->
+		<!-- svelte-ignore a11y_no_static_element_interactions -->
+		<div class="sheet-drag-header" onclick={onSheetHeaderClick}>
 			<span class="sheet-handle" aria-hidden="true"></span>
-			<div class="sheet-collapsed-row">
+			<div class="sheet-head-row">
 				<div class="sheet-collapsed-copy">
-					<span class="display sheet-collapsed-title">Companies</span>
+					<span class="display" class:sheet-expanded-title={sheetExpanded} class:sheet-collapsed-title={!sheetExpanded}
+						>Companies</span
+					>
 					<span class="sheet-collapsed-sub">
-						{data.count} companies{mineMarks.length > 0 ? ` · ${mineMarks.length} of yours` : ''}
+						{#if sheetExpanded}
+							Tap the target to mark one on the map
+						{:else}
+							{data.count} companies{mineMarks.length > 0 ? ` · ${mineMarks.length} of yours` : ''}
+						{/if}
 					</span>
 				</div>
 				<button
 					type="button"
 					class="sheet-pill-toggle"
-					bind:this={showListBtn}
-					onclick={expandSheet}
+					bind:this={sheetToggleBtn}
+					aria-label={sheetExpanded ? 'Map' : undefined}
+					onclick={() => (sheetExpanded ? collapseSheet(true) : expandSheet(true))}
 				>
-					Show list
-					<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+					{sheetExpanded ? 'Map' : 'Show list'}
+					<svg
+						class="sheet-chevron"
+						class:down={sheetExpanded}
+						width="14"
+						height="14"
+						viewBox="0 0 24 24"
+						fill="none"
+						stroke="currentColor"
+						stroke-width="2.6"
+						stroke-linecap="round"
+						stroke-linejoin="round"
+						aria-hidden="true"
+					>
 						<path d="M6 15l6-6 6 6" />
 					</svg>
 				</button>
 			</div>
-		</section>
-	{:else}
-		<!-- Expanded mobile Companies bottom sheet -->
-		<!-- svelte-ignore a11y_click_events_have_key_events -->
-		<!-- svelte-ignore a11y_no_static_element_interactions -->
-		<div class="map-sheet-scrim" aria-hidden="true" onclick={() => collapseSheet(true)}></div>
-		<div
-			class="map-sheet-expanded"
-			role="dialog"
-			aria-modal="true"
-			aria-label="Companies"
-			data-testid="map-sheet-expanded"
-			bind:this={sheetEl}
-			style={sheetDragY > 0 ? `transform: translateY(${sheetDragY}px)` : undefined}
-		>
-			<!-- svelte-ignore a11y_no_static_element_interactions -->
-			<div
-				class="sheet-drag-header"
-				ontouchstart={onExpandedDragStart}
-				ontouchmove={onExpandedDragMove}
-				ontouchend={onExpandedDragEnd}
-				ontouchcancel={onExpandedDragEnd}
-			>
-				<span class="sheet-handle" aria-hidden="true"></span>
-				<div class="sheet-expanded-head">
-					<div class="sheet-collapsed-copy">
-						<span class="display sheet-expanded-title">Companies</span>
-						<span class="sheet-collapsed-sub">Tap the target to mark one on the map</span>
-					</div>
-					<button
-						type="button"
-						class="sheet-pill-toggle"
-						bind:this={mapPillBtn}
-						aria-label="Map"
-						onclick={() => collapseSheet(true)}
-					>
-						Map
-						<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-							<path d="M6 9l6 6 6-6" />
-						</svg>
-					</button>
-				</div>
-			</div>
+		</div>
 
+		<div class="sheet-body" class:hidden={!sheetActive} aria-hidden={!sheetActive} inert={!sheetActive}>
 			<CompanySidebar
 				{companies}
 				{you}
 				{mine}
 				{marked}
-				{focusId}
+				focusId={sheetExpanded ? focusId : null}
 				inSheet={true}
 				highlightId={highlighted?.entity_id ?? null}
 				onHover={() => {}}
@@ -1182,7 +1403,7 @@
 				onSelectRow={selectCompanyFromSheet}
 			/>
 		</div>
-	{/if}
+	</div>
 {/if}
 
 <style>
@@ -1650,21 +1871,62 @@
 		margin-left: auto;
 	}
 
-	/* Mobile company-list bottom sheet */
-	.map-sheet-collapsed {
+	/* Mobile company-list bottom sheet (unified persistent drawer) */
+	.map-sheet-scrim {
+		position: fixed;
+		inset: 0;
+		z-index: 105;
+		background: rgba(59, 42, 30, 0.25);
+		opacity: 0;
+		pointer-events: none;
+		transition: opacity 340ms cubic-bezier(0.32, 0.72, 0, 1);
+	}
+
+	.map-sheet-scrim.open {
+		opacity: 1;
+		pointer-events: auto;
+	}
+
+	.map-sheet-scrim.dragging {
+		transition: none;
+	}
+
+	.map-sheet {
 		position: fixed;
 		left: 0;
 		right: 0;
-		bottom: 0;
+		top: 150px;
+		bottom: -64px;
 		z-index: 35;
 		background: var(--card);
 		border-top: 2px solid var(--ink);
 		border-radius: 22px 22px 0 0;
 		box-shadow: 0 -4px 0 var(--mustard);
-		padding: 8px 0 calc(20px + env(safe-area-inset-bottom, 0px));
+		padding-top: 8px;
+		padding-bottom: 64px;
+		/* Exposes safe-area-inset-bottom to JS without affecting layout */
+		scroll-padding-bottom: env(safe-area-inset-bottom, 0px);
 		display: flex;
 		flex-direction: column;
-		gap: 6px;
+		gap: 10px;
+		overflow: hidden;
+		touch-action: none;
+		transform: translate3d(0, calc(100% - 158px - env(safe-area-inset-bottom, 0px)), 0);
+		transition: transform 340ms cubic-bezier(0.32, 0.72, 0, 1);
+	}
+
+	.map-sheet.active {
+		z-index: 110;
+	}
+
+	.map-sheet.expanded {
+		touch-action: pan-y;
+		transform: translate3d(0, 0, 0);
+	}
+
+	.map-sheet.dragging {
+		transition: none;
+		will-change: transform;
 	}
 
 	.sheet-handle {
@@ -1675,12 +1937,20 @@
 		background: var(--line);
 	}
 
-	.sheet-collapsed-row {
+	.sheet-drag-header {
+		flex: none;
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+		touch-action: none;
+	}
+
+	.sheet-head-row {
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
 		gap: 12px;
-		padding: 4px 20px 0;
+		padding: 4px 16px 0 20px;
 	}
 
 	.sheet-collapsed-copy {
@@ -1722,45 +1992,24 @@
 		white-space: nowrap;
 	}
 
-	.map-sheet-scrim {
-		position: fixed;
-		inset: 0;
-		z-index: 105;
-		background: rgba(59, 42, 30, 0.25);
+	.sheet-chevron {
+		transition: transform 240ms cubic-bezier(0.32, 0.72, 0, 1);
 	}
 
-	.map-sheet-expanded {
-		position: fixed;
-		left: 0;
-		right: 0;
-		top: 150px;
-		bottom: 0;
-		z-index: 110;
-		background: var(--card);
-		border-top: 2px solid var(--ink);
-		border-radius: 22px 22px 0 0;
-		box-shadow: 0 -4px 0 var(--mustard);
-		padding-top: 8px;
+	.sheet-chevron.down {
+		transform: rotate(180deg);
+	}
+
+	.sheet-body {
 		display: flex;
 		flex-direction: column;
-		gap: 10px;
-		overflow: hidden;
+		flex: 1;
+		min-height: 0;
 	}
 
-	.sheet-drag-header {
-		flex: none;
-		display: flex;
-		flex-direction: column;
-		gap: 6px;
-		touch-action: none;
-	}
-
-	.sheet-expanded-head {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 12px;
-		padding: 2px 12px 0 20px;
+	.sheet-body.hidden {
+		visibility: hidden;
+		pointer-events: none;
 	}
 
 	@media (min-width: 1100px) {
@@ -1911,7 +2160,10 @@
 
 	@media (prefers-reduced-motion: reduce) {
 		.mobile-axis-labels,
-		.mobile-axis-labels.visible {
+		.mobile-axis-labels.visible,
+		.map-sheet,
+		.map-sheet-scrim,
+		.sheet-chevron {
 			transition: none;
 		}
 	}

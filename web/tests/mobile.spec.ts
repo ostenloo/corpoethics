@@ -486,6 +486,83 @@ test.describe('Corpoethics mobile redesign (390x844 touch)', () => {
 		await expect(card).toContainText('Lumen Devices');
 	});
 
+	test('Map sheet swipe: live drag up/down, list-top pull-to-dismiss, and small-drag snapback', async ({
+		page
+	}) => {
+		await page.goto(`/map?report=${FIXTURE_PLACED}`);
+		const collapsed = page.getByTestId('map-sheet-collapsed');
+		const expanded = page.getByTestId('map-sheet-expanded');
+		await expect(collapsed).toBeVisible();
+
+		// Helper to dispatch a touch drag on an arbitrary selector, optionally returning mid-drag sheet top.
+		async function dragSheet(selector: string, dy: number, steps = 6) {
+			return page.evaluate(
+				({ selector, dy, steps }) => {
+					const target = document.querySelector(selector)!;
+					const sheet = document.querySelector('.map-sheet')!;
+					const r = target.getBoundingClientRect();
+					const x0 = r.left + r.width / 2;
+					const y0 = r.top + Math.min(24, r.height / 2);
+					const startTop = sheet.getBoundingClientRect().top;
+
+					const dispatch = (type: string, clientY: number) => {
+						const changedTouches = [{ clientX: x0, clientY }];
+						const touches = type === 'touchend' ? [] : changedTouches;
+						const event = new Event(type, { bubbles: true, cancelable: true });
+						target.dispatchEvent(Object.assign(event, { touches, changedTouches }));
+					};
+
+					dispatch('touchstart', y0);
+					let midTop = startTop;
+					for (let i = 1; i <= steps; i++) {
+						dispatch('touchmove', y0 + (dy * i) / steps);
+						if (i === Math.floor(steps / 2)) {
+							midTop = sheet.getBoundingClientRect().top;
+						}
+					}
+					dispatch('touchend', y0 + dy);
+					return { startTop, midTop };
+				},
+				{ selector, dy, steps }
+			);
+		}
+
+		// 1. Swipe up on collapsed bar tracks finger live and expands sheet
+		const up = await dragSheet('.sheet-drag-header', -220);
+		expect(up.midTop).toBeLessThan(up.startTop - 40);
+		await expect(expanded).toBeVisible();
+
+		// Wait for slide-up transition to settle
+		await page.waitForTimeout(400);
+
+		// 2. Small slow drag down (< threshold, 0 velocity after pause) snaps back open
+		await page.evaluate(async () => {
+			const target = document.querySelector('.sheet-drag-header')!;
+			const r = target.getBoundingClientRect();
+			const x0 = r.left + r.width / 2;
+			const y0 = r.top + 20;
+			const dispatch = (type: string, clientY: number) => {
+				const changedTouches = [{ clientX: x0, clientY }];
+				const touches = type === 'touchend' ? [] : changedTouches;
+				const event = new Event(type, { bubbles: true, cancelable: true });
+				target.dispatchEvent(Object.assign(event, { touches, changedTouches }));
+			};
+			dispatch('touchstart', y0);
+			dispatch('touchmove', y0 + 20);
+			dispatch('touchmove', y0 + 35);
+			await new Promise((res) => setTimeout(res, 130));
+			dispatch('touchend', y0 + 35);
+		});
+		await expect(expanded).toBeVisible();
+		await page.waitForTimeout(400);
+
+		// 3. Pull down on the scrollable company list when at scrollTop === 0 dismisses sheet
+		const downFromList = await dragSheet('.rows-scroll', 220);
+		expect(downFromList.midTop).toBeGreaterThan(downFromList.startTop + 40);
+		await expect(collapsed).toBeVisible();
+		await expect(expanded).toHaveCount(0);
+	});
+
 	test('Your reports mobile sheet: rename Enter/Esc, remove confirmation, identical row heights, empty state', async ({
 		page
 	}) => {
