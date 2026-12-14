@@ -333,13 +333,32 @@ test.describe('Corpoethics mobile redesign (390x844 touch)', () => {
 		await expect(page.getByTestId('map-axis-left')).toBeHidden();
 		await expect(page.getByTestId('map-axis-right')).toBeHidden();
 
+		const plot = page.getByTestId('public-alignment-plot');
+		const fit = page.getByRole('button', { name: 'Fit to data' });
+		const zoom = page.locator('.zoom-pct');
+		const fitX = await plot.getAttribute('data-x0');
+		const fitY = await plot.getAttribute('data-y0');
+		const fittedBox = (await plot.boundingBox())!;
+		await dispatchTouchPan(
+			page, fittedBox.x + fittedBox.width / 2, fittedBox.y + fittedBox.height / 2, -40, 40
+		);
+		await expect.poll(() => plot.getAttribute('data-x0')).not.toBe(fitX);
+		await expect.poll(() => plot.getAttribute('data-y0')).not.toBe(fitY);
+		await expect(zoom).toHaveText('100%');
+		await expect(fit).toHaveAttribute('aria-pressed', 'false');
+		await expect(page.getByTestId('map-company-card')).toHaveCount(0);
+		await fit.tap();
+		await expect(plot).toHaveAttribute('data-x0', fitX!);
+		await expect(plot).toHaveAttribute('data-y0', fitY!);
+		await expect(fit).toHaveAttribute('aria-pressed', 'true');
+
 		const zoomIn = page.getByRole('button', { name: 'Zoom in' });
 		await zoomIn.tap();
 		await zoomIn.tap();
 		await zoomIn.tap();
-		await expect(page.locator('.zoom-pct')).toHaveText('300%');
+		await expect(zoom).toHaveText('300%');
 
-		const plotBox = (await page.getByTestId('public-alignment-plot').boundingBox())!;
+		const plotBox = (await plot.boundingBox())!;
 		await dispatchTouchPan(
 			page,
 			plotBox.x + plotBox.width / 2,

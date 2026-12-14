@@ -63,7 +63,9 @@
 	const maxZoom = $derived(maxZoomFor(fit));
 	let view = $state<View>({ ...FIT_VIEW });
 	const bounds = $derived(viewBounds(fit, view));
-	const canPan = $derived(view.zoom < 0.999);
+	const canPan = $derived(
+		isMobile ? bounds.x1 - bounds.x0 < 200 || bounds.y1 - bounds.y0 < 200 : view.zoom < 0.999
+	);
 
 	let plotEl = $state<HTMLElement | null>(null);
 	// The plot box clips (overflow: hidden, for the rounded frame), so a card that
@@ -385,15 +387,12 @@
 	});
 
 	// ── controls ────────────────────────────────────────────────────────────
-	function setView(v: View) {
-		view = clampView(fit, v, maxZoom);
-	}
 	// The buttons and +/− snap to the next rung of the percentage ladder rather than
 	// multiplying, so the readout stays on round numbers from any starting point —
 	// including the arbitrary one a pinch leaves behind.
 	function zoomStep(dir: 1 | -1) {
 		const target = nextZoom(view.zoom, dir, maxZoom);
-		setView(zoomAt(fit, view, target / view.zoom, 0.5, 0.5, maxZoom));
+		view = zoomAt(fit, view, target / view.zoom, 0.5, 0.5, maxZoom, isMobile);
 		showAxisLabels(false);
 	}
 	function doFit() {
@@ -403,7 +402,7 @@
 	function locate(c: MapCompany) {
 		activeId = c.entity_id;
 		focusId = c.entity_id;
-		setView(reveal(fit, view, c.economy, c.choices, maxZoom));
+		view = reveal(fit, view, c.economy, c.choices, maxZoom, isMobile);
 	}
 
 	function selectHit(hit: HitItem) {
@@ -424,13 +423,13 @@
 		collapseSheet(false);
 		selected = { kind: 'company', id: c.entity_id };
 		focusId = c.entity_id;
-		setView(reveal(fit, view, c.economy, c.choices, maxZoom));
+		view = reveal(fit, view, c.economy, c.choices, maxZoom, isMobile);
 		liveAnnouncement = `Selected ${displayName(c.name)}. Economy ${signed(c.economy)}, personal choices ${signed(c.choices)}.`;
 	}
 
 	function showSelectedOnMap() {
 		if (!selectedCompany) return;
-		setView(reveal(fit, view, selectedCompany.economy, selectedCompany.choices, maxZoom));
+		view = reveal(fit, view, selectedCompany.economy, selectedCompany.choices, maxZoom, isMobile);
 		showAxisLabels(false);
 	}
 
@@ -439,7 +438,7 @@
 		const fx = plotW > 0 ? picker.x / plotW : 0.5;
 		const fy = plotH > 0 ? picker.y / plotH : 0.5;
 		// Zoom x2.5 about the touch point (smaller zoom multiple = higher magnification).
-		setView(zoomAt(fit, view, 1 / 2.5, fx, fy, maxZoom));
+		view = zoomAt(fit, view, 1 / 2.5, fx, fy, maxZoom, isMobile);
 		picker = null;
 		showAxisLabels(false);
 	}
@@ -477,9 +476,9 @@
 			canPan: () => canPan,
 			panBy: (dx, dy) => {
 				const r = el.getBoundingClientRect();
-				setView(panPixels(fit, view, dx, dy, r.width, r.height, maxZoom));
+				view = panPixels(fit, view, dx, dy, r.width, r.height, maxZoom, isMobile);
 			},
-			zoomAt: (f, fx, fy) => setView(zoomAt(fit, view, f, fx, fy, maxZoom)),
+			zoomAt: (f, fx, fy) => (view = zoomAt(fit, view, f, fx, fy, maxZoom, isMobile)),
 			zoomStep,
 			fit: doFit,
 			onDragChange: (d) => (dragging = d),
@@ -582,6 +581,7 @@
 
 		const onMql = (e: MediaQueryListEvent) => {
 			isMobile = e.matches;
+			view = clampView(fit, view, maxZoom, isMobile);
 			if (!e.matches) {
 				sheetExpanded = false;
 			}
@@ -701,10 +701,11 @@
 							data-testid="public-alignment-plot"
 							data-x0={bounds.x0.toFixed(2)}
 							data-x1={bounds.x1.toFixed(2)}
+							data-y0={bounds.y0.toFixed(2)}
 							tabindex="0"
 							role="application"
 							aria-roledescription="map"
-							aria-label="Alignment map of {data.count} companies by economy (less to more government, left to right) and personal choices (less to more government, bottom to top). Arrow keys pan when zoomed in, plus and minus zoom, 0 fits. The company list names every company."
+							aria-label="Alignment map of {data.count} companies by economy (less to more government, left to right) and personal choices (less to more government, bottom to top). {isMobile ? 'Drag or use arrow keys to pan' : 'Arrow keys pan when zoomed in'}, plus and minus zoom, 0 fits. The company list names every company."
 							onpointerover={onPlotHover}
 							onmouseout={() => setActive(null)}
 							onpointerdown={(e) => (pressAt = { x: e.clientX, y: e.clientY })}

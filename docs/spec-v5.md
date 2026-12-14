@@ -116,6 +116,8 @@ One full-width card, unchanged in content: the olive check, "Your report is read
 
 On mobile the map fills the width, its labels appear only while the reader moves it, companies are chosen by tapping with a forgiving hit area, and the company list becomes a bottom sheet. Data, scales, marks and colours follow the alignment map spec unchanged.
 
+The mobile plot can pan at 100% zoom. Dragging moves the visible window within the full −100 to +100 score range at the same zoom. Fit to data returns the plot to its original position. Swipes outside the plot scroll the page.
+
 ### Page head
 
 - Eyebrow "Alignment map · 455 companies" (13 px, uppercase, `--orange`). No H1 on mobile.

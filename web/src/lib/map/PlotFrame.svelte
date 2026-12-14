@@ -29,7 +29,9 @@
 
 	const xTicks = $derived(ticks(bounds.x0, bounds.x1));
 	const yTicks = $derived(ticks(bounds.y0, bounds.y1));
-	const atFit = $derived(Math.abs(view.zoom - 1) < 0.001);
+	const atFit = $derived(
+		Math.abs(view.zoom - 1) < 0.001 && Math.abs(view.panX) < 0.001 && Math.abs(view.panY) < 0.001
+	);
 	const canZoomIn = $derived(view.zoom > MIN_ZOOM + 0.001);
 	const canZoomOut = $derived(view.zoom < maxZoom - 0.001);
 	const pctLabel = $derived(`${Math.round(100 / view.zoom)}%`);

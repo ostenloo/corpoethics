@@ -89,6 +89,7 @@ export function attachGestures(el: HTMLElement, t: GestureTarget): () => void {
 			if (isTouchPointer && (touchTrack || lastNativeTouchAt >= startTime - 10)) return;
 			const totalDist = Math.hypot(ev.clientX - startX, ev.clientY - startY);
 			if (totalDist >= TAP_MAX_MOVE_PX) moved = true;
+			if (isTouchPointer && !moved) return;
 			if (totalDist >= 4) {
 				interacted = true;
 				t.onInteract?.();
@@ -141,8 +142,7 @@ export function attachGestures(el: HTMLElement, t: GestureTarget): () => void {
 			t.onInteractEnd?.();
 			return;
 		}
-		// At fit the whole field is already on screen, so swallowing the wheel would
-		// trap the page scroll for no benefit.
+		// Leave wheel scrolling to the page when the plot cannot pan.
 		if (!t.canPan()) return;
 		e.preventDefault();
 		const { dx, dy } = normalise(e);
@@ -220,10 +220,9 @@ export function attachGestures(el: HTMLElement, t: GestureTarget): () => void {
 			const p = e.touches[0];
 			const totalDist = Math.hypot(p.clientX - touchTrack.startX, p.clientY - touchTrack.startY);
 			if (totalDist >= TAP_MAX_MOVE_PX) touchTrack.moved = true;
-			if (totalDist >= 4) {
-				touchTrack.interacted = true;
-				t.onInteract?.();
-			}
+			if (!touchTrack.moved) return;
+			touchTrack.interacted = true;
+			t.onInteract?.();
 			const dx = p.clientX - touchTrack.lastX;
 			const dy = p.clientY - touchTrack.lastY;
 			touchTrack.lastX = p.clientX;

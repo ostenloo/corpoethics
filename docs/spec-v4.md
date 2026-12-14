@@ -229,7 +229,7 @@ Implementation notes:
 - **Attach the wheel listener with `addEventListener('wheel', …, { passive: false })`.** Do not use Svelte's `onwheel` attribute: if Svelte registers it as passive, `preventDefault()` is silently ignored and the page scrolls under the map. Check whether the current `/map` has this bug.
 - Normalise `deltaMode` (lines ×16, pages ×the element's height).
 - A lone touch at fit is still tracked, because a second finger may arrive and make it a pinch. A lone mouse press at fit does nothing.
-- CSS: the plot gets `touch-action: pan-y` at fit (vertical swipes scroll the page; pinch reaches the map) and `touch-action: none` when `.pannable`.
+- CSS: the plot gets `touch-action: pan-y` when it cannot pan and `touch-action: none` when `.pannable`. On mobile the fitted plot can pan across the full score scale at 100%. Fit to data recentres it. See [the mobile spec](spec-v5.md).
 - The plot box becomes focusable (`tabindex="0"`) with `role="application"`, `aria-roledescription="map"`, and an `aria-label` that states the key bindings and that the sidebar lists every company. Add a visible `:focus-visible` outline.
 - Add a small readout next to the zoom buttons: `{round(100/zoom)}% · pinch or Ctrl/⌘ + scroll to zoom[, drag to pan]`.
 

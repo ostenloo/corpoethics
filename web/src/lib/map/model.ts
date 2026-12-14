@@ -148,12 +148,26 @@ export function nextZoom(current: number, dir: 1 | -1, maxZoom: number): number 
 	return rungs[rungs.length - 1];
 }
 
-/** Clamp zoom and pan, and snap to exactly fit when very close to it. */
-export function clampView(f: Bounds, v: View, maxZoom: number): View {
+function clampPanAcrossScale(lo: number, hi: number, zoom: number, pan: number): number {
+	const half = ((hi - lo) / 2) * zoom;
+	if (half >= 100) return 0;
+	const centre = (lo + hi) / 2;
+	return Math.min(Math.max(pan, -100 + half - centre), 100 - half - centre);
+}
+
+/** Clamp zoom and pan, snapping the zoom multiple to 1 when very close. */
+export function clampView(f: Bounds, v: View, maxZoom: number, panAcrossScale = false): View {
 	let zoom = Math.min(Math.max(v.zoom, MIN_ZOOM), Math.max(maxZoom, MIN_ZOOM));
-	// Pinch and ctrl-wheel are continuous, so without a snap they can never land on
-	// "fit" and the fit button would never read as pressed.
+	// Pinch and ctrl-wheel are continuous, so snap to the 100% zoom level.
 	if (Math.abs(zoom - 1) < 0.02) zoom = 1;
+
+	if (panAcrossScale) {
+		return {
+			zoom,
+			panX: clampPanAcrossScale(f.x0, f.x1, zoom, v.panX),
+			panY: clampPanAcrossScale(f.y0, f.y1, zoom, v.panY)
+		};
+	}
 
 	const hxFit = (f.x1 - f.x0) / 2;
 	const hyFit = (f.y1 - f.y0) / 2;
@@ -183,7 +197,8 @@ export function zoomAt(
 	factor: number,
 	fx: number,
 	fy: number,
-	maxZoom: number
+	maxZoom: number,
+	panAcrossScale = false
 ): View {
 	const b = viewBounds(f, v);
 	const px = b.x0 + (b.x1 - b.x0) * fx;
@@ -197,7 +212,7 @@ export function zoomAt(
 
 	const fcx = (f.x0 + f.x1) / 2;
 	const fcy = (f.y0 + f.y1) / 2;
-	return clampView(f, { zoom, panX: cx - fcx, panY: cy - fcy }, maxZoom);
+	return clampView(f, { zoom, panX: cx - fcx, panY: cy - fcy }, maxZoom, panAcrossScale);
 }
 
 /** Pan by a pixel delta. Positive dx/dy move the field right and down, following the pointer. */
@@ -208,7 +223,8 @@ export function panPixels(
 	dy: number,
 	w: number,
 	h: number,
-	maxZoom: number
+	maxZoom: number,
+	panAcrossScale = false
 ): View {
 	if (w <= 0 || h <= 0) return v;
 	const b = viewBounds(f, v);
@@ -219,15 +235,18 @@ export function panPixels(
 			panX: v.panX - dx * ((b.x1 - b.x0) / w),
 			panY: v.panY + dy * ((b.y1 - b.y0) / h)
 		},
-		maxZoom
+		maxZoom,
+		panAcrossScale
 	);
 }
 
 /** Centre the window on a data point, used by the sidebar when it is out of view. */
-export function centreOn(f: Bounds, v: View, x: number, y: number, maxZoom: number): View {
+export function centreOn(
+	f: Bounds, v: View, x: number, y: number, maxZoom: number, panAcrossScale = false
+): View {
 	const fcx = (f.x0 + f.x1) / 2;
 	const fcy = (f.y0 + f.y1) / 2;
-	return clampView(f, { zoom: v.zoom, panX: x - fcx, panY: y - fcy }, maxZoom);
+	return clampView(f, { zoom: v.zoom, panX: x - fcx, panY: y - fcy }, maxZoom, panAcrossScale);
 }
 
 /**
@@ -237,13 +256,16 @@ export function centreOn(f: Bounds, v: View, x: number, y: number, maxZoom: numb
  * companies the button exists to find. The pan slack is `hxFit · (1 − zoom)` and the
  * half-window is `hxFit · zoom`, so their sum is `hxFit` at every zoom: panning can
  * only ever reach inside the *fitted* box, and at fit there is no slack at all. The
- * fit is the 2nd-98th percentile, so the extremes it pins to the edge sit outside
- * that box at every zoom level. Reaching them means widening the window.
+ * fit is the 2nd-98th percentile, so reaching its extremes on desktop may require
+ * widening the window. On mobile the window can pan across the full score scale.
  */
-export function reveal(f: Bounds, v: View, x: number, y: number, maxZoom: number): View {
+export function reveal(
+	f: Bounds, v: View, x: number, y: number, maxZoom: number, panAcrossScale = false
+): View {
 	const b = viewBounds(f, v);
 	// Already on screen: leave the reader's view exactly where they put it.
 	if (x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1) return v;
+	if (panAcrossScale) return centreOn(f, v, x, y, maxZoom, true);
 
 	const hxFit = (f.x1 - f.x0) / 2 || 1;
 	const hyFit = (f.y1 - f.y0) / 2 || 1;
