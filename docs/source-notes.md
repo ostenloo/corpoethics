@@ -561,75 +561,89 @@ and add a line here with the date.
 
 ---
 
-## Spec v6 sources (added 2026-12-14)
+## Spec v6 sources (probed and run 2026-12-14)
 
-> Note: Run live probes and append before-and-after `ce coverage consumer` numbers below each source after its first production run.
+### Baseline vs. post-ingest consumer coverage (2026-12-14)
+
+- Consumer-reachable ultimate parents: **43,907 → 44,277** (total reach **46,356 → 46,755**).
+- `gov.tax_avoidance`: `with_any` **15 → 523** (`sec_xbrl_tax: 620m`, `distinct_scores 3 → 55`).
+- `env.pollution`: `with_any` **441 → 611** (`tri: 914m`, `distinct_scores 38 → 75`).
+- `consumer.privacy_data`: `with_any` **76 → 271** (`ca_breach: 303`, `distinct_scores 64 → 97`).
+- `consumer.predatory_finance`: `with_any` **1 → 74** (`cfpb: 663m`, `distinct_scores 3 → 33`, `score_iqr 40.5`).
+- `consumer.fraud_deception`: `with_any` **103 → 169** (`cfpb: 555m`, `distinct_scores 11 → 33`).
+- `politics (PAC positions)`: 2 axes = **453**; `politics (employee positions)`: 2 axes = **611**, 1 axis = **161** (`employee_stored = 1,712` total axis rows).
 
 ### `fec_indiv` — FEC bulk individual contributions (by employer)
 
+- **Probed:** 2026-12-14. `302` redirect to S3 (`cm`, `cn`, `ccl`, `indiv` zips).
 - **Endpoint:** `https://www.fec.gov/files/bulk-downloads/<cycle>/indiv<yy>.zip`, `ccl<yy>.zip`, `cm<yy>.zip`, `cn<yy>.zip`.
 - **Auth / Limits:** Keyless, public domain. Rate-limited to 2 req/s.
-- **Notes:** Streams `itcont.txt` line-by-line (never loads whole cycle into memory). Drops `MEMO_CD = X`, non-`IND` rows, and stoplist employers in `seed/fec_employer_stoplist.yaml`. Hashes `NAME + ZIP_CODE` in memory only to count distinct contributors and discards hashes before emitting; no PII is stored in the database. Requires >= 25 distinct contributors per employer per cycle; queues top 500 unmatched employers by dollars to `review_queue` once per run.
+- **First run (2024 + 2026 cycles):** 8 files, **97,361** aggregate records loaded, top **500** unmatched employers queued to `review_queue`, `conflicting_chain_matches=744`, duration 22m18s. Produced **611** consumer parents on both political axes (1,712 total employee-basis axis rows).
+- **Notes:** Streams `itcont.txt` line-by-line (never loads whole cycle into memory). Drops `MEMO_CD = X`, non-`IND` rows, and stoplist employers in `seed/fec_employer_stoplist.yaml`. Hashes `NAME + ZIP_CODE` in memory only to count distinct contributors and discards hashes before emitting; no PII is stored in the database.
 
 ### `fec_corp` — FEC corporate contributions to super PACs
 
+- **Probed:** 2026-12-14. `cm<yy>.zip` + `indiv<yy>.zip` (`ORG`/`CORP` receipts to `CMTE_TP = O` committees).
 - **Endpoint:** `https://www.fec.gov/files/bulk-downloads/<cycle>/cm<yy>.zip` and `indiv<yy>.zip`.
 - **Auth / Limits:** Keyless, public domain.
-- **Notes:** Filters `cm.txt` for `CMTE_TP = O` (independent-expenditure-only super PACs) and `itcont.txt` for `ENTITY_TP IN ('ORG', 'CORP')`, aggregating by `(contributor, cycle, recipient_committee_id)` into `political_flows` with channel `corp_superpac`.
+- **First run (2024 + 2026 cycles):** **291** corporate super PAC records loaded into `political_flows` (`channel = corp_superpac`).
 
 ### `lda203` — LD-203 lobbyist and registrant contributions
 
+- **Probed:** 2026-12-14. `GET` returns `200 OK` (HEAD returns `405`); 38,886 filings in 2024.
 - **Endpoint:** `https://lda.gov/api/v1/contributions/`.
 - **Auth / Limits:** Uses `LDA_API_KEY` (`Authorization: Token <key>`); 15 req/min keyless, 120 req/min with key.
-- **Notes:** Keeps only in-house registrants (registrant lobbies for itself); outside lobbying/law firm contributions are skipped and never attributed to clients. Aggregated per `(registrant, cycle)` into `political_flows` with channel `lobbyist_contrib`.
+- **First run (`LDA_MAX_PAGES=50`):** 100 pages fetched, **32** in-house registrant aggregates loaded (`conflicting_chain_matches=3`). Outside lobbying/law firm contributions skipped.
 
 ### `cfpb` — CFPB Consumer Complaint Database
 
-- **Endpoint:** `https://files.consumerfinance.gov/ccdb/complaints.csv.zip` (or `CFPB_CSV_PATH` / `CFPB_CSV_URL`).
+- **Probed:** 2026-12-14. `200 OK` on `https://files.consumerfinance.gov/ccdb/complaints.csv.zip`.
 - **Auth / Limits:** Keyless, public domain.
-- **Notes:** Aggregated as company-year metrics (`cfpb_complaints`, `cfpb_monetary_relief`, `cfpb_untimely`), split by product into `consumer.predatory_finance` (loans, cards, mortgages, debt collection, credit reporting) vs `consumer.fraud_deception` (other products), over the last three complete years. Lookup-only with `cfpb_name` identifier scheme.
+- **First run (2023–2025):** **3,207** company-year-issue metric rows loaded (`conflicting_chain_matches=120`, 5m17s). Consumer coverage: `consumer.predatory_finance` **1 → 74**, `consumer.fraud_deception` **103 → 169**.
 
 ### `tri` — EPA Toxics Release Inventory (TRI)
 
+- **Probed:** 2026-12-14. `GET` returns `200 OK` (HEAD returns `500`); live header for standardized parent is `17. STANDARD PARENT CO NAME`.
 - **Endpoint:** `https://data.epa.gov/efservice/downloads/tri/mv_tri_basic_download/<year>_US/csv` (or `TRI_CSV_PATH` / `TRI_CSV_URL_TEMPLATE`).
 - **Auth / Limits:** Keyless, public domain.
-- **Notes:** Prefers `STANDARDIZED PARENT COMPANY NAME`, skips blank/`NA` parents, aggregates total on-site and off-site releases (lbs) per parent-year into `env.pollution` metric `tri_total_releases_lbs` over the last three reporting years, using `duns` identifier hint when present.
+- **First run (2023–2025):** 3 files (~184 MB), **2,285** parent-year records loaded (`conflicting_chain_matches=95`, 3m47s). Consumer coverage: `env.pollution` **441 → 611** (`273` parents with metrics).
 
 ### `fsis` — USDA FSIS meat, poultry and egg recalls
 
-- **Endpoint:** `https://www.fsis.usda.gov/fsis/api/recall/v/1` (or `FSIS_JSON_PATH` / `FSIS_API_URL`).
-- **Auth / Limits:** Keyless, public domain.
-- **Notes:** Emits one `settled` incident per recall into `consumer.product_safety`, skipping Public Health Alerts. Class I recalls are tagged `[class_i]` in the summary without inflating severity facts unless deaths/injuries are explicitly stated. Establishment number stored under `fsis_est` party key.
+- **Probed:** 2026-12-14. `https://www.fsis.usda.gov/fsis/api/recall/v/1` returned **403 Access Denied** (`server: AkamaiGHost`).
+- **Notes:** Blocked by Akamai WAF for automated requests; not bypassed. Adapter supports `FSIS_JSON_PATH` for manual browser download if needed.
 
 ### `sec_xbrl_tax` — SEC EDGAR XBRL effective tax rates
 
+- **Probed:** 2026-12-14. `200 OK` (`1.43 GB` `companyfacts.zip`).
 - **Endpoint:** `https://www.sec.gov/Archives/edgar/daily-index/xbrl/companyfacts.zip` (or `SEC_XBRL_PATH` / `SEC_XBRL_URL`).
 - **Auth / Limits:** Keyless, public domain; sends `SEC_USER_AGENT`.
-- **Notes:** Computes 3-year `sum(IncomeTaxesPaidNet) / sum(pretax_income)` from 10-K facts when 3-year pretax income > 0, clamped to `[-1, 1]`, resolved by 10-digit `cik`. Emits `cash_effective_tax_rate` (`HigherIsBetter: true`, `gov.tax_avoidance`) with `NormalizedValue` pre-set so the metric scorer ranks the ratio directly by industry without dividing by revenue.
+- **First run:** **1,957** public companies loaded (`conflicting_chain_matches=32`, 4m39s). Consumer coverage: `gov.tax_avoidance` **15 → 523**.
 
 ### `ca_breach` — California AG Data Breach Notices
 
+- **Probed:** 2026-12-14. `200 OK` (`353 KB` CSV).
 - **Endpoint:** `https://oag.ca.gov/privacy/databreach/list-export` (or `CA_BREACH_CSV_PATH` / `CA_BREACH_CSV_URL`).
 - **Auth / Limits:** Keyless, public records.
-- **Notes:** Emits `settled` incidents into `consumer.privacy_data` with `DedupeKey` aligned to `hhs_ocr` on `(normalized_org, breach_month)` and includes the California AG caveat that the notifying organization may not be the breached organization.
+- **First run:** **5,500** breach notices loaded (`status=ok`, 1m30s). Consumer coverage: `consumer.privacy_data` **76 → 271**.
 
 ### `sec_lit` — SEC Litigation Releases
 
+- **Probed:** 2026-12-14. `200 OK` on RSS and paged HTML listing (`?page=N`, 100 rows/page, 2-column Drupal table: `Date`, `Respondents` with `release-view__respondents`).
 - **Endpoint:** RSS `https://www.sec.gov/enforcement-litigation/litigation-releases/rss` and paged listing `https://www.sec.gov/enforcement-litigation/litigation-releases?page=N`.
 - **Auth / Limits:** Keyless, public domain; sends `SEC_USER_AGENT`.
-- **Notes:** Structured listing/RSS parsing only (no free-text extraction); releases without structured corporate respondents are skipped and counted via `sources.Skip`. Status `adjudicated` when final/consent judgment is linked, `charged` otherwise; `AAER-` companions tagged in summary.
+- **Notes:** Parser updated to match the live 2-column Drupal table. Structured listing/RSS parsing only; releases without structured corporate respondents are skipped and counted via `sources.Skip`.
 
 ### `ftc` — FTC Cases and Proceedings
 
-- **Endpoint:** `https://www.ftc.gov/legal-library/browse/cases-proceedings` (or `FTC_HTML_PATH` / `FTC_LISTING_URL`).
-- **Auth / Limits:** Keyless, public domain; polite crawl at 1 req/s.
-- **Notes:** Maps topic tags to `consumer.privacy_data`, `gov.antitrust`, or `consumer.fraud_deception`. Status `adjudicated` when final/consent/stipulated order or judgment is present, `charged` otherwise. Reads penalties only from structured fields.
+- **Probed:** 2026-12-14. `https://www.ftc.gov/legal-library/browse/cases-proceedings` returned an automated-request WAF block page (`PWH-Alert@ftc.gov`).
+- **Notes:** Not bypassed. Adapter supports `FTC_HTML_PATH` for manual exports if needed.
 
 ### `opensanctions` (`us_cbp_forced_labor` extension)
 
-- **Endpoint:** `https://data.opensanctions.org/datasets/latest/us_cbp_forced_labor/targets.simple.csv` (in addition to `sanctions`).
+- **Probed:** 2026-12-14. `307 → 200 OK` on both `sanctions` (85 MB) and `us_cbp_forced_labor` (16.7 KB).
 - **Auth / Limits:** CC BY-NC 4.0 (non-commercial use).
-- **Notes:** Controlled via `OPENSANCTIONS_DATASETS`. WROs -> `charged`, Findings -> `adjudicated`, `ForcedOrChildLabor: true`, issue `labor.forced_child_labor`.
+- **First run:** 2 files, **25,568** records loaded (`conflicting_chain_matches=13`, 1m07s). Consumer coverage: `hr.conflict_sanctions` **81 → 92**.
 
 ### `fda_compliance` — FDA Data Dashboard Compliance Actions
 
