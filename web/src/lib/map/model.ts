@@ -345,7 +345,7 @@ export function distance(
 }
 
 export function dotDiameter(dollars: number, max: number): number {
-	return 5 + Math.sqrt((dollars || 0) / (max || 1)) * 11;
+	return 7 + Math.sqrt((dollars || 0) / (max || 1)) * 10;
 }
 
 // ── formatting ─────────────────────────────────────────────────────────────

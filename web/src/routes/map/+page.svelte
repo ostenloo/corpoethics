@@ -767,14 +767,52 @@
 		if (sheetAnimTimer) clearTimeout(sheetAnimTimer);
 	});
 
+	const MOUSE_HIT_PAD_PX = 9;
+
+	function nearestMouseHit(e: MouseEvent | PointerEvent, padPx = MOUSE_HIT_PAD_PX): HitItem | null {
+		if (!plotEl) return null;
+		const rect = plotEl.getBoundingClientRect();
+		const x = e.clientX - rect.left;
+		const y = e.clientY - rect.top;
+		if (x < 0 || y < 0 || x > rect.width || y > rect.height) return null;
+		const hits = queryHitGrid(hitGrid, x, y, padPx);
+		return hits[0] ?? null;
+	}
+
 	function onPlotHover(e: PointerEvent | FocusEvent) {
 		if (dragging || (e instanceof PointerEvent && e.pointerType === 'touch')) return;
 		if (performance.now() - lastTouchTapAt < 500) return;
-		const el = (e.target as Element | null)?.closest('[data-id]');
-		setActive(el instanceof SVGElement || el instanceof HTMLElement ? (el.dataset.id ?? null) : null);
+		const target = e.target as Element | null;
+		if (target?.closest('.tip')) return;
+		const el = target?.closest('[data-id]');
+		if (el instanceof SVGElement || el instanceof HTMLElement) {
+			setActive(el.dataset.id ?? null);
+			return;
+		}
+		if (e instanceof PointerEvent) {
+			const hit = nearestMouseHit(e);
+			setActive(hit && hit.kind === 'company' ? hit.id : null);
+		} else {
+			setActive(null);
+		}
 	}
 
-	// Clicking a dot selects it on desktop mouse. Touch taps are handled by onTouchTap.
+	function onPlotPointerMove(e: PointerEvent) {
+		if (dragging || e.pointerType === 'touch') return;
+		if (performance.now() - lastTouchTapAt < 500) return;
+		const target = e.target as Element | null;
+		if (target?.closest('.tip')) return;
+		const el = target?.closest('[data-id]');
+		if (el instanceof SVGElement || el instanceof HTMLElement) {
+			setActive(el.dataset.id ?? null);
+			return;
+		}
+		const hit = nearestMouseHit(e);
+		setActive(hit && hit.kind === 'company' ? hit.id : null);
+	}
+
+	// Clicking a dot (or within MOUSE_HIT_PAD_PX of its edge) selects it on desktop mouse.
+	// Touch taps are handled by onTouchTap.
 	let pressAt: { x: number; y: number } | null = null;
 
 	function onPlotClick(e: MouseEvent) {
@@ -784,7 +822,11 @@
 		if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 5) return;
 		if ((e.target as Element | null)?.closest('.tip')) return;
 		const el = (e.target as Element | null)?.closest('[data-id]');
-		const id = el instanceof SVGElement || el instanceof HTMLElement ? el.dataset.id : null;
+		let id = el instanceof SVGElement || el instanceof HTMLElement ? el.dataset.id : null;
+		if (!id) {
+			const hit = nearestMouseHit(e);
+			if (hit && hit.kind === 'company') id = hit.id;
+		}
 		if (!id) return;
 		const c = companies.find((x) => x.entity_id === id);
 		focusId = id;
@@ -1110,6 +1152,7 @@
 							class="plot-box"
 							class:pannable={canPan}
 							class:dragging
+							class:hovering-dot={Boolean(activeId) && !dragging}
 							bind:this={plotEl}
 							bind:clientWidth={plotW}
 							bind:clientHeight={plotH}
@@ -1122,6 +1165,7 @@
 							aria-roledescription="map"
 							aria-label="Alignment map of {data.count} companies by economy (less to more government, left to right) and personal choices (less to more government, bottom to top). Drag, scroll, or use arrow keys to pan, plus and minus zoom, 0 fits. The company list names every company."
 							onpointerover={onPlotHover}
+							onpointermove={onPlotPointerMove}
 							onmouseout={() => setActive(null)}
 							onpointerdown={(e) => (pressAt = { x: e.clientX, y: e.clientY })}
 							onclick={onPlotClick}
@@ -2450,5 +2494,8 @@
 		.sheet-chevron {
 			transition: none;
 		}
+	}
+	.plot-box.hovering-dot {
+		cursor: pointer;
 	}
 </style>
