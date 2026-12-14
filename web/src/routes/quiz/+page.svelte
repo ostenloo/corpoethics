@@ -869,23 +869,25 @@
 			<section aria-label="Set up your quiz" class="card-shadow setup-card">
 				<fieldset class="setup-group">
 					<legend class="display setup-legend">What do you want to compare?</legend>
-					{#each availableModes as m (m.id)}
-						<button
-							type="button"
-							class="mode-pill"
-							class:selected={mode === m.id}
-							aria-pressed={mode === m.id}
-							onclick={() => (mode = m.id)}
-						>
-							<span class="radio-ring" aria-hidden="true">
-								<span class="radio-dot"></span>
-							</span>
-							<span class="mode-text">
-								<span class="mode-label">{m.label}</span>
-								<span class="mode-desc">{m.desc}</span>
-							</span>
-						</button>
-					{/each}
+					<div class="mode-list">
+						{#each availableModes as m (m.id)}
+							<button
+								type="button"
+								class="mode-pill"
+								class:selected={mode === m.id}
+								aria-pressed={mode === m.id}
+								onclick={() => (mode = m.id)}
+							>
+								<span class="radio-ring" aria-hidden="true">
+									<span class="radio-dot"></span>
+								</span>
+								<span class="mode-text">
+									<span class="mode-label">{m.label}</span>
+									<span class="mode-desc">{m.desc}</span>
+								</span>
+							</button>
+						{/each}
+					</div>
 				</fieldset>
 
 				<fieldset class="setup-group">
@@ -1610,8 +1612,15 @@
 		margin-bottom: 10px;
 	}
 
+	.mode-list {
+		display: grid;
+		grid-auto-rows: 1fr;
+		gap: 10px;
+	}
+
 	.mode-pill {
 		min-height: 64px;
+		height: 100%;
 		border-radius: 999px;
 		border: 1.5px solid var(--line);
 		background: var(--card);
