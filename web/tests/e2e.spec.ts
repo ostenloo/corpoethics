@@ -346,6 +346,21 @@ test.describe('Corpoethics v3 quiz, report, map & redesign', () => {
 		expect(adminRes?.status()).toBe(404);
 	});
 
+	test('company page renders repeated public-data records from the same year', async ({ page }) => {
+		const pageErrors: string[] = [];
+		page.on('pageerror', (error) => pageErrors.push(error.message));
+		await page.goto('/e/halvard-group');
+
+		const publicData = page.getByRole('heading', { name: 'Other public data' }).locator('..');
+		await expect(publicData.getByText('tri total releases lbs, 2025', { exact: true })).toHaveCount(2);
+		await expect(publicData.getByText(/labor rating, 2025$/)).toHaveCount(2);
+		const incidents = page.locator('#incidents');
+		await expect(incidents.getByText('3 of 3 loaded')).toBeVisible();
+		await incidents.getByRole('radio', { name: 'Biggest penalty' }).click();
+		await expect(incidents.getByText('Largest penalties first')).toBeVisible();
+		expect(pageErrors).toEqual([]);
+	});
+
 	test('incident pagination advances when similar rows fill consecutive pages', async ({ page }) => {
 		await page.goto('/e/halvard-group');
 		await page.route('**/incidents?*', async (route) => {

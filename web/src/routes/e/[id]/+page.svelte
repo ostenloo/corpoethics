@@ -981,7 +981,8 @@
 			<h2 class="display card-h2">Other public data</h2>
 			<p class="muted-13">Shown for context. Not part of any score.</p>
 			{#if contextSignals.length > 0}
-				{#each contextSignals as sig (sig.source + '-' + sig.metric)}
+				<!-- Signal records can share a source, metric and year. These display-only rows need no keys. -->
+				{#each contextSignals as sig}
 					<div class="kv"><span>{signalLabel(sig.metric, sig.year)}</span><strong>{signalValue(sig.metric, sig.value)}</strong></div>
 				{/each}
 				<div class="muted-13 card-foot">
@@ -993,7 +994,7 @@
 			{#if certSignals.length > 0}
 				<div class="cert-block">
 					<span class="muted-13">Certifications and ratings, reported separately and never netted against harms:</span>
-					{#each certSignals as sig (sig.source + '-' + sig.metric)}
+					{#each certSignals as sig}
 						<div class="kv"><span>{humanizeSource(sig.source)} · {signalLabel(sig.metric, sig.year)}</span><strong>{signalValue(sig.metric, sig.value)}</strong></div>
 					{/each}
 				</div>

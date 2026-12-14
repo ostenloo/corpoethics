@@ -620,7 +620,13 @@ const server = http.createServer(async (req, res) => {
 		if (!ent) return problem(res, 404, 'Not found', 'no such entity');
 		const id = ent.id;
 		if (sub === '') {
-			return send(res, 200, env({ entity: ent, identifiers: {}, categories: [], positive_signals: [], ultimate_parent_id: ent.ultimate_parent_id }));
+			const positiveSignals = ent.slug === 'halvard-group' ? [
+				{ source: 'tri', metric: 'tri_total_releases_lbs', basis: 'metric', year: 2025, value: 100 },
+				{ source: 'tri', metric: 'tri_total_releases_lbs', basis: 'metric', year: 2025, value: 200 },
+				{ source: 'wikirate', metric: 'labor_rating', basis: 'rating', year: 2025, value: 3 },
+				{ source: 'wikirate', metric: 'labor_rating', basis: 'rating', year: 2025, value: 4 }
+			] : [];
+			return send(res, 200, env({ entity: ent, identifiers: {}, categories: [], positive_signals: positiveSignals, ultimate_parent_id: ent.ultimate_parent_id }));
 		}
 		if (sub === '/lineage') {
 			return send(res, 200, env({ entity_id: id, lineage: ent.lineage, minority_owners: [], ultimate_parent_id: ent.ultimate_parent_id, has_conflict: false }));
