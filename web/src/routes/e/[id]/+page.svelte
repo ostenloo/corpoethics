@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount, tick, untrack } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { replaceState } from '$app/navigation';
 	import { page } from '$app/stores';
 	import { createBrowserApi } from '$lib/api/client';
@@ -13,7 +13,6 @@
 		humanizeSource,
 		industryLabel
 	} from '$lib/format';
-	import { listSavedReports, subscribeSavedReports, type SavedReport } from '$lib/reports';
 	import ReportErrorModal from '$lib/components/ReportErrorModal.svelte';
 	import type { PageData } from './$types';
 
@@ -71,21 +70,8 @@
 		return bits;
 	});
 
-	// "Compare with my values" appears only when this browser has a saved report.
-	let latestReport = $state<SavedReport | null>(null);
 	let copied = $state(false);
 	let errorModalOpen = $state(false);
-
-	onMount(() => {
-		latestReport = listSavedReports()[0] ?? null;
-		return subscribeSavedReports((list) => (latestReport = list[0] ?? null));
-	});
-
-	const compareHref = $derived(
-		latestReport
-			? `/r/${latestReport.id}?company=${entity.id}&company_name=${encodeURIComponent(entity.name)}${entity.slug ? `&company_slug=${encodeURIComponent(entity.slug)}` : ''}`
-			: ''
-	);
 
 	async function copyLink() {
 		try {
@@ -621,9 +607,6 @@
 				{/if}
 			</div>
 			<div class="head-actions">
-				{#if compareHref}
-					<a href={compareHref} class="pill-btn pill-strong">Compare with my values</a>
-				{/if}
 				<button type="button" class="pill-btn pill-quiet" onclick={copyLink} aria-live="polite">
 					{copied ? 'Link copied' : 'Copy link'}
 				</button>
@@ -1163,17 +1146,6 @@
 		align-items: center;
 		font-size: 14px;
 		text-decoration: none;
-		color: var(--ink);
-	}
-
-	.pill-strong {
-		border: 2px solid var(--ink);
-		background: var(--card);
-		font-weight: 600;
-	}
-
-	.pill-strong:hover {
-		background: var(--selected-soft);
 		color: var(--ink);
 	}
 

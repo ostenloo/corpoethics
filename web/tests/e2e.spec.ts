@@ -189,12 +189,13 @@ test.describe('Corpoethics v3 quiz, report, map & redesign', () => {
 		await expect(pop).toHaveCount(0);
 		await expect(trigger).toBeFocused();
 
-		// A saved report adds "Compare with my values" on company pages, which opens the
-		// report focused on that company
+		// Company pages omit the compare link even when a report is saved.
 		await page.goto('/e/22222222-2222-4222-8222-222222222222');
-		const compare = page.getByRole('link', { name: 'Compare with my values' });
-		await expect(compare).toHaveAttribute('href', new RegExp(`/r/${reportUrl.split('/').pop()}\\?company=22222222`));
-		await compare.click();
+		await expect(page.getByRole('button', { name: 'Copy link' })).toBeVisible();
+		await expect(page.getByRole('link', { name: 'Compare with my values' })).toHaveCount(0);
+
+		// Previously shared company-focused report URLs still open the focused view.
+		await page.goto(`${reportUrl}?company=22222222-2222-4222-8222-222222222222&company_name=Halvard+Group&company_slug=halvard-group`);
 		await expect(page.getByText(/is behind|lead back to/)).toBeVisible();
 		await page.goto(reportUrl);
 
@@ -248,9 +249,6 @@ test.describe('Corpoethics v3 quiz, report, map & redesign', () => {
 		await expect(page.getByText('Top of its ownership chain')).toBeVisible();
 		await expect(page.getByText('in the last 10 years, whole group')).toBeVisible();
 		await expect(page.getByText('3 incidents, mostly at Ridgeway Logistics')).toBeVisible();
-		// Compare only shows when this browser has a saved report
-		await expect(page.getByRole('link', { name: 'Compare with my values' })).toHaveCount(0);
-
 		// Record by issue: covered issues only; zero-incident covered issues in the dashed line
 		const record = page.locator('#record');
 		const pollutionCard = record.getByRole('button', { name: /Pollution/ });
