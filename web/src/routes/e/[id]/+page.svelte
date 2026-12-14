@@ -392,11 +392,12 @@
 		tick().then(() => group?.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus());
 	}
 
-	// Infinite scroll inside the list box: load 20 more as the sentinel nears view.
+	// Observe again after each successful load. Grouped rows can leave the sentinel
+	// in view the whole time, so waiting for it to cross the boundary can stall.
 	$effect(() => {
 		const box = listBox;
 		const end = sentinel;
-		if (!box || !end) return;
+		if (!box || !end || !nextCursor || loading || loadError) return;
 		const io = new IntersectionObserver(
 			(entries) => {
 				if (entries.some((e) => e.isIntersecting)) fetchPage(false);
@@ -444,7 +445,7 @@
 
 	const filtered = $derived(Boolean(issueFilter || companyFilter));
 	const resultLine = $derived(
-		`${total.toLocaleString('en-US')} of ${totalAll.toLocaleString('en-US')} shown${filtered ? ' · filtered' : ''}`
+		`${incidents.length.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} loaded${filtered ? ' · filtered' : ''}`
 	);
 
 	function statusChip(status: string): { label: string; cls: string } {
@@ -888,7 +889,7 @@
 					{#if loadError}
 						<p class="inc-empty">
 							{loadError}
-							<button type="button" class="text-btn" onclick={() => fetchPage(incidents.length === 0)}>Retry</button>
+							<button type="button" class="text-btn" onclick={() => fetchPage(loadKind === 'reset')}>Retry</button>
 						</p>
 					{/if}
 					<div bind:this={sentinel} class="sentinel" aria-hidden="true"></div>
@@ -900,13 +901,13 @@
 				{/if}
 				<p class="sr-only" role="status">{loading ? 'Loading incidents…' : ''}</p>
 				</div>
-				<p class="scroll-note">
-					{#if nextCursor}
-						Scroll inside the list; 20 more load as you reach the end.
-					{:else if incidents.length > 0}
-						All {incidents.length.toLocaleString('en-US')} loaded.
-					{/if}
-				</p>
+				{#if nextCursor && !loadError}
+					<p class="inc-more">
+						<button type="button" class="text-btn" disabled={loading} onclick={() => fetchPage(false)}>
+							Load more incidents
+						</button>
+					</p>
+				{/if}
 		</div>
 	</section>
 
@@ -1860,11 +1861,9 @@
 		height: 1px;
 	}
 
-	.scroll-note {
+	.inc-more {
 		font-size: 13px;
-		color: var(--muted);
 		text-align: center;
-		min-height: 1em;
 	}
 
 	/* Politics and context */

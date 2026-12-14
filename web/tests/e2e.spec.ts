@@ -299,7 +299,7 @@ test.describe('Corpoethics v3 quiz, report, map & redesign', () => {
 
 		// Incidents: plain titles, similar rows collapse, year headers
 		const incidents = page.locator('#incidents');
-		await expect(incidents.getByText('3 of 3 shown')).toBeVisible();
+		await expect(incidents.getByText('3 of 3 loaded')).toBeVisible();
 		await expect(incidents.getByText('Cleanup order at a fuel station')).toBeVisible();
 		await expect(incidents.getByText('Cleanup order at a rail yard')).toHaveCount(0);
 		await incidents.getByRole('button', { name: '+1 similar at Ridgeway Logistics' }).click();
@@ -322,7 +322,7 @@ test.describe('Corpoethics v3 quiz, report, map & redesign', () => {
 
 		// Company filter from an incident row's company chip
 		await incidents.getByRole('button', { name: 'Ridgeway Logistics', exact: true }).first().click();
-		await expect(incidents.getByText('2 of 3 shown · filtered')).toBeVisible();
+		await expect(incidents.getByText('2 of 2 loaded · filtered')).toBeVisible();
 		await expect(incidents.getByRole('button', { name: 'Remove filter Ridgeway Logistics' })).toBeVisible();
 		await expect(page).toHaveURL(/company=33333333/);
 
@@ -344,6 +344,40 @@ test.describe('Corpoethics v3 quiz, report, map & redesign', () => {
 
 		const adminRes = await page.goto('/admin');
 		expect(adminRes?.status()).toBe(404);
+	});
+
+	test('incident pagination advances when similar rows fill consecutive pages', async ({ page }) => {
+		await page.goto('/e/halvard-group');
+		await page.route('**/incidents?*', async (route) => {
+			const params = new URL(route.request().url()).searchParams;
+			const offset = Number(params.get('cursor') ?? 0);
+			const response = await route.fetch();
+			const data = await response.json();
+			const sample = data.incidents[0];
+			const incidents = Array.from({ length: Math.min(20, 61 - offset) }, (_, i) => {
+				const id = String(offset + i + 1);
+				return { ...sample, id, group_key: offset < 40 ? sample.group_key : id };
+			});
+			await route.fulfill({
+				json: {
+					...data,
+					incidents,
+					total: 61,
+					total_all: 61,
+					year_counts: [{ year: 2026, count: 61 }],
+					next_cursor: offset + 20 < 61 ? String(offset + 20) : null
+				}
+			});
+		});
+
+		const section = page.locator('#incidents');
+		await section.getByRole('radio', { name: 'All years' }).click();
+		await expect(section.getByText('60 of 61 loaded')).toBeVisible();
+		await expect(section.getByRole('button', { name: '+39 similar at Ridgeway Logistics' })).toBeVisible();
+		const more = section.getByRole('button', { name: 'Load more incidents' });
+		await more.click();
+		await expect(section.getByText('61 of 61 loaded')).toBeVisible();
+		await expect(more).toHaveCount(0);
 	});
 
 	test('company page links to the public alignment map, not the reader\'s own report', async ({
