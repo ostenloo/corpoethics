@@ -439,6 +439,25 @@ test.describe('Corpoethics mobile redesign (390x844 touch)', () => {
 		const zoomAfter = parseInt((await page.locator('.zoom-pct').textContent()) || '0', 10);
 		expect(zoomAfter).toBeGreaterThan(100);
 
+		// Spotlight keeps the zoomed cluster identifiable: dashed ring, pill, focused vs dimmed dots
+		const clusterRing = plot.getByTestId('map-cluster-ring');
+		const clusterPill = page.getByTestId('map-cluster-pill');
+		await expect(clusterRing).toBeVisible();
+		await expect(clusterPill).toBeVisible();
+		await expect(clusterPill).toContainText('7 in this spot');
+		await assertMinTapTargets(page, 'map cluster spotlight');
+		await expect(plot.getByTestId(`map-dot-${DENSE7_ID}`)).toHaveClass(/\bfocused\b/);
+		await expect(plot.locator('.dot.focused')).toHaveCount(7);
+		await expect(plot.locator('.edge-dots')).toHaveClass(/\bdimmed\b/);
+		// Wait for animated zoom to reach ~250%
+		await expect
+			.poll(async () => parseInt((await page.locator('.zoom-pct').textContent()) || '0', 10))
+			.toBeGreaterThanOrEqual(240);
+		// Tapping the pill clears the spotlight
+		await clusterPill.tap();
+		await expect(clusterPill).toHaveCount(0);
+		await expect(clusterRing).toHaveCount(0);
+
 		// Fit back to data, then tap You directly -> opens You scores card with no Mark/company link
 		await page.getByRole('button', { name: 'Fit to data' }).tap();
 		const youCircle = plot.getByTestId('map-dot-you').locator('circle').first();

@@ -114,10 +114,76 @@
 
 	// ── touch selection, tap picker & live announcements (spec-v5) ──────────
 	type SelectedTarget = { kind: 'company'; id: string } | { kind: 'you' };
+	interface ClusterFocus {
+		cx: number;
+		cy: number;
+		rx: number;
+		ry: number;
+		ids: Set<string>;
+		total: number;
+	}
 	let selected = $state<SelectedTarget | null>(null);
-	let picker = $state<{ x: number; y: number; items: HitItem[]; total: number } | null>(null);
+	let picker = $state<{
+		x: number;
+		y: number;
+		items: HitItem[];
+		hitIds: Set<string>;
+		total: number;
+	} | null>(null);
+	let clusterFocus = $state<ClusterFocus | null>(null);
 	let liveAnnouncement = $state('');
 	let lastTouchTapAt = -Infinity;
+
+	let viewAnimFrame: number | null = null;
+	function cancelViewAnim() {
+		if (viewAnimFrame !== null) {
+			cancelAnimationFrame(viewAnimFrame);
+			viewAnimFrame = null;
+		}
+	}
+
+	function animateViewTo(target: View, durationMs = 280) {
+		cancelViewAnim();
+		const reduced =
+			typeof window !== 'undefined' &&
+			window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+		if (reduced || durationMs <= 0) {
+			view = target;
+			return;
+		}
+		const from: View = { ...view };
+		const zoomRatio = target.zoom / from.zoom;
+		const start = performance.now() - 16;
+
+		function applyAt(now: number): boolean {
+			const t = Math.min(1, Math.max(0, (now - start) / durationMs));
+			const eased = 1 - (1 - t) ** 3;
+			if (t >= 1) {
+				view = target;
+				viewAnimFrame = null;
+				return true;
+			}
+			view = clampView(
+				fit,
+				{
+					zoom: from.zoom * zoomRatio ** eased,
+					panX: from.panX + (target.panX - from.panX) * eased,
+					panY: from.panY + (target.panY - from.panY) * eased
+				},
+				maxZoom,
+				isMobile
+			);
+			return false;
+		}
+
+		if (applyAt(performance.now())) return;
+		const step = (now: number) => {
+			if (!applyAt(now)) {
+				viewAnimFrame = requestAnimationFrame(step);
+			}
+		};
+		viewAnimFrame = requestAnimationFrame(step);
+	}
 
 	// ── mobile company-list bottom sheet (spec-v5) ──────────────────────────
 	const SHEET_PEEK_BASE = 94;
@@ -458,15 +524,20 @@
 	// multiplying, so the readout stays on round numbers from any starting point —
 	// including the arbitrary one a pinch leaves behind.
 	function zoomStep(dir: 1 | -1) {
+		cancelViewAnim();
 		const target = nextZoom(view.zoom, dir, maxZoom);
 		view = zoomAt(fit, view, target / view.zoom, 0.5, 0.5, maxZoom, isMobile);
 		showAxisLabels(false);
 	}
 	function doFit() {
+		cancelViewAnim();
+		clusterFocus = null;
 		view = { ...FIT_VIEW };
 		showAxisLabels(false);
 	}
 	function locate(c: MapCompany) {
+		cancelViewAnim();
+		clusterFocus = null;
 		activeId = c.entity_id;
 		focusId = c.entity_id;
 		view = reveal(fit, view, c.economy, c.choices, maxZoom, isMobile);
@@ -474,6 +545,7 @@
 
 	function selectHit(hit: HitItem) {
 		picker = null;
+		clusterFocus = null;
 		if (hit.kind === 'you' && you) {
 			selected = { kind: 'you' };
 			liveAnnouncement = `Selected You. Economy ${signed(you.economy)}, personal choices ${signed(you.choices)}.`;
@@ -487,7 +559,9 @@
 	}
 
 	function selectCompanyFromSheet(c: MapCompany) {
+		cancelViewAnim();
 		collapseSheet(false);
+		clusterFocus = null;
 		selected = { kind: 'company', id: c.entity_id };
 		focusId = c.entity_id;
 		view = reveal(fit, view, c.economy, c.choices, maxZoom, isMobile);
@@ -496,17 +570,45 @@
 
 	function showSelectedOnMap() {
 		if (!selectedCompany) return;
+		cancelViewAnim();
 		view = reveal(fit, view, selectedCompany.economy, selectedCompany.choices, maxZoom, isMobile);
 		showAxisLabels(false);
 	}
 
 	function zoomInFromPicker() {
 		if (!picker) return;
-		const fx = plotW > 0 ? picker.x / plotW : 0.5;
-		const fy = plotH > 0 ? picker.y / plotH : 0.5;
-		// Zoom x2.5 about the touch point (smaller zoom multiple = higher magnification).
-		view = zoomAt(fit, view, 1 / 2.5, fx, fy, maxZoom, isMobile);
+		const w = plotW || svgW;
+		const h = plotH || svgH;
+		const fx = picker.x / w;
+		const fy = picker.y / h;
+		const dataX = bounds.x0 + (bounds.x1 - bounds.x0) * fx;
+		const dataY = bounds.y1 - (bounds.y1 - bounds.y0) * fy;
+		const rx = (22 / w) * (bounds.x1 - bounds.x0);
+		const ry = (22 / h) * (bounds.y1 - bounds.y0);
+		clusterFocus = {
+			cx: dataX,
+			cy: dataY,
+			rx,
+			ry,
+			ids: picker.hitIds,
+			total: picker.total
+		};
+		const fcx = (fit.x0 + fit.x1) / 2;
+		const fcy = (fit.y0 + fit.y1) / 2;
+		// Zoom x2.5 and center the tapped cluster (smaller zoom multiple = higher magnification).
+		const targetView = clampView(
+			fit,
+			{
+				zoom: view.zoom / 2.5,
+				panX: dataX - fcx,
+				panY: dataY - fcy
+			},
+			maxZoom,
+			isMobile
+		);
 		picker = null;
+		animateViewTo(targetView);
+		liveAnnouncement = `Zoomed in on ${clusterFocus.total} companies.`;
 		showAxisLabels(false);
 	}
 
@@ -521,6 +623,7 @@
 		if (hits.length === 0) {
 			selected = null;
 			picker = null;
+			clusterFocus = null;
 			liveAnnouncement = 'Selection cleared.';
 			return;
 		}
@@ -532,6 +635,7 @@
 			x,
 			y,
 			items: hits.slice(0, 6),
+			hitIds: new Set(hits.map((h) => h.id)),
 			total: hits.length
 		};
 	}
@@ -542,10 +646,14 @@
 		return attachGestures(el, {
 			canPan: () => canPan,
 			panBy: (dx, dy) => {
+				cancelViewAnim();
 				const r = el.getBoundingClientRect();
 				view = panPixels(fit, view, dx, dy, r.width, r.height, maxZoom, isMobile);
 			},
-			zoomAt: (f, fx, fy) => (view = zoomAt(fit, view, f, fx, fy, maxZoom, isMobile)),
+			zoomAt: (f, fx, fy) => {
+				cancelViewAnim();
+				view = zoomAt(fit, view, f, fx, fy, maxZoom, isMobile);
+			},
 			zoomStep,
 			fit: doFit,
 			onDragChange: (d) => (dragging = d),
@@ -574,6 +682,7 @@
 	}
 
 	$effect(() => () => {
+		cancelViewAnim();
 		if (clearTimer) clearTimeout(clearTimer);
 		if (axisHideTimer) clearTimeout(axisHideTimer);
 		if (sheetAnimTimer) clearTimeout(sheetAnimTimer);
@@ -821,6 +930,9 @@
 			} else if (picker) {
 				e.preventDefault();
 				picker = null;
+			} else if (clusterFocus) {
+				e.preventDefault();
+				clusterFocus = null;
 			}
 		};
 		const onDocPointerDown = (e: PointerEvent) => {
@@ -970,13 +1082,22 @@
 												class="dot"
 												class:active={activeId === m.c.entity_id}
 												class:marked={marked.has(m.c.entity_id)}
+												class:dimmed={!!clusterFocus && !clusterFocus.ids.has(m.c.entity_id)}
+												class:focused={!!clusterFocus && clusterFocus.ids.has(m.c.entity_id)}
 											/>
 										{/if}
 									{/each}
 								</g>
 
 								<!-- Outside the window: hollow, pinned to the edge rather than dropped. -->
-								<g class="edge-dots" fill="none" stroke="var(--control)" stroke-width="1.5" vector-effect="non-scaling-stroke">
+								<g
+									class="edge-dots"
+									class:dimmed={!!clusterFocus}
+									fill="none"
+									stroke="var(--control)"
+									stroke-width="1.5"
+									vector-effect="non-scaling-stroke"
+								>
 									{#each fieldMarks as m (m.c.entity_id + '-o')}
 										{#if m.outside}
 											<circle
@@ -989,6 +1110,30 @@
 										{/if}
 									{/each}
 								</g>
+
+								<!-- Data-space boundary ring around the cluster zoomed in from the tap picker. -->
+								{#if clusterFocus}
+									{@const cfCx = sx(clusterFocus.cx)}
+									{@const cfCy = sy(clusterFocus.cy)}
+									{@const cfRx = (clusterFocus.rx / (bounds.x1 - bounds.x0)) * svgW}
+									{@const cfRy = (clusterFocus.ry / (bounds.y1 - bounds.y0)) * svgH}
+									<ellipse
+										class="cluster-ring"
+										data-testid="map-cluster-ring"
+										cx={cfCx}
+										cy={cfCy}
+										rx={cfRx}
+										ry={cfRy}
+										fill="var(--mustard)"
+										fill-opacity="0.09"
+										stroke="var(--ink)"
+										stroke-opacity="0.55"
+										stroke-width="1.75"
+										stroke-dasharray="5 4"
+										vector-effect="non-scaling-stroke"
+										pointer-events="none"
+									/>
+								{/if}
 
 								{#each markedMarks as m (m.c.entity_id + '-mk')}
 									<circle
@@ -1159,6 +1304,19 @@
 								</div>
 							{/if}
 						</div>
+
+						{#if clusterFocus && !picker}
+							<button
+								type="button"
+								class="cluster-pill"
+								data-testid="map-cluster-pill"
+								onclick={() => (clusterFocus = null)}
+							>
+								<span>{clusterFocus.total} in this spot</span>
+								<span class="cluster-pill-x" aria-hidden="true">×</span>
+								<span class="sr-only">Clear highlight</span>
+							</button>
+						{/if}
 
 						{#if picker}
 							<div
@@ -1528,6 +1686,47 @@
 
 	.dot {
 		cursor: pointer;
+		transition: fill-opacity 180ms ease;
+	}
+
+	.dot.dimmed {
+		fill-opacity: 0.12;
+	}
+
+	.dot.focused {
+		fill-opacity: 0.78;
+	}
+
+	.edge-dots.dimmed {
+		opacity: 0.25;
+	}
+
+	.cluster-pill {
+		position: absolute;
+		top: 8px;
+		left: 50%;
+		transform: translateX(-50%);
+		z-index: 15;
+		min-height: 44px;
+		padding: 0 14px;
+		border-radius: 999px;
+		border: 1.5px solid var(--ink);
+		background: var(--card);
+		color: var(--ink);
+		box-shadow: 2px 2px 0 var(--mustard);
+		font-size: 13px;
+		font-weight: 700;
+		font-variant-numeric: tabular-nums;
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		white-space: nowrap;
+	}
+
+	.cluster-pill-x {
+		font-size: 16px;
+		line-height: 1;
+		color: var(--muted);
 	}
 
 	.dot.active {
