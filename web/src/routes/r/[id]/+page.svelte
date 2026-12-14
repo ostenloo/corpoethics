@@ -102,11 +102,8 @@
 		return 'Your report · Values';
 	});
 
-	const formulaText = $derived.by(() => {
-		const pp = Number(balanceStep);
-		const pv = 100 - pp;
-		return `Fit = values match × ${pv}% + political closeness × ${pp}%`;
-	});
+	const politicsWeight = $derived(Number(balanceStep));
+	const valuesWeight = $derived(100 - politicsWeight);
 
 	onMount(() => {
 		editToken = captureEditFragment(profileId, {
@@ -304,25 +301,37 @@
 	<!-- Balance control (Both mode only) -->
 	{#if showBalanceControl}
 		<section aria-labelledby="balance-heading" class="balance-panel">
-			<div class="balance-copy">
+			<div class="balance-controls">
 				<h2 id="balance-heading" class="display balance-h2">Balance values and politics</h2>
-				<span class="balance-formula">{formulaText}</span>
+				<div role="radiogroup" aria-labelledby="balance-heading" class="balance-group">
+					{#each balanceOptions as opt (opt.key)}
+						{#if balanceKeys.includes(opt.key)}
+							<label class="balance-option">
+								<input
+									type="radio"
+									name="report-balance"
+									value={opt.key}
+									checked={balanceStep === opt.key}
+									onchange={() => pickBalance(opt.key)}
+								/>
+								<span class="balance-choice">
+									<span class="balance-dot" aria-hidden="true"></span>
+									{opt.label}
+								</span>
+							</label>
+						{/if}
+					{/each}
+				</div>
 			</div>
-			<div role="radiogroup" aria-label="Balance between values and politics" class="balance-group">
-				{#each balanceOptions as opt (opt.key)}
-					{#if balanceKeys.includes(opt.key)}
-						<button
-							type="button"
-							role="radio"
-							aria-checked={balanceStep === opt.key}
-							class="balance-btn"
-							class:active={balanceStep === opt.key}
-							onclick={() => pickBalance(opt.key)}
-						>
-							{opt.label}
-						</button>
-					{/if}
-				{/each}
+			<div class="balance-breakdown">
+				<div class="balance-weights" aria-hidden="true">
+					<span><strong>{valuesWeight}%</strong> Values</span>
+					<span><strong>{politicsWeight}%</strong> Politics</span>
+				</div>
+				<div class="balance-meter" style:--values-weight="{valuesWeight}%" aria-hidden="true"></div>
+				<p class="balance-formula" role="status">
+					Fit = values match × {valuesWeight}% + political closeness × {politicsWeight}%
+				</p>
 			</div>
 		</section>
 	{/if}
@@ -805,58 +814,147 @@
 
 	/* Balance control */
 	.balance-panel {
-		background: var(--mustard-soft);
+		background: var(--card);
 		border: 2px solid var(--ink);
 		border-radius: 18px;
-		padding: 22px 24px;
-		display: flex;
-		flex-wrap: wrap;
+		box-shadow: 4px 4px 0 var(--mustard);
+		padding: 24px;
+		display: grid;
+		grid-template-columns: minmax(0, 3fr) minmax(230px, 2fr);
 		align-items: center;
-		justify-content: space-between;
-		gap: 18px;
+		gap: 24px;
 	}
 
-	.balance-copy {
-		flex: 1 1 300px;
-		display: flex;
-		flex-direction: column;
-		gap: 4px;
+	.balance-controls {
+		display: grid;
+		gap: 14px;
 	}
 
 	.balance-h2 {
-		font-size: 22px;
-	}
-
-	.balance-formula {
-		font-size: 14px;
-		color: var(--ink);
+		font-size: clamp(22px, 3vw, 28px);
+		line-height: 1.12;
 	}
 
 	.balance-group {
-		display: flex;
-		flex-wrap: wrap;
+		display: grid;
+		grid-auto-flow: column;
+		grid-auto-columns: minmax(0, 1fr);
 		gap: 6px;
-		padding: 4px;
-		background: var(--card);
-		border: 2px solid var(--ink);
-		border-radius: 999px;
 	}
 
-	.balance-btn {
-		height: 44px;
-		padding: 0 16px;
-		border-radius: 999px;
-		border: none;
-		background: transparent;
+	.balance-option {
+		position: relative;
+		display: grid;
+		cursor: pointer;
+	}
+
+	.balance-option input {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		margin: 0;
+		opacity: 0;
+		cursor: inherit;
+	}
+
+	.balance-choice {
+		display: grid;
+		grid-template-rows: auto 1fr;
+		justify-items: center;
+		align-items: center;
+		gap: 6px;
+		min-height: 64px;
+		padding: 8px 2px;
+		border: 1px solid var(--line);
+		border-radius: 10px;
+		background: var(--paper);
 		color: var(--ink);
-		font-size: 14px;
+		font-size: clamp(12px, 1.5vw, 14px);
 		font-weight: 600;
-		white-space: nowrap;
+		line-height: 1.15;
+		text-align: center;
 	}
 
-	.balance-btn.active {
+	.balance-dot {
+		width: 12px;
+		height: 12px;
+		border: 1.5px solid var(--control);
+		border-radius: 50%;
+	}
+
+	@media (hover: hover) {
+		.balance-option:hover .balance-choice {
+			border-color: var(--ink);
+		}
+	}
+
+	.balance-option input:checked + .balance-choice {
+		border-color: var(--ink);
 		background: var(--ink);
 		color: var(--card);
+	}
+
+	.balance-option input:checked + .balance-choice .balance-dot {
+		border-color: var(--mustard);
+		background: var(--mustard);
+		box-shadow: inset 0 0 0 2px var(--ink);
+	}
+
+	.balance-option input:focus-visible + .balance-choice {
+		outline: 3px solid var(--blue);
+		outline-offset: 2px;
+	}
+
+	.balance-breakdown {
+		display: grid;
+		gap: 8px;
+		padding: 14px 16px;
+		border: 1px solid var(--line);
+		border-radius: 12px;
+		background: var(--paper);
+	}
+
+	.balance-weights {
+		display: flex;
+		justify-content: space-between;
+		gap: 8px;
+		font-size: 13px;
+	}
+
+	.balance-weights strong {
+		font-variant-numeric: tabular-nums;
+	}
+
+	.balance-meter {
+		height: 10px;
+		border: 1px solid var(--ink);
+		border-radius: 999px;
+		background: linear-gradient(to right, var(--mustard) var(--values-weight), var(--rust) var(--values-weight));
+	}
+
+	.balance-formula {
+		color: var(--ink-2);
+		font-size: 13px;
+		line-height: 1.4;
+	}
+
+	@media (max-width: 760px) {
+		.balance-panel {
+			grid-template-columns: minmax(0, 1fr);
+			gap: 16px;
+			padding: 16px;
+		}
+	}
+
+	@media (max-width: 360px) {
+		.balance-panel {
+			padding: 12px;
+		}
+
+		.balance-group {
+			gap: 4px;
+		}
 	}
 
 	/* Sections */

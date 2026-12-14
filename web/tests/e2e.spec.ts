@@ -1,6 +1,45 @@
 import { test, expect } from '@playwright/test';
 
 test.describe('Corpoethics v3 quiz, report, map & redesign', () => {
+	test('report balance updates with keyboard and fits a narrow screen', async ({ page, request }) => {
+		const created = await request.post('/v1/profiles', {
+			data: {
+				mode: 'both',
+				items: [{
+					raw_input: 'Morningside Coffee',
+					entity_id: '11111111-1111-4111-8111-111111111111',
+					usage: 'daily'
+				}]
+			}
+		});
+		await expect(created).toBeOK();
+		const { profile, edit_token: editToken } = await created.json();
+		await page.goto(`/r/${profile.id}#edit=${editToken}`);
+		await expect(page.getByRole('link', { name: 'Edit answers' })).toBeVisible();
+
+		const balance = page.getByRole('radiogroup', { name: 'Balance values and politics' });
+		const even = balance.getByRole('radio', { name: 'Even', exact: true });
+		const formula = page.getByRole('status').filter({ hasText: 'Fit = values match' });
+		const overallFit = page.locator('.overall-num');
+		await expect(even).toBeChecked();
+		await expect(overallFit).toHaveText('28');
+
+		await even.press('ArrowRight');
+		await expect(balance.getByRole('radio', { name: 'Mostly politics' })).toBeChecked();
+		await expect(formula).toHaveText('Fit = values match × 25% + political closeness × 75%');
+		await expect(overallFit).toHaveText('21');
+
+		await page.setViewportSize({ width: 320, height: 700 });
+		const allValues = balance.getByRole('radio', { name: 'All values' });
+		await allValues.click();
+		await expect(allValues).toBeChecked();
+		await expect(formula).toHaveText('Fit = values match × 100% + political closeness × 0%');
+		await expect(overallFit).toHaveText('41');
+		expect(
+			await balance.evaluate((group) => group.scrollWidth - group.clientWidth)
+		).toBeLessThanOrEqual(0);
+	});
+
 	test('Values-only quiz enforces required answers, preserves on reload, omits uncovered issues', async ({ page }) => {
 		await page.goto('/quiz');
 		await expect(page.getByRole('heading', { name: /Who’s really behind/i })).toBeVisible();
