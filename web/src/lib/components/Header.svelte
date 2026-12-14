@@ -403,10 +403,10 @@
 													class="rename-input"
 												/>
 												<button type="button" class="icon-btn icon-save" aria-label="Save name" title="Save" onclick={(e) => { e.stopPropagation(); saveRename(); }}>
-													<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10" /></svg>
+													<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
 												</button>
 												<button type="button" class="icon-btn" aria-label="Cancel rename" title="Cancel" onclick={(e) => { e.stopPropagation(); cancelRow(); }}>
-													<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+													<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
 												</button>
 											</div>
 										{:else if removing}
@@ -662,10 +662,10 @@
 										class="rename-input"
 									/>
 									<button type="button" class="sheet-icon-btn icon-save" aria-label="Save name" title="Save" onclick={(e) => { e.stopPropagation(); saveRename(); }}>
-										<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10" /></svg>
+										<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
 									</button>
 									<button type="button" class="sheet-icon-btn" aria-label="Cancel rename" title="Cancel" onclick={(e) => { e.stopPropagation(); cancelRow(); }}>
-										<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+										<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
 									</button>
 								</div>
 							{:else if removing}
@@ -965,19 +965,16 @@
 		color: var(--rust);
 	}
 
-	.icon-save {
-		background: var(--ink);
-		color: var(--card);
-	}
-
-	.icon-save:hover {
-		background: var(--orange);
-		color: var(--orange-ink);
-	}
-
-	.pop-item.editing .icon-btn:not(.icon-save):hover {
-		background: var(--mustard-soft);
+	.rename-row .icon-btn:hover,
+	.sheet-rename-row .sheet-icon-btn:hover {
+		background: var(--fill);
 		color: var(--ink);
+	}
+
+	.rename-row .icon-save:hover,
+	.sheet-rename-row .icon-save:hover {
+		background: var(--olive-soft);
+		color: var(--olive-ink);
 	}
 
 	.rename-row {
@@ -1399,11 +1396,6 @@
 		align-items: center;
 		justify-content: center;
 		padding: 0;
-	}
-
-	.sheet-icon-btn.icon-save {
-		background: var(--ink);
-		color: var(--card);
 	}
 
 	.sheet-rename-row {
