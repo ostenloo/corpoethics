@@ -16,10 +16,17 @@ type RollCall struct {
 	Question string     `json:"question"`
 }
 
+// Political position bases (spec v6 §3.1).
+const (
+	PoliticsBasisPAC      = "pac"
+	PoliticsBasisEmployee = "employee"
+)
+
 // CompanyPoliticalPosition is one ultimate parent's computed position on one axis.
 type CompanyPoliticalPosition struct {
 	EntityID        uuid.UUID `json:"entity_id"`
 	Axis            string    `json:"axis"`
+	Basis           string    `json:"basis,omitempty"`
 	Position        float64   `json:"position"`
 	PositionSD      float64   `json:"position_sd"`
 	RecipientsCount int       `json:"recipients_count"`
@@ -93,9 +100,19 @@ func (d *DB) UpsertPACCandidateFlow(ctx context.Context, entityID uuid.UUID, cyc
 	return err
 }
 
+func (d *DB) UpsertEmployeeCandidateFlow(ctx context.Context, entityID uuid.UUID, cycle int, fecCandidateID string, amountUSD float64, contributors int, sourceID int16) error {
+	_, err := d.Pool.Exec(ctx, d.q.get("UpsertEmployeeCandidateFlow"),
+		entityID, cycle, fecCandidateID, amountUSD, contributors, sourceID)
+	return err
+}
+
 func (d *DB) UpsertCompanyPoliticalPosition(ctx context.Context, p CompanyPoliticalPosition) error {
+	basis := p.Basis
+	if basis == "" {
+		basis = PoliticsBasisPAC
+	}
 	_, err := d.Pool.Exec(ctx, d.q.get("UpsertCompanyPoliticalPosition"),
-		p.EntityID, p.Axis, p.Position, p.PositionSD, p.RecipientsCount,
+		p.EntityID, p.Axis, basis, p.Position, p.PositionSD, p.RecipientsCount,
 		p.DollarsMapped, p.CycleFrom, p.CycleTo)
 	return err
 }
@@ -118,7 +135,7 @@ func (d *DB) CompanyPoliticalPositionsForEntities(ctx context.Context, ids []uui
 	defer rows.Close()
 	for rows.Next() {
 		var p CompanyPoliticalPosition
-		if err := rows.Scan(&p.EntityID, &p.Axis, &p.Position, &p.PositionSD,
+		if err := rows.Scan(&p.EntityID, &p.Axis, &p.Basis, &p.Position, &p.PositionSD,
 			&p.RecipientsCount, &p.DollarsMapped, &p.CycleFrom, &p.CycleTo, &p.ComputedAt); err != nil {
 			return nil, err
 		}
@@ -171,6 +188,23 @@ func (d *DB) AllCompanyPoliticalPositions(ctx context.Context) ([]MappedCompany,
 
 func (d *DB) PACCandidateFlowsByParent(ctx context.Context, cycleFrom, cycleTo int) ([]ParentLawmakerFlow, error) {
 	rows, err := d.Pool.Query(ctx, d.q.get("PACCandidateFlowsByParent"), cycleFrom, cycleTo)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ParentLawmakerFlow
+	for rows.Next() {
+		var f ParentLawmakerFlow
+		if err := rows.Scan(&f.ParentID, &f.BioguideID, &f.TotalUSD); err != nil {
+			return nil, err
+		}
+		out = append(out, f)
+	}
+	return out, rows.Err()
+}
+
+func (d *DB) EmployeeCandidateFlowsByParent(ctx context.Context, cycleFrom, cycleTo int) ([]ParentLawmakerFlow, error) {
+	rows, err := d.Pool.Query(ctx, d.q.get("EmployeeCandidateFlowsByParent"), cycleFrom, cycleTo)
 	if err != nil {
 		return nil, err
 	}

@@ -128,15 +128,17 @@ type PartyRecord struct {
 	Keys    map[string]string
 }
 
-// PoliticalRecord is one PAC contribution or lobbying spend row.
+// PoliticalRecord is one PAC contribution, lobbying spend, employee giving, or
+// corporate super PAC row.
 type PoliticalRecord struct {
-	ID        string
-	Entity    EntityRef
-	Cycle     int
-	Channel   string
-	Party     *string
-	IssueCode *string
-	AmountUSD float64
+	ID                   string
+	Entity               EntityRef
+	Cycle                int
+	Channel              string
+	Party                *string
+	IssueCode            *string
+	RecipientCommitteeID *string
+	AmountUSD            float64
 }
 
 // RecordID implements Record.
@@ -154,6 +156,20 @@ type PACCandidateFlowRecord struct {
 
 // RecordID implements Record.
 func (r PACCandidateFlowRecord) RecordID() string { return r.ID }
+
+// EmployeeCandidateFlowRecord is one employer -> congressional candidate aggregate
+// from individual contributions, used for the employee political position basis (spec v6 §3.1).
+type EmployeeCandidateFlowRecord struct {
+	ID             string
+	Entity         EntityRef
+	Cycle          int
+	FECCandidateID string
+	AmountUSD      float64
+	Contributors   int
+}
+
+// RecordID implements Record.
+func (r EmployeeCandidateFlowRecord) RecordID() string { return r.ID }
 
 // RollCallRecord is one congressional roll-call vote metadata row (spec v3).
 type RollCallRecord struct {

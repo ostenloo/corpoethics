@@ -248,7 +248,7 @@ func (r *Runner) scoreEntity(
 			continue
 		}
 		hasMetric[*rt.IssueCode] = true
-		if metricNormUpdates != nil && rt.ID > 0 {
+		if metricNormUpdates != nil && rt.ID > 0 && rt.NormalizedValue == nil {
 			metricNormUpdates[rt.ID] = NormalizeMetric(*rt.Value, e.RevenueUSD, e.Employees, r.Cfg.SizeNorm)
 		}
 	}

@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/ostenloo/corpoethics/internal/db"
+	"github.com/ostenloo/corpoethics/internal/resolve"
 	"github.com/ostenloo/corpoethics/internal/score"
 	"github.com/ostenloo/corpoethics/internal/sources"
 )
@@ -204,7 +205,7 @@ func parseRow(row []string, col map[string]int, rawFileID int64) (sources.Incide
 		Jurisdiction: state,
 		Country:      "US",
 		Confidence:   1.0,
-		DedupeKey:    recID,
+		DedupeKey:    fmt.Sprintf("breach|%s|%s", resolve.Normalize(entity), announced.Format("2006-01")),
 		RawFileID:    rfPtr,
 		Parties: []sources.PartyRecord{{
 			RawName: entity,

@@ -288,72 +288,91 @@ func ComputeCompanyPositions(ctx context.Context, d *db.DB, statements []seed.Qu
 	}
 	lawmakerScores := LawmakerAxisScores(statements, votesByKey)
 
-	flows, err := d.PACCandidateFlowsByParent(ctx, cycleFrom, cycleTo)
-	if err != nil {
-		return ThresholdReport{}, err
-	}
-	byParent := map[uuid.UUID][]db.ParentLawmakerFlow{}
-	for _, f := range flows {
-		byParent[f.ParentID] = append(byParent[f.ParentID], f)
-	}
-
 	if err := d.ClearCompanyPoliticalPositions(ctx); err != nil {
 		return ThresholdReport{}, err
 	}
 
-	var rep ThresholdReport
-	for parentID, pFlows := range byParent {
-		for _, axis := range []string{"economy", "choices"} {
-			scores := lawmakerScores[axis]
-			var recips []RecipientScore
-			for _, f := range pFlows {
-				sc, ok := scores[f.BioguideID]
-				if !ok || f.TotalUSD <= 0 {
+	computeForBasis := func(basis string, flows []db.ParentLawmakerFlow) (ThresholdReport, error) {
+		byParent := map[uuid.UUID][]db.ParentLawmakerFlow{}
+		for _, f := range flows {
+			byParent[f.ParentID] = append(byParent[f.ParentID], f)
+		}
+		var rep ThresholdReport
+		for parentID, pFlows := range byParent {
+			for _, axis := range []string{"economy", "choices"} {
+				scores := lawmakerScores[axis]
+				var recips []RecipientScore
+				for _, f := range pFlows {
+					sc, ok := scores[f.BioguideID]
+					if !ok || f.TotalUSD <= 0 {
+						continue
+					}
+					recips = append(recips, RecipientScore{
+						BioguideID: f.BioguideID,
+						Score:      sc,
+						Dollars:    f.TotalUSD,
+					})
+				}
+				if len(recips) < MinMappedRecipients {
+					rep.TooFewRecip++
 					continue
 				}
-				recips = append(recips, RecipientScore{
-					BioguideID: f.BioguideID,
-					Score:      sc,
-					Dollars:    f.TotalUSD,
-				})
+				seedKey := uint64(parentID[0])<<56 | uint64(parentID[1])<<48 | uint64(parentID[2])<<40 |
+					uint64(parentID[3])<<32 | uint64(len(axis))
+				mean, sd, totalUSD := WeightedPositionAndSD(recips, seedKey)
+				if sd <= 10 {
+					rep.PassSD10++
+				}
+				if sd <= 15 {
+					rep.PassSD15++
+				}
+				if sd <= 20 {
+					rep.PassSD20++
+				}
+				if sd > maxSD {
+					continue
+				}
+				if err := d.UpsertCompanyPoliticalPosition(ctx, db.CompanyPoliticalPosition{
+					EntityID:        parentID,
+					Axis:            axis,
+					Basis:           basis,
+					Position:        math.Round(mean*10) / 10,
+					PositionSD:      math.Round(sd*10) / 10,
+					RecipientsCount: len(recips),
+					DollarsMapped:   totalUSD,
+					CycleFrom:       cycleFrom,
+					CycleTo:         cycleTo,
+				}); err != nil {
+					return rep, err
+				}
+				rep.Stored++
 			}
-			if len(recips) < MinMappedRecipients {
-				rep.TooFewRecip++
-				continue
-			}
-			seedKey := uint64(parentID[0])<<56 | uint64(parentID[1])<<48 | uint64(parentID[2])<<40 |
-				uint64(parentID[3])<<32 | uint64(len(axis))
-			mean, sd, totalUSD := WeightedPositionAndSD(recips, seedKey)
-			if sd <= 10 {
-				rep.PassSD10++
-			}
-			if sd <= 15 {
-				rep.PassSD15++
-			}
-			if sd <= 20 {
-				rep.PassSD20++
-			}
-			if sd > maxSD {
-				continue
-			}
-			if err := d.UpsertCompanyPoliticalPosition(ctx, db.CompanyPoliticalPosition{
-				EntityID:        parentID,
-				Axis:            axis,
-				Position:        math.Round(mean*10) / 10,
-				PositionSD:      math.Round(sd*10) / 10,
-				RecipientsCount: len(recips),
-				DollarsMapped:   totalUSD,
-				CycleFrom:       cycleFrom,
-				CycleTo:         cycleTo,
-			}); err != nil {
-				return rep, err
-			}
-			rep.Stored++
 		}
+		return rep, nil
 	}
+
+	pacFlows, err := d.PACCandidateFlowsByParent(ctx, cycleFrom, cycleTo)
+	if err != nil {
+		return ThresholdReport{}, err
+	}
+	rep, err := computeForBasis(db.PoliticsBasisPAC, pacFlows)
+	if err != nil {
+		return rep, err
+	}
+
+	empFlows, err := d.EmployeeCandidateFlowsByParent(ctx, cycleFrom, cycleTo)
+	if err != nil {
+		return rep, err
+	}
+	empRep, err := computeForBasis(db.PoliticsBasisEmployee, empFlows)
+	if err != nil {
+		return rep, err
+	}
+
 	if log != nil {
 		log.Info("company political positions computed",
-			"stored", rep.Stored,
+			"pac_stored", rep.Stored,
+			"employee_stored", empRep.Stored,
 			"pass_sd10", rep.PassSD10,
 			"pass_sd15", rep.PassSD15,
 			"pass_sd20", rep.PassSD20,

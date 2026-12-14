@@ -48,6 +48,7 @@ type SourceSeed struct {
 	LicenseID    string `yaml:"license_id"`
 	Attribution  string `yaml:"attribution"`
 	HomepageURL  string `yaml:"homepage_url"`
+	Schedule     string `yaml:"schedule"`
 	ScheduleCron string `yaml:"schedule_cron"`
 	MaxStaleness string `yaml:"max_staleness"`
 	Authority    int16  `yaml:"ownership_authority"`
@@ -206,9 +207,13 @@ func (s *Seeds) Apply(ctx context.Context, d *db.DB) error {
 		if phase == 0 {
 			phase = 1
 		}
+		sched := src.ScheduleCron
+		if src.Schedule == "manual" {
+			sched = "manual"
+		}
 		if _, err := d.UpsertSource(ctx, db.Source{
 			Name: src.Name, LicenseID: src.LicenseID, Attribution: src.Attribution,
-			HomepageURL: src.HomepageURL, ScheduleCron: src.ScheduleCron,
+			HomepageURL: src.HomepageURL, ScheduleCron: sched,
 			MaxStaleness: staleness, Authority: src.Authority, Phase: phase,
 			Enabled: enabled,
 		}); err != nil {

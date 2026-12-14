@@ -12,11 +12,16 @@ import (
 	"github.com/ostenloo/corpoethics/internal/db"
 	"github.com/ostenloo/corpoethics/internal/score"
 	"github.com/ostenloo/corpoethics/internal/sources"
+	"github.com/ostenloo/corpoethics/internal/sources/cabreach"
+	"github.com/ostenloo/corpoethics/internal/sources/cfpb"
 	"github.com/ostenloo/corpoethics/internal/sources/cpr"
 	"github.com/ostenloo/corpoethics/internal/sources/cpsc"
 	"github.com/ostenloo/corpoethics/internal/sources/dol"
 	"github.com/ostenloo/corpoethics/internal/sources/echo"
+	"github.com/ostenloo/corpoethics/internal/sources/fdacompliance"
 	"github.com/ostenloo/corpoethics/internal/sources/fec"
+	"github.com/ostenloo/corpoethics/internal/sources/fsis"
+	"github.com/ostenloo/corpoethics/internal/sources/ftc"
 	"github.com/ostenloo/corpoethics/internal/sources/ghgrp"
 	"github.com/ostenloo/corpoethics/internal/sources/gleif"
 	"github.com/ostenloo/corpoethics/internal/sources/hhsocr"
@@ -28,6 +33,9 @@ import (
 	"github.com/ostenloo/corpoethics/internal/sources/opensanctions"
 	"github.com/ostenloo/corpoethics/internal/sources/rollcall"
 	"github.com/ostenloo/corpoethics/internal/sources/sec"
+	"github.com/ostenloo/corpoethics/internal/sources/seclit"
+	"github.com/ostenloo/corpoethics/internal/sources/secxbrl"
+	"github.com/ostenloo/corpoethics/internal/sources/tri"
 	"github.com/ostenloo/corpoethics/internal/sources/wikidata"
 	"github.com/ostenloo/corpoethics/internal/sources/wikirate"
 )
@@ -63,7 +71,10 @@ var builders = []struct {
 	{"nhtsa", func(b *sources.Base, l *slog.Logger) sources.Source { return nhtsa.New(b, l) }, false},
 	{"cpr", func(b *sources.Base, l *slog.Logger) sources.Source { return cpr.New(b, l) }, false},
 	{"fec", func(b *sources.Base, l *slog.Logger) sources.Source { return fec.New(b, l) }, false},
+	{"fec_indiv", func(b *sources.Base, l *slog.Logger) sources.Source { return fec.NewIndiv(b, l) }, false},
+	{"fec_corp", func(b *sources.Base, l *slog.Logger) sources.Source { return fec.NewCorp(b, l) }, false},
 	{"lda", func(b *sources.Base, l *slog.Logger) sources.Source { return lda.New(b, l) }, false},
+	{"lda203", func(b *sources.Base, l *slog.Logger) sources.Source { return lda.New203(b, l) }, false},
 	{"ghgrp", func(b *sources.Base, l *slog.Logger) sources.Source { return ghgrp.New(b, l) }, false},
 	{"opensanctions", func(b *sources.Base, l *slog.Logger) sources.Source { return opensanctions.New(b, l) }, false},
 	{"nlrb", func(b *sources.Base, l *slog.Logger) sources.Source { return nlrb.New(b, l) }, false},
@@ -71,6 +82,14 @@ var builders = []struct {
 	{"wikirate", func(b *sources.Base, l *slog.Logger) sources.Source { return wikirate.New(b, l) }, false},
 	{"bcorp", func(b *sources.Base, l *slog.Logger) sources.Source { return wikirate.NewBCorp(b, l) }, false},
 	{"rollcall", func(b *sources.Base, l *slog.Logger) sources.Source { return rollcall.New(b, l) }, false},
+	{"cfpb", func(b *sources.Base, l *slog.Logger) sources.Source { return cfpb.New(b, l) }, false},
+	{"tri", func(b *sources.Base, l *slog.Logger) sources.Source { return tri.New(b, l) }, false},
+	{"fsis", func(b *sources.Base, l *slog.Logger) sources.Source { return fsis.New(b, l) }, false},
+	{"sec_xbrl_tax", func(b *sources.Base, l *slog.Logger) sources.Source { return secxbrl.New(b, l) }, false},
+	{"ca_breach", func(b *sources.Base, l *slog.Logger) sources.Source { return cabreach.New(b, l) }, false},
+	{"sec_lit", func(b *sources.Base, l *slog.Logger) sources.Source { return seclit.New(b, l) }, false},
+	{"ftc", func(b *sources.Base, l *slog.Logger) sources.Source { return ftc.New(b, l) }, false},
+	{"fda_compliance", func(b *sources.Base, l *slog.Logger) sources.Source { return fdacompliance.New(b, l) }, false},
 }
 
 // Build constructs one adapter by name.

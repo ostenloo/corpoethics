@@ -23,16 +23,29 @@ import (
 	"github.com/ostenloo/corpoethics/internal/sources"
 )
 
-const bulkURL = "https://data.opensanctions.org/datasets/latest/sanctions/targets.simple.csv"
+const (
+	datasetURLTemplate = "https://data.opensanctions.org/datasets/latest/%s/targets.simple.csv"
+	forcedLaborDataset = "us_cbp_forced_labor"
+)
 
-// Source is the OpenSanctions sanctions-list ingester.
+// Source is the OpenSanctions sanctions and forced-labor list ingester (spec v2 §B.1, v6 §4.8).
 type Source struct {
 	*sources.Base
-	Log *slog.Logger
+	Log      *slog.Logger
+	Datasets []string
 }
 
 func New(base *sources.Base, log *slog.Logger) *Source {
-	return &Source{Base: base, Log: log}
+	ds := []string{"sanctions", forcedLaborDataset}
+	if raw := strings.TrimSpace(os.Getenv("OPENSANCTIONS_DATASETS")); raw != "" {
+		ds = nil
+		for _, p := range strings.Split(raw, ",") {
+			if s := strings.TrimSpace(p); s != "" {
+				ds = append(ds, s)
+			}
+		}
+	}
+	return &Source{Base: base, Log: log, Datasets: ds}
 }
 
 func (s *Source) Name() string { return "opensanctions" }
@@ -49,14 +62,25 @@ func (s *Source) Schedule() string { return "0 4 * * 6" }
 
 func (s *Source) Fetch(ctx context.Context, _ time.Time) (sources.RawBatch, error) {
 	batch := sources.RawBatch{RunID: s.RunID}
-	f, err := s.Store.Fetch(ctx, s.Name(), s.RunID, bulkURL, sources.FetchOptions{
-		Tag: "sanctions-targets",
-		Ext: ".csv",
-	})
-	if err != nil {
-		return batch, err
+	datasets := s.Datasets
+	if len(datasets) == 0 {
+		datasets = []string{"sanctions", forcedLaborDataset}
 	}
-	batch.Files = append(batch.Files, f)
+	for _, ds := range datasets {
+		url := fmt.Sprintf(datasetURLTemplate, ds)
+		f, err := s.Store.Fetch(ctx, s.Name(), s.RunID, url, sources.FetchOptions{
+			Tag: "dataset:" + ds,
+			Ext: ".csv",
+		})
+		if err != nil {
+			s.Log.Warn("opensanctions dataset fetch failed", "dataset", ds, "err", err)
+			continue
+		}
+		batch.Files = append(batch.Files, f)
+	}
+	if len(batch.Files) == 0 {
+		return batch, fmt.Errorf("opensanctions: failed to fetch any dataset from %v", datasets)
+	}
 	return batch, nil
 }
 
@@ -101,7 +125,7 @@ func (s *Source) Parse(ctx context.Context, batch sources.RawBatch) iter.Seq2[so
 					if err != nil {
 						continue // skip malformed CSV lines
 					}
-					rec, ok := parseRow(row, col, f.ID)
+					rec, ok := parseRowForTag(row, col, f.ID, f.Tag)
 					if !ok {
 						continue
 					}
@@ -135,6 +159,10 @@ func cell(row []string, col map[string]int, name string) string {
 }
 
 func parseRow(row []string, col map[string]int, rawFileID int64) (sources.IncidentRecord, bool) {
+	return parseRowForTag(row, col, rawFileID, "")
+}
+
+func parseRowForTag(row []string, col map[string]int, rawFileID int64, fileTag string) (sources.IncidentRecord, bool) {
 	schema := cell(row, col, "schema")
 	switch schema {
 	case "Company", "Organization", "LegalEntity":
@@ -159,10 +187,43 @@ func parseRow(row []string, col map[string]int, rawFileID int64) (sources.Incide
 	country := firstCountry(countries)
 	keys := extractIdentifiers(identifiers)
 
-	title := fmt.Sprintf("Sanctions listing: %s", name)
-	if ds := firstSegment(datasets); ds != "" {
-		title = fmt.Sprintf("Sanctions listing (%s): %s", ds, name)
+	isForcedLabor := fileTag == "dataset:"+forcedLaborDataset ||
+		strings.Contains(strings.ToLower(datasets), forcedLaborDataset) ||
+		strings.Contains(strings.ToLower(datasets), "uflpa")
+
+	var (
+		recID  string
+		title  string
+		status string
+		facts  score.Facts
+		issues []string
+		agency string
+	)
+	if isForcedLabor {
+		recID = "opensanctions:fl:" + id
+		title = fmt.Sprintf("CBP forced labor action: %s", name)
+		// Spec v6 §4.8: WROs -> charged, Findings -> adjudicated, ForcedOrChildLabor: true.
+		lowSanc := strings.ToLower(sanctions)
+		if strings.Contains(lowSanc, "finding") {
+			status = db.StatusAdjudicated
+		} else {
+			status = db.StatusCharged
+		}
+		facts = score.Facts{ForcedOrChildLabor: true}
+		issues = []string{"labor.forced_child_labor"}
+		agency = "U.S. Customs and Border Protection (via OpenSanctions)"
+	} else {
+		recID = "opensanctions:" + id
+		title = fmt.Sprintf("Sanctions listing: %s", name)
+		if ds := firstSegment(datasets); ds != "" {
+			title = fmt.Sprintf("Sanctions listing (%s): %s", ds, name)
+		}
+		status = db.StatusAdjudicated
+		facts = score.Facts{SanctionsListing: true}
+		issues = []string{"hr.conflict_sanctions"}
+		agency = "OpenSanctions"
 	}
+
 	summary := sanctions
 	if summary == "" {
 		summary = fmt.Sprintf("Listed in OpenSanctions datasets: %s", datasets)
@@ -184,17 +245,17 @@ func parseRow(row []string, col map[string]int, rawFileID int64) (sources.Incide
 	}
 
 	return sources.IncidentRecord{
-		ID:          "opensanctions:" + id,
+		ID:          recID,
 		Title:       title,
 		Summary:     summary,
-		Status:      db.StatusAdjudicated,
-		Facts:       score.Facts{SanctionsListing: true},
-		Issues:      []string{"hr.conflict_sanctions"},
+		Status:      status,
+		Facts:       facts,
+		Issues:      issues,
 		AnnouncedOn: announced,
-		Agency:      "OpenSanctions",
+		Agency:      agency,
 		Country:     country,
 		Confidence:  1.0,
-		DedupeKey:   "opensanctions:" + id,
+		DedupeKey:   recID,
 		Parties: []sources.PartyRecord{{
 			RawName: name,
 			Role:    db.RoleRespondent,

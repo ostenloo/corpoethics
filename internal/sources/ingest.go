@@ -34,6 +34,12 @@ type RunAware interface {
 	SetRun(runID int64)
 }
 
+// PostRunner is an optional hook for adapters that emit summary review items
+// (e.g. top unmatched employers in fec_indiv) after all records have been loaded.
+type PostRunner interface {
+	PostRun(ctx context.Context) error
+}
+
 // Stats is the outcome of one ingest run.
 type Stats struct {
 	Source  string
@@ -175,13 +181,25 @@ func (r *Runner) Run(ctx context.Context, src Source) (Stats, error) {
 	if err := flush(); err != nil {
 		return finish(db.RunFailed, err)
 	}
+	if pr, ok := src.(PostRunner); ok {
+		if err := pr.PostRun(ctx); err != nil {
+			log.Warn("post-run hook failed", "err", err)
+		}
+	}
 
 	status := db.RunOK
+	if batch.Partial {
+		status = db.RunPartial
+	}
 	readable := stats.Loaded + stats.Rejected
 	if readable > 0 && float64(stats.Rejected)/float64(readable) > maxRejectRatio {
 		status = db.RunPartial
 		log.Warn("run partial: too many records could not be read",
 			"loaded", stats.Loaded, "rejected", stats.Rejected)
+	}
+	// Spec v6 §6: log how many matched records roll up through a conflicting chain.
+	if conflicts, err := r.DB.ConflictingChainMatchesForSource(ctx, sourceID); err == nil && conflicts > 0 {
+		log.Info("conflicting ownership chains", "conflicting_chain_matches", conflicts)
 	}
 	log.Info("ingest complete", "status", status, "fetched", stats.Fetched,
 		"loaded", stats.Loaded, "skipped", stats.Skipped, "rejected", stats.Rejected,

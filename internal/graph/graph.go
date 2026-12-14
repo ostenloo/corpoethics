@@ -52,6 +52,10 @@ func (b *Builder) Rebuild(ctx context.Context) (Result, error) {
 	}
 	res.ClosureRows = rows
 
+	if err := b.DB.RefreshConsumerParents(ctx); err != nil {
+		b.Log.Warn("refresh consumer_parents failed", "err", err)
+	}
+
 	// Conflicts: two sources name different current controlling parents. The higher
 	// authority already won in the view; the disagreement still needs a human,
 	// because the usual cause is a source that has not caught up with an

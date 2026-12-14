@@ -24,7 +24,14 @@ type Source struct {
 	Phase         int16
 	Enabled       bool
 	LastSuccessAt *time.Time
+	NewestRawAt   *time.Time
 	Stale         bool
+}
+
+// IsManual reports whether this source is updated via manual portal exports
+// rather than the automated scheduler (spec v6 §2.2).
+func (s Source) IsManual() bool {
+	return s.ScheduleCron == "manual"
 }
 
 // RunStatus is the lifecycle of one ingest run.
@@ -63,7 +70,7 @@ func (d *DB) ListSources(ctx context.Context) ([]Source, error) {
 		var staleness pgInterval
 		if err := rows.Scan(&s.ID, &s.Name, &s.LicenseID, &s.Attribution, &s.HomepageURL,
 			&s.ScheduleCron, &staleness, &s.Authority, &s.Phase, &s.Enabled,
-			&s.LastSuccessAt, &s.Stale); err != nil {
+			&s.LastSuccessAt, &s.NewestRawAt, &s.Stale); err != nil {
 			return nil, err
 		}
 		s.MaxStaleness = staleness.Duration()
@@ -241,5 +248,63 @@ func (d *DB) LatestSourceRuns(ctx context.Context) ([]SourceRunSummary, error) {
 func (d *DB) LLMTokensToday(ctx context.Context) (int64, error) {
 	var n int64
 	err := d.Pool.QueryRow(ctx, d.q.get("LLMTokensToday")).Scan(&n)
+	return n, err
+}
+
+// SettingRow is one key/value row from the settings table.
+type SettingRow struct {
+	Key       string
+	Value     json.RawMessage
+	UpdatedAt time.Time
+}
+
+// RawFileRef is a previously stored raw file for a source.
+type RawFileRef struct {
+	ID   int64
+	URL  string
+	Path string
+}
+
+// RawFilesForSource lists all raw files recorded for a source, oldest first.
+func (d *DB) RawFilesForSource(ctx context.Context, sourceName string) ([]RawFileRef, error) {
+	rows, err := d.Pool.Query(ctx, d.q.get("RawFilesForSource"), sourceName)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []RawFileRef
+	for rows.Next() {
+		var r RawFileRef
+		if err := rows.Scan(&r.ID, &r.URL, &r.Path); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// ListSettingsByPrefix returns every setting whose key starts with prefix.
+func (d *DB) ListSettingsByPrefix(ctx context.Context, prefix string) ([]SettingRow, error) {
+	rows, err := d.Pool.Query(ctx, d.q.get("ListSettingsByPrefix"), prefix+"%")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []SettingRow
+	for rows.Next() {
+		var r SettingRow
+		if err := rows.Scan(&r.Key, &r.Value, &r.UpdatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// ConflictingChainMatchesForSource counts matched records from sourceID whose
+// resolved entity rolls up through a chain flagged as conflicting (spec v6 §6).
+func (d *DB) ConflictingChainMatchesForSource(ctx context.Context, sourceID int16) (int64, error) {
+	var n int64
+	err := d.Pool.QueryRow(ctx, d.q.get("ConflictingChainMatchesForSource"), sourceID).Scan(&n)
 	return n, err
 }

@@ -557,3 +557,83 @@ and add a line here with the date.
 - **Roll-call bulk CSVs:** `https://voteview.com/static/data/out/rollcalls/HS<congress>_rollcalls.csv`, `.../votes/HS<congress>_votes.csv`, `.../members/HS<congress>_members.csv` (UCLA Voteview, public domain / CC0, keyless).
 - **Legislator FEC crosswalk:** `https://unitedstates.github.io/congress-legislators/legislators-current.yaml` and `legislators-historical.yaml` (CC0 / public domain, keyless). Maps `bioguide_id` to `fec` candidate IDs (`H`/`S` prefixes) so FEC corporate PAC disbursements (`pac_candidate_flows`) join directly onto congressional roll-call votes (`member_votes`).
 - **Placement threshold:** Ultimate parents receive a position on an axis only with ≥ 3 distinct lawmakers with mapped votes across the current and previous FEC cycles and a 200-iteration dollar-weighted bootstrap standard deviation ≤ `POLITICS_MAX_SD` (default 15 points).
+
+
+---
+
+## Spec v6 sources (added 2026-12-14)
+
+> Note: Run live probes and append before-and-after `ce coverage consumer` numbers below each source after its first production run.
+
+### `fec_indiv` — FEC bulk individual contributions (by employer)
+
+- **Endpoint:** `https://www.fec.gov/files/bulk-downloads/<cycle>/indiv<yy>.zip`, `ccl<yy>.zip`, `cm<yy>.zip`, `cn<yy>.zip`.
+- **Auth / Limits:** Keyless, public domain. Rate-limited to 2 req/s.
+- **Notes:** Streams `itcont.txt` line-by-line (never loads whole cycle into memory). Drops `MEMO_CD = X`, non-`IND` rows, and stoplist employers in `seed/fec_employer_stoplist.yaml`. Hashes `NAME + ZIP_CODE` in memory only to count distinct contributors and discards hashes before emitting; no PII is stored in the database. Requires >= 25 distinct contributors per employer per cycle; queues top 500 unmatched employers by dollars to `review_queue` once per run.
+
+### `fec_corp` — FEC corporate contributions to super PACs
+
+- **Endpoint:** `https://www.fec.gov/files/bulk-downloads/<cycle>/cm<yy>.zip` and `indiv<yy>.zip`.
+- **Auth / Limits:** Keyless, public domain.
+- **Notes:** Filters `cm.txt` for `CMTE_TP = O` (independent-expenditure-only super PACs) and `itcont.txt` for `ENTITY_TP IN ('ORG', 'CORP')`, aggregating by `(contributor, cycle, recipient_committee_id)` into `political_flows` with channel `corp_superpac`.
+
+### `lda203` — LD-203 lobbyist and registrant contributions
+
+- **Endpoint:** `https://lda.gov/api/v1/contributions/`.
+- **Auth / Limits:** Uses `LDA_API_KEY` (`Authorization: Token <key>`); 15 req/min keyless, 120 req/min with key.
+- **Notes:** Keeps only in-house registrants (registrant lobbies for itself); outside lobbying/law firm contributions are skipped and never attributed to clients. Aggregated per `(registrant, cycle)` into `political_flows` with channel `lobbyist_contrib`.
+
+### `cfpb` — CFPB Consumer Complaint Database
+
+- **Endpoint:** `https://files.consumerfinance.gov/ccdb/complaints.csv.zip` (or `CFPB_CSV_PATH` / `CFPB_CSV_URL`).
+- **Auth / Limits:** Keyless, public domain.
+- **Notes:** Aggregated as company-year metrics (`cfpb_complaints`, `cfpb_monetary_relief`, `cfpb_untimely`), split by product into `consumer.predatory_finance` (loans, cards, mortgages, debt collection, credit reporting) vs `consumer.fraud_deception` (other products), over the last three complete years. Lookup-only with `cfpb_name` identifier scheme.
+
+### `tri` — EPA Toxics Release Inventory (TRI)
+
+- **Endpoint:** `https://data.epa.gov/efservice/downloads/tri/mv_tri_basic_download/<year>_US/csv` (or `TRI_CSV_PATH` / `TRI_CSV_URL_TEMPLATE`).
+- **Auth / Limits:** Keyless, public domain.
+- **Notes:** Prefers `STANDARDIZED PARENT COMPANY NAME`, skips blank/`NA` parents, aggregates total on-site and off-site releases (lbs) per parent-year into `env.pollution` metric `tri_total_releases_lbs` over the last three reporting years, using `duns` identifier hint when present.
+
+### `fsis` — USDA FSIS meat, poultry and egg recalls
+
+- **Endpoint:** `https://www.fsis.usda.gov/fsis/api/recall/v/1` (or `FSIS_JSON_PATH` / `FSIS_API_URL`).
+- **Auth / Limits:** Keyless, public domain.
+- **Notes:** Emits one `settled` incident per recall into `consumer.product_safety`, skipping Public Health Alerts. Class I recalls are tagged `[class_i]` in the summary without inflating severity facts unless deaths/injuries are explicitly stated. Establishment number stored under `fsis_est` party key.
+
+### `sec_xbrl_tax` — SEC EDGAR XBRL effective tax rates
+
+- **Endpoint:** `https://www.sec.gov/Archives/edgar/daily-index/xbrl/companyfacts.zip` (or `SEC_XBRL_PATH` / `SEC_XBRL_URL`).
+- **Auth / Limits:** Keyless, public domain; sends `SEC_USER_AGENT`.
+- **Notes:** Computes 3-year `sum(IncomeTaxesPaidNet) / sum(pretax_income)` from 10-K facts when 3-year pretax income > 0, clamped to `[-1, 1]`, resolved by 10-digit `cik`. Emits `cash_effective_tax_rate` (`HigherIsBetter: true`, `gov.tax_avoidance`) with `NormalizedValue` pre-set so the metric scorer ranks the ratio directly by industry without dividing by revenue.
+
+### `ca_breach` — California AG Data Breach Notices
+
+- **Endpoint:** `https://oag.ca.gov/privacy/databreach/list-export` (or `CA_BREACH_CSV_PATH` / `CA_BREACH_CSV_URL`).
+- **Auth / Limits:** Keyless, public records.
+- **Notes:** Emits `settled` incidents into `consumer.privacy_data` with `DedupeKey` aligned to `hhs_ocr` on `(normalized_org, breach_month)` and includes the California AG caveat that the notifying organization may not be the breached organization.
+
+### `sec_lit` — SEC Litigation Releases
+
+- **Endpoint:** RSS `https://www.sec.gov/enforcement-litigation/litigation-releases/rss` and paged listing `https://www.sec.gov/enforcement-litigation/litigation-releases?page=N`.
+- **Auth / Limits:** Keyless, public domain; sends `SEC_USER_AGENT`.
+- **Notes:** Structured listing/RSS parsing only (no free-text extraction); releases without structured corporate respondents are skipped and counted via `sources.Skip`. Status `adjudicated` when final/consent judgment is linked, `charged` otherwise; `AAER-` companions tagged in summary.
+
+### `ftc` — FTC Cases and Proceedings
+
+- **Endpoint:** `https://www.ftc.gov/legal-library/browse/cases-proceedings` (or `FTC_HTML_PATH` / `FTC_LISTING_URL`).
+- **Auth / Limits:** Keyless, public domain; polite crawl at 1 req/s.
+- **Notes:** Maps topic tags to `consumer.privacy_data`, `gov.antitrust`, or `consumer.fraud_deception`. Status `adjudicated` when final/consent/stipulated order or judgment is present, `charged` otherwise. Reads penalties only from structured fields.
+
+### `opensanctions` (`us_cbp_forced_labor` extension)
+
+- **Endpoint:** `https://data.opensanctions.org/datasets/latest/us_cbp_forced_labor/targets.simple.csv` (in addition to `sanctions`).
+- **Auth / Limits:** CC BY-NC 4.0 (non-commercial use).
+- **Notes:** Controlled via `OPENSANCTIONS_DATASETS`. WROs -> `charged`, Findings -> `adjudicated`, `ForcedOrChildLabor: true`, issue `labor.forced_child_labor`.
+
+### `fda_compliance` — FDA Data Dashboard Compliance Actions
+
+- **Endpoint:** Manual CSV export from `https://datadashboard.fda.gov/ora/cd/complianceactions.htm` (`FDA_COMPLIANCE_CSV_PATH` or `FDA_COMPLIANCE_CSV_URL`).
+- **Auth / Limits:** Public domain; `schedule: manual`.
+- **Export steps:** Open the FDA Data Dashboard Compliance Actions page, export the CSV dataset, set `FDA_COMPLIANCE_CSV_PATH=/path/to/export.csv`, and run `ce ingest fda_compliance`.
+- **Notes:** Warning letters -> `allegation`; injunctions and seizures -> `adjudicated`; issue `consumer.product_safety`; party keyed with `fei`.

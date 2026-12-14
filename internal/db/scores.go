@@ -216,26 +216,30 @@ func (d *DB) EntitiesWithScores(ctx context.Context) ([]uuid.UUID, error) {
 	return d.uuidList(ctx, "EntitiesWithScores")
 }
 
-// Political channels (spec 4).
+// Political channels (spec 4, spec v6 §3).
 const (
-	ChannelPAC      = "pac_contrib"
-	ChannelLobbying = "lobbying"
+	ChannelPAC             = "pac_contrib"
+	ChannelLobbying        = "lobbying"
+	ChannelEmployee        = "employee_contrib"
+	ChannelCorpSuperPAC    = "corp_superpac"
+	ChannelLobbyistContrib = "lobbyist_contrib"
 )
 
 // PoliticalFlow is one aggregated political money row.
 type PoliticalFlow struct {
-	EntityID  uuid.UUID `json:"-"`
-	Cycle     int       `json:"cycle"`
-	Channel   string    `json:"channel"`
-	Party     *string   `json:"recipient_party,omitempty"`
-	IssueCode *string   `json:"issue_code,omitempty"`
-	AmountUSD float64   `json:"amount_usd"`
+	EntityID             uuid.UUID `json:"-"`
+	Cycle                int       `json:"cycle"`
+	Channel              string    `json:"channel"`
+	Party                *string   `json:"recipient_party,omitempty"`
+	IssueCode            *string   `json:"issue_code,omitempty"`
+	RecipientCommitteeID *string   `json:"recipient_committee_id,omitempty"`
+	AmountUSD            float64   `json:"amount_usd"`
 }
 
 // UpsertPoliticalFlow stores a PAC contribution or lobbying spend row.
 func (d *DB) UpsertPoliticalFlow(ctx context.Context, f PoliticalFlow, sourceID int16, recordID string) error {
 	_, err := d.Pool.Exec(ctx, d.q.get("UpsertPoliticalFlow"), f.EntityID, f.Cycle,
-		f.Channel, f.Party, f.IssueCode, f.AmountUSD, sourceID, recordID)
+		f.Channel, f.Party, f.IssueCode, f.AmountUSD, sourceID, recordID, f.RecipientCommitteeID)
 	return err
 }
 

@@ -126,12 +126,13 @@ GROUP BY s.issue_code ORDER BY s.issue_code;
 
 -- name: UpsertPoliticalFlow
 INSERT INTO political_flows (entity_id, cycle, channel, recipient_party, issue_code,
-                             amount_usd, source_id, source_record_id)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+                             amount_usd, source_id, source_record_id, recipient_committee_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 ON CONFLICT (source_id, source_record_id) DO UPDATE SET
   entity_id = EXCLUDED.entity_id, cycle = EXCLUDED.cycle,
   recipient_party = EXCLUDED.recipient_party, issue_code = EXCLUDED.issue_code,
-  amount_usd = EXCLUDED.amount_usd;
+  amount_usd = EXCLUDED.amount_usd,
+  recipient_committee_id = EXCLUDED.recipient_committee_id;
 
 -- name: PoliticalForEntities
 SELECT entity_id, cycle, channel, recipient_party, issue_code, sum(amount_usd)

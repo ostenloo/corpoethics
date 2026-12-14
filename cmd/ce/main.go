@@ -59,14 +59,14 @@ func commands() []command {
 		{"rescore", "ce rescore [--all]", "Recompute scores.", true, cmdRescore},
 		{"reclassify", "ce reclassify [--apply]", "Re-check issue codes on model-extracted incidents; --apply writes and rescores.", true, cmdReclassify},
 		{"review", "ce review [--kind K] | ce review aliases", "Work the review queue.", true, cmdReview},
-		{"coverage", "ce coverage", "Print what the system knows, by issue and source.", true, cmdCoverage},
+		{"coverage", "ce coverage [consumer]", "Print what the system knows, by issue and source (or consumer-parent density).", true, cmdCoverage},
 		{"eval", "ce eval [--set S]", "Run the hand-labelled evaluation sets; non-zero below the bar.", true, cmdEval},
 		{"export", "ce export <table> [--out FILE]", "Export a table as CSV.", true, cmdExport},
 		{"llm", "ce llm pause|resume|status|estimate|run <task>", "Control and run phase-2 LLM jobs.", true, cmdLLM},
 		{"extract", "ce extract fetch|run ...", "Fetch text sources (agency_pr, wikipedia) and extract verified incidents.", true, cmdExtract},
 		{"politics", "ce politics review|positions", "Review political statements or recompute company political positions.", true, cmdPolitics},
 		{"featured", "ce featured", "Rebuild the cached home-page featured ownership chains.", true, cmdFeatured},
-		{"sources", "ce sources", "List the adapters this build carries.", false, cmdSources},
+		{"sources", "ce sources [progress]", "List adapters, stale manual sources, or resumable walk progress.", false, cmdSources},
 	}
 }
 

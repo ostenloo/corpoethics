@@ -31,8 +31,9 @@ type RawFile struct {
 
 // RawBatch is everything one Fetch wrote.
 type RawBatch struct {
-	RunID int64
-	Files []RawFile
+	RunID   int64
+	Files   []RawFile
+	Partial bool // true when a resumable walk made progress but is not yet complete (spec v6 §2.1)
 }
 
 // File returns the first file with the given tag.

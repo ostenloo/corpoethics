@@ -73,8 +73,10 @@ func TestWalkResumesFromTheStoredOffset(t *testing.T) {
 	defer func() { apiBaseOverride = origBase }()
 
 	// First run, capped at one page.
-	if _, err := newRun(1000).fetchDataset(ctx, "whd", "enforcement", "actions", nil, zeroTime()); err != nil {
+	if _, complete, err := newRun(1000).fetchDataset(ctx, "whd", "enforcement", "actions", nil, zeroTime()); err != nil {
 		t.Fatalf("first run: %v", err)
+	} else if complete {
+		t.Fatalf("first run should be incomplete")
 	}
 	var stored int
 	if _, err := d.GetSetting(ctx, offsetKey("whd", "enforcement"), &stored); err != nil {
@@ -86,8 +88,10 @@ func TestWalkResumesFromTheStoredOffset(t *testing.T) {
 
 	// Second run resumes rather than re-reading page one.
 	offsets = nil
-	if _, err := newRun(1000).fetchDataset(ctx, "whd", "enforcement", "actions", nil, zeroTime()); err != nil {
+	if _, complete, err := newRun(1000).fetchDataset(ctx, "whd", "enforcement", "actions", nil, zeroTime()); err != nil {
 		t.Fatalf("second run: %v", err)
+	} else if complete {
+		t.Fatalf("second run should be incomplete")
 	}
 	if len(offsets) == 0 || offsets[0] != "1000" {
 		t.Errorf("second run started at offset %v, want it to resume at 1000", offsets)
@@ -100,8 +104,10 @@ func TestWalkResumesFromTheStoredOffset(t *testing.T) {
 	}
 
 	// Third run reaches the end and resets, so the next pass starts fresh.
-	if _, err := newRun(1000).fetchDataset(ctx, "whd", "enforcement", "actions", nil, zeroTime()); err != nil {
+	if _, complete, err := newRun(1000).fetchDataset(ctx, "whd", "enforcement", "actions", nil, zeroTime()); err != nil {
 		t.Fatalf("third run: %v", err)
+	} else if !complete {
+		t.Fatalf("third run should be complete")
 	}
 	if _, err := d.GetSetting(ctx, offsetKey("whd", "enforcement"), &stored); err != nil {
 		t.Fatal(err)

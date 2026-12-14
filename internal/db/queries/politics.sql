@@ -22,13 +22,20 @@ VALUES ($1, $2, $3, $4, $5)
 ON CONFLICT (entity_id, cycle, fec_candidate_id, source_id) DO UPDATE SET
   amount_usd = EXCLUDED.amount_usd;
 
+-- name: UpsertEmployeeCandidateFlow
+INSERT INTO employee_candidate_flows (entity_id, cycle, fec_candidate_id, amount_usd, contributors, source_id)
+VALUES ($1, $2, $3, $4, $5, $6)
+ON CONFLICT (entity_id, cycle, fec_candidate_id, source_id) DO UPDATE SET
+  amount_usd   = EXCLUDED.amount_usd,
+  contributors = EXCLUDED.contributors;
+
 -- name: UpsertCompanyPoliticalPosition
 INSERT INTO company_political_positions (
-  entity_id, axis, position, position_sd, recipients_count,
+  entity_id, axis, basis, position, position_sd, recipients_count,
   dollars_mapped, cycle_from, cycle_to, computed_at
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now())
-ON CONFLICT (entity_id, axis) DO UPDATE SET
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now())
+ON CONFLICT (entity_id, axis, basis) DO UPDATE SET
   position         = EXCLUDED.position,
   position_sd      = EXCLUDED.position_sd,
   recipients_count = EXCLUDED.recipients_count,
@@ -41,10 +48,11 @@ ON CONFLICT (entity_id, axis) DO UPDATE SET
 DELETE FROM company_political_positions;
 
 -- name: CompanyPoliticalPositionsForEntities
-SELECT entity_id, axis, position, position_sd, recipients_count,
+SELECT entity_id, axis, basis, position, position_sd, recipients_count,
        dollars_mapped, cycle_from, cycle_to, computed_at
 FROM company_political_positions
-WHERE entity_id = ANY($1::uuid[]);
+WHERE entity_id = ANY($1::uuid[])
+  AND basis = 'pac';
 
 -- name: PACCandidateFlowsByParent
 -- Rolls PAC candidate flows from any entity up to its ultimate controlling parent
@@ -62,6 +70,28 @@ WITH ult AS (
 )
 SELECT u.parent_id, l.bioguide_id, sum(f.amount_usd)::float8 AS total_usd
 FROM pac_candidate_flows f
+JOIN ult u ON u.entity_id = f.entity_id
+JOIN legislator_fec_ids l ON l.fec_candidate_id = f.fec_candidate_id
+WHERE f.cycle BETWEEN $1 AND $2
+  AND f.amount_usd > 0
+GROUP BY u.parent_id, l.bioguide_id;
+
+-- name: EmployeeCandidateFlowsByParent
+-- Rolls employee candidate flows from any entity up to its ultimate controlling parent
+-- and joins onto legislator bioguide IDs across [cycle_from, cycle_to] (spec v6 §3.1).
+WITH ult AS (
+  SELECT e.id AS entity_id,
+    coalesce(
+      (SELECT c.ancestor_id FROM ownership_closure c
+       WHERE c.descendant_id = e.id
+         AND NOT EXISTS (SELECT 1 FROM ownership_closure up WHERE up.descendant_id = c.ancestor_id)
+       ORDER BY c.depth DESC LIMIT 1),
+      e.id
+    ) AS parent_id
+  FROM (SELECT DISTINCT entity_id AS id FROM employee_candidate_flows WHERE cycle BETWEEN $1 AND $2) e
+)
+SELECT u.parent_id, l.bioguide_id, sum(f.amount_usd)::float8 AS total_usd
+FROM employee_candidate_flows f
 JOIN ult u ON u.entity_id = f.entity_id
 JOIN legislator_fec_ids l ON l.fec_candidate_id = f.fec_candidate_id
 WHERE f.cycle BETWEEN $1 AND $2
@@ -147,6 +177,7 @@ SELECT e.id, e.slug, e.name, e.kind::text AS kind,
        max(p.cycle_to)                                      AS cycle_to
 FROM company_political_positions p
 JOIN entities e ON e.id = p.entity_id
+WHERE p.basis = 'pac'
 GROUP BY e.id, e.slug, e.name, e.kind
 HAVING count(DISTINCT p.axis) = 2
 ORDER BY max(p.dollars_mapped) DESC, e.name;

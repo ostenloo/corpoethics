@@ -300,6 +300,13 @@ func (s *Server) handleMetaCoverage(w http.ResponseWriter, r *http.Request) {
 		s.log.Warn("could not read stored eval results", "err", err)
 	}
 
+	// Consumer coverage aggregates (spec v6 §1.3). Log and omit if the view is not
+	// yet populated rather than failing the whole endpoint.
+	consumerCov, err := s.db.ConsumerCoverageReport(ctx)
+	if err != nil {
+		s.log.Warn("could not compute consumer coverage", "err", err)
+	}
+
 	s.respond(w, r, http.StatusOK, nil, nil, map[string]any{
 		"entities_by_kind":                    entities,
 		"ownership_edges_by_source":           edges,
@@ -311,5 +318,6 @@ func (s *Server) handleMetaCoverage(w http.ResponseWriter, r *http.Request) {
 		"open_review_by_kind":                 review,
 		"incidents_without_evidence":          noEvidence,
 		"golden_sets":                         golden,
+		"consumer":                            consumerCov,
 	})
 }

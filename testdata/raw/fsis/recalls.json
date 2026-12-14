@@ -1,0 +1,33 @@
+[
+  {
+    "field_recall_number": "024-2024",
+    "field_recall_type": "Active Recall",
+    "field_recall_classification": "High - Class I",
+    "field_recall_date": "2024-07-26",
+    "field_establishment": "Boar's Head Provisions Co., Inc.",
+    "field_est_number": "EST. 12612",
+    "field_recall_reason": "Product Contamination",
+    "field_title": "Boar's Head Provisions Co. Recalls Ready-To-Eat Liverwurst Products",
+    "field_summary": "Ready-to-eat liverwurst products may be adulterated with Listeria monocytogenes.",
+    "field_recall_url": "/recalls-alerts/boars-head-provisions-co--recalls-ready-eat-liverwurst-products"
+  },
+  {
+    "field_recall_number": "PHA-08012024-01",
+    "field_recall_type": "Public Health Alert",
+    "field_recall_classification": "High - Class I",
+    "field_recall_date": "2024-08-01",
+    "field_establishment": "Example Foods LLC",
+    "field_recall_reason": "Misbranding",
+    "field_title": "FSIS Issues Public Health Alert for Ground Beef"
+  },
+  {
+    "field_recall_number": "010-2024",
+    "field_recall_type": "Closed Recall",
+    "field_recall_classification": "Low - Class II",
+    "field_recall_date": "2024-03-14",
+    "field_establishment": "Tyson Foods, Inc.",
+    "field_est_number": "P-7089",
+    "field_recall_reason": "Extraneous Material",
+    "field_title": "Tyson Foods Recalls Chicken Products"
+  }
+]

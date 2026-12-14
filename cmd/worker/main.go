@@ -161,8 +161,12 @@ func periodicJobs(ctx context.Context, store *db.DB, log *slog.Logger) ([]*river
 
 	var out []*river.PeriodicJob
 	for _, src := range srcs {
-		// A source that is not part of this phase has no schedule yet.
+		// A source that is not part of this phase or is updated manually has no schedule.
 		if !src.Enabled {
+			continue
+		}
+		if src.IsManual() {
+			log.Info("manual source; skipped by scheduler", "source", src.Name)
 			continue
 		}
 		if !hasAdapter(src.Name) {

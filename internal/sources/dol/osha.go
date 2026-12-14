@@ -18,6 +18,7 @@ var (
 	oshaAgency        = envOr("DOL_OSHA_AGENCY", "osha")
 	oshaInspectionSet = envOr("DOL_OSHA_INSPECTION_DATASET", "inspection")
 	oshaViolationSet  = envOr("DOL_OSHA_VIOLATION_DATASET", "violation")
+	oshaInjurySet     = envOr("DOL_OSHA_INJURY_DATASET", "accident_injury")
 )
 
 // The columns each mapping reads. `fields` is the only payload lever the portal
@@ -31,6 +32,10 @@ var (
 		"activity_nr", "citation_id", "delete_flag", "viol_type", "issuance_date",
 		"current_penalty", "initial_penalty", "nr_instances", "nr_exposed", "gravity",
 		"final_order_date",
+	}
+	injuryFields = []string{
+		"activity_nr", "rel_insp_nr", "summary_nr", "degree_of_inj", "event_date",
+		"nature_of_inj",
 	}
 )
 
@@ -60,27 +65,104 @@ func (s *OSHA) License() sources.License {
 // Schedule implements sources.Source: weekly.
 func (s *OSHA) Schedule() string { return "0 6 * * 2" }
 
-// Fetch pulls inspections and their violations.
+// Fetch pulls inspections, violations, and accident_injury pages. When any walk
+// is incomplete (e.g. rate-limited or capped), Fetch includes prior raw files so
+// Parse can emit incidents from all completed pages seen so far and marks the
+// batch Partial so the run is recorded as `partial` rather than `failed` (spec v6 §2.1).
 func (s *OSHA) Fetch(ctx context.Context, since time.Time) (sources.RawBatch, error) {
 	batch := sources.RawBatch{RunID: s.RunID}
-	c := newClient(s.Store, s.Loader.DB, s.Log, s.Name(), s.RunID)
+	var dbHandle *db.DB
+	if s.Loader != nil {
+		dbHandle = s.Loader.DB
+	}
+	c := newClient(s.Store, dbHandle, s.Log, s.Name(), s.RunID)
 
-	inspections, err := c.fetchDataset(ctx, oshaAgency, oshaInspectionSet,
+	inspFiles, inspDone, inspErr := c.fetchDataset(ctx, oshaAgency, oshaInspectionSet,
 		"inspections", inspectionFields, since)
-	if err != nil {
-		return batch, err
+	if inspErr != nil {
+		s.Log.Warn("osha inspections walk incomplete", "files", len(inspFiles), "err", inspErr)
 	}
-	batch.Files = append(batch.Files, inspections...)
+	batch.Files = append(batch.Files, inspFiles...)
 
-	violations, err := c.fetchDataset(ctx, oshaAgency, oshaViolationSet,
+	violFiles, violDone, violErr := c.fetchDataset(ctx, oshaAgency, oshaViolationSet,
 		"violations", violationFields, since)
-	if err != nil {
-		// Without violations the inspections alone carry no finding, so a run that
-		// cannot read them is a failure rather than a thin success.
-		return batch, fmt.Errorf("violations: %w", err)
+	if violErr != nil {
+		s.Log.Warn("osha violations walk incomplete", "files", len(violFiles), "err", violErr)
 	}
-	batch.Files = append(batch.Files, violations...)
+	batch.Files = append(batch.Files, violFiles...)
+
+	injFiles, injDone, injErr := c.fetchDataset(ctx, oshaAgency, oshaInjurySet,
+		"injuries", injuryFields, since)
+	if injErr != nil {
+		s.Log.Warn("osha accident_injury walk incomplete", "files", len(injFiles), "err", injErr)
+	}
+	batch.Files = append(batch.Files, injFiles...)
+
+	if !inspDone || !violDone || !injDone {
+		batch.Partial = true
+	}
+
+	// Include previously fetched raw files so partial walks across nights join
+	// completed inspection pages against violations and injuries seen so far.
+	if dbHandle != nil {
+		if prior, err := dbHandle.RawFilesForSource(ctx, s.Name()); err == nil {
+			seen := make(map[string]bool, len(batch.Files))
+			for _, f := range batch.Files {
+				seen[f.Path] = true
+			}
+			for _, pf := range prior {
+				if seen[pf.Path] {
+					continue
+				}
+				if _, statErr := os.Stat(pf.Path); statErr != nil {
+					continue
+				}
+				tag := oshaTagFromURL(pf.URL)
+				if tag == "" {
+					continue
+				}
+				seen[pf.Path] = true
+				batch.Files = append(batch.Files, sources.RawFile{
+					ID:   pf.ID,
+					URL:  pf.URL,
+					Path: pf.Path,
+					Tag:  tag,
+				})
+			}
+		}
+	}
+
+	if len(batch.Files) == 0 {
+		if inspErr != nil {
+			return batch, inspErr
+		}
+		if violErr != nil {
+			return batch, fmt.Errorf("violations: %w", violErr)
+		}
+		if injErr != nil {
+			return batch, fmt.Errorf("accident_injury: %w", injErr)
+		}
+	}
 	return batch, nil
+}
+
+func oshaTagFromURL(rawURL string) string {
+	switch {
+	case strings.Contains(rawURL, "/"+oshaInspectionSet):
+		return "inspections"
+	case strings.Contains(rawURL, "/"+oshaViolationSet):
+		return "violations"
+	case strings.Contains(rawURL, "/"+oshaInjurySet):
+		return "injuries"
+	default:
+		return ""
+	}
+}
+
+// injurySummary aggregates accident_injury rows per inspection activity_nr.
+type injurySummary struct {
+	Deaths          int
+	SeriousInjuries int
 }
 
 // violationSummary is what the violations of one inspection add up to.
@@ -94,8 +176,8 @@ type violationSummary struct {
 	FirstIssuedOn   *time.Time
 }
 
-// Parse joins violations onto inspections and emits one incident per inspection that
-// produced at least one violation.
+// Parse joins violations and accident_injury rows onto inspections and emits one
+// incident per inspection that produced at least one violation.
 func (s *OSHA) Parse(ctx context.Context, batch sources.RawBatch) iter.Seq2[sources.Record, error] {
 	return func(yield func(sources.Record, error) bool) {
 		violations, err := s.readViolations(batch)
@@ -103,7 +185,13 @@ func (s *OSHA) Parse(ctx context.Context, batch sources.RawBatch) iter.Seq2[sour
 			yield(nil, err)
 			return
 		}
-		s.Log.Info("violations indexed", "source", s.Name(), "inspections", len(violations))
+		injuries, err := s.readInjuries(batch)
+		if err != nil {
+			yield(nil, err)
+			return
+		}
+		s.Log.Info("violations and injuries indexed", "source", s.Name(),
+			"violation_inspections", len(violations), "injury_inspections", len(injuries))
 
 		for _, f := range batch.FilesWithTag("inspections") {
 			if err := ctx.Err(); err != nil {
@@ -125,7 +213,7 @@ func (s *OSHA) Parse(ctx context.Context, batch sources.RawBatch) iter.Seq2[sour
 				continue
 			}
 			for _, row := range page {
-				rec, err := s.incident(row, violations, f.ID)
+				rec, err := s.incident(row, violations, injuries, f.ID)
 				if err != nil {
 					if !yield(nil, err) {
 						return
@@ -141,6 +229,43 @@ func (s *OSHA) Parse(ctx context.Context, batch sources.RawBatch) iter.Seq2[sour
 			}
 		}
 	}
+}
+
+func (s *OSHA) readInjuries(batch sources.RawBatch) (map[string]*injurySummary, error) {
+	out := map[string]*injurySummary{}
+	for _, f := range batch.FilesWithTag("injuries") {
+		raw, err := os.ReadFile(f.Path)
+		if err != nil {
+			return out, err
+		}
+		page, err := rows(raw)
+		if err != nil {
+			return out, fmt.Errorf("read %s: %w", f.Path, err)
+		}
+		for _, row := range page {
+			activity := field(row, "rel_insp_nr", "activity_nr", "activity_no", "inspection_number")
+			if activity == "" {
+				continue
+			}
+			deg := strings.TrimSpace(field(row, "degree_of_inj", "degree_of_injury"))
+			if deg == "" {
+				continue
+			}
+			inj := out[activity]
+			if inj == nil {
+				inj = &injurySummary{}
+				out[activity] = inj
+			}
+			// OSHA degree_of_inj: 1 = Fatality, 2 = Hospitalized injury, 3 = Non-hospitalized.
+			switch {
+			case deg == "1" || strings.EqualFold(deg, "fatality") || strings.EqualFold(deg, "fatal"):
+				inj.Deaths++
+			case deg == "2" || strings.EqualFold(deg, "hospitalized") || strings.Contains(strings.ToLower(deg), "hospital"):
+				inj.SeriousInjuries++
+			}
+		}
+	}
+	return out, nil
 }
 
 func (s *OSHA) readViolations(batch sources.RawBatch) (map[string]*violationSummary, error) {
@@ -192,7 +317,7 @@ func (s *OSHA) readViolations(batch sources.RawBatch) (map[string]*violationSumm
 	return out, nil
 }
 
-func (s *OSHA) incident(row map[string]any, violations map[string]*violationSummary, rawFileID int64) (*sources.IncidentRecord, error) {
+func (s *OSHA) incident(row map[string]any, violations map[string]*violationSummary, injuries map[string]*injurySummary, rawFileID int64) (*sources.IncidentRecord, error) {
 	activity := field(row, "activity_nr", "activity_no", "inspection_number")
 	if activity == "" {
 		return nil, fmt.Errorf("inspection row has no activity number")
@@ -227,13 +352,20 @@ func (s *OSHA) incident(row map[string]any, violations map[string]*violationSumm
 		}
 	}
 
-	// Fatalities, when the inspection records them, are what move the rubric to its
-	// top level (6.2). The count is read only from an explicit fatality field, never
-	// inferred from an inspection type.
+	// Fatalities and serious injuries come from explicit inspection fields or
+	// the joined accident_injury table (spec v6 §2.1).
 	deaths := fieldInt(row, "nr_fatalities", "fatality_count", "fatalities")
+	seriousInjuries := 0
+	if inj := injuries[activity]; inj != nil {
+		if inj.Deaths > deaths {
+			deaths = inj.Deaths
+		}
+		seriousInjuries = inj.SeriousInjuries
+	}
 
 	facts := score.Facts{
 		Deaths:              deaths,
+		SeriousInjuries:     seriousInjuries,
 		OSHAWillfulOrRepeat: v.WillfulOrRepeat,
 		OSHASerious:         v.Serious,
 	}

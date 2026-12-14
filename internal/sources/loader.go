@@ -71,6 +71,8 @@ func (l *Loader) Load(ctx context.Context, tx pgx.Tx, rec Record) error {
 		return l.loadPolitical(ctx, tx, r)
 	case PACCandidateFlowRecord:
 		return l.loadPACCandidateFlow(ctx, tx, r)
+	case EmployeeCandidateFlowRecord:
+		return l.loadEmployeeCandidateFlow(ctx, tx, r)
 	case RollCallRecord:
 		return l.loadRollCall(ctx, tx, r)
 	case MemberVoteRecord:
@@ -475,7 +477,7 @@ func (l *Loader) loadPolitical(ctx context.Context, tx pgx.Tx, r PoliticalRecord
 		return fmt.Errorf("political %s: %w", r.ID, err)
 	}
 	_, err = tx.Exec(ctx, l.DB.SQL("UpsertPoliticalFlow"), entity, r.Cycle, r.Channel,
-		r.Party, r.IssueCode, r.AmountUSD, l.SourceID, r.ID)
+		r.Party, r.IssueCode, r.AmountUSD, l.SourceID, r.ID, r.RecipientCommitteeID)
 	return err
 }
 
@@ -486,6 +488,16 @@ func (l *Loader) loadPACCandidateFlow(ctx context.Context, tx pgx.Tx, r PACCandi
 	}
 	_, err = tx.Exec(ctx, l.DB.SQL("UpsertPACCandidateFlow"), entity, r.Cycle,
 		r.FECCandidateID, r.AmountUSD, l.SourceID)
+	return err
+}
+
+func (l *Loader) loadEmployeeCandidateFlow(ctx context.Context, tx pgx.Tx, r EmployeeCandidateFlowRecord) error {
+	entity, err := l.Resolve(ctx, tx, r.Entity)
+	if err != nil {
+		return fmt.Errorf("employee candidate %s: %w", r.ID, err)
+	}
+	_, err = tx.Exec(ctx, l.DB.SQL("UpsertEmployeeCandidateFlow"), entity, r.Cycle,
+		r.FECCandidateID, r.AmountUSD, r.Contributors, l.SourceID)
 	return err
 }
 

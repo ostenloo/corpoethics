@@ -63,11 +63,18 @@ func (s *WHD) Schedule() string { return "0 6 * * 3" }
 func (s *WHD) Fetch(ctx context.Context, since time.Time) (sources.RawBatch, error) {
 	batch := sources.RawBatch{RunID: s.RunID}
 	c := newClient(s.Store, s.Loader.DB, s.Log, s.Name(), s.RunID)
-	files, err := c.fetchDataset(ctx, whdAgency, whdDataset, "actions", whdFields, since)
+	files, complete, err := c.fetchDataset(ctx, whdAgency, whdDataset, "actions", whdFields, since)
+	batch.Files = append(batch.Files, files...)
+	if !complete {
+		batch.Partial = true
+	}
 	if err != nil {
+		if len(files) > 0 {
+			s.Log.Warn("whd fetch stopped early; emitting completed pages", "files", len(files), "err", err)
+			return batch, nil
+		}
 		return batch, err
 	}
-	batch.Files = append(batch.Files, files...)
 	return batch, nil
 }
 

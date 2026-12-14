@@ -113,9 +113,9 @@ func newClient(store *sources.RawStore, d *db.DB, log *slog.Logger, source strin
 //
 // `fields` narrows the response to the columns the mapping reads, which is the one
 // lever the portal does offer: it cuts the OSHA inspection payload by about a third.
-func (c *client) fetchDataset(ctx context.Context, agency, dataset, tag string, fields []string, since time.Time) ([]sources.RawFile, error) {
+func (c *client) fetchDataset(ctx context.Context, agency, dataset, tag string, fields []string, since time.Time) ([]sources.RawFile, bool, error) {
 	if c.apiKey == "" {
-		return nil, fmt.Errorf("DOL_API_KEY is required: DOL moved its enforcement data " +
+		return nil, false, fmt.Errorf("DOL_API_KEY is required: DOL moved its enforcement data " +
 			"behind the Open Data Portal API (see docs/source-notes.md)")
 	}
 
@@ -152,31 +152,34 @@ func (c *client) fetchDataset(ctx context.Context, agency, dataset, tag string, 
 
 		body, err := c.get(ctx, full)
 		if err != nil {
-			return files, fmt.Errorf("%s/%s offset %d: %w", agency, dataset, offset, err)
+			c.recordProgress(ctx, agency, dataset, offset, rowsSeen, started)
+			return files, false, fmt.Errorf("%s/%s offset %d: %w", agency, dataset, offset, err)
 		}
 		n, err := countRows(body)
 		if err != nil {
-			return files, fmt.Errorf("%s/%s offset %d: %w", agency, dataset, offset, err)
+			return files, false, fmt.Errorf("%s/%s offset %d: %w", agency, dataset, offset, err)
 		}
 		if n == 0 {
 			// The end of the table: the next run starts a fresh pass.
 			c.saveOffset(ctx, cursorKey, 0)
+			c.recordProgress(ctx, agency, dataset, 0, rowsSeen, started)
 			c.log.Info("walk complete", "source", c.source, "dataset", dataset,
 				"rows_this_run", rowsSeen, "final_offset", offset)
-			return files, nil
+			return files, true, nil
 		}
 		// The stored label keeps the key out of the raw-file record.
 		f, err := c.store.Save(ctx, c.source, c.runID,
 			fmt.Sprintf("%s/%s/%s?limit=%d&offset=%d", base(), agency, dataset, pageSize, offset),
 			body, sources.FetchOptions{Tag: tag, Ext: ".json"})
 		if err != nil {
-			return files, err
+			return files, false, err
 		}
 		files = append(files, f)
 		rowsSeen += n
 		// Persisted after the page is safely stored, so a crash re-reads one page
 		// rather than skipping it.
 		c.saveOffset(ctx, cursorKey, offset+n)
+		c.recordProgress(ctx, agency, dataset, offset+n, rowsSeen, started)
 		if offset%(pageSize*50) == 0 {
 			rate := float64(rowsSeen) / time.Since(started).Seconds()
 			c.log.Info("walking", "source", c.source, "dataset", dataset,
@@ -185,12 +188,13 @@ func (c *client) fetchDataset(ctx context.Context, agency, dataset, tag string, 
 		}
 		if n < pageSize {
 			c.saveOffset(ctx, cursorKey, 0)
+			c.recordProgress(ctx, agency, dataset, 0, rowsSeen, started)
 			c.log.Info("walk complete", "source", c.source, "dataset", dataset,
 				"rows_this_run", rowsSeen, "final_offset", offset+n)
-			return files, nil
+			return files, true, nil
 		}
 		if err := ctx.Err(); err != nil {
-			return files, err
+			return files, false, err
 		}
 	}
 	// Hitting the cap means the stored slice is an arbitrary part of history, not
@@ -201,7 +205,120 @@ func (c *client) fetchDataset(ctx context.Context, agency, dataset, tag string, 
 		"The next run resumes from the stored offset.",
 		"source", c.source, "dataset", dataset, "max_rows", c.maxRows,
 		"rows_loaded", rowsSeen)
-	return files, nil
+	return files, false, nil
+}
+
+// WalkProgress tracks a resumable DOL dataset walk for `ce sources progress` (spec v6 §2.1).
+type WalkProgress struct {
+	Dataset        string    `json:"dataset"`
+	Offset         int       `json:"offset"`
+	EstimatedTotal int       `json:"estimated_total"`
+	StartedAt      time.Time `json:"started_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
+	RowsPerDay     float64   `json:"rows_per_day"`
+}
+
+// defaultEstimatedTotals holds approximate row counts for known DOL datasets
+// when the API does not report a total count.
+var defaultEstimatedTotals = map[string]int{
+	"osha/inspection":      5000000,
+	"osha/violation":       12000000,
+	"osha/accident_injury": 500000,
+	"whd/enforcement":      360000,
+}
+
+func progressKey(agency, dataset string) string {
+	return fmt.Sprintf("dol_progress:%s/%s", agency, dataset)
+}
+
+func (c *client) recordProgress(ctx context.Context, agency, dataset string, offset, rowsThisRun int, started time.Time) {
+	if c.db == nil {
+		return
+	}
+	name := agency + "/" + dataset
+	key := progressKey(agency, dataset)
+	var prev WalkProgress
+	ok, _ := c.db.GetSetting(ctx, key, &prev)
+	now := time.Now().UTC()
+	if !ok || prev.StartedAt.IsZero() || offset < prev.Offset {
+		prev.StartedAt = started.UTC()
+	}
+	prev.Dataset = name
+	prev.Offset = offset
+	prev.UpdatedAt = now
+	if est, ok := defaultEstimatedTotals[name]; ok && est > prev.EstimatedTotal {
+		prev.EstimatedTotal = est
+	}
+	if offset > prev.EstimatedTotal {
+		prev.EstimatedTotal = offset
+	}
+	elapsedDays := now.Sub(prev.StartedAt).Hours() / 24.0
+	if elapsedDays > 0 && offset > 0 {
+		prev.RowsPerDay = float64(offset) / elapsedDays
+	} else if rowsThisRun > 0 {
+		dur := now.Sub(started).Hours() / 24.0
+		if dur > 0 {
+			prev.RowsPerDay = float64(rowsThisRun) / dur
+		}
+	}
+	_ = c.db.SetSetting(ctx, key, prev)
+}
+
+// ListWalkProgress returns every persisted resumable walk with its offset,
+// estimated total, observed rate and estimated completion (spec v6 §2.1).
+func ListWalkProgress(ctx context.Context, d *db.DB) ([]WalkProgress, error) {
+	offsets, err := d.ListSettingsByPrefix(ctx, "dol_offset:")
+	if err != nil {
+		return nil, err
+	}
+	progs, err := d.ListSettingsByPrefix(ctx, "dol_progress:")
+	if err != nil {
+		return nil, err
+	}
+	byName := map[string]WalkProgress{}
+	for _, row := range progs {
+		name := strings.TrimPrefix(row.Key, "dol_progress:")
+		var p WalkProgress
+		if err := json.Unmarshal(row.Value, &p); err == nil {
+			p.Dataset = name
+			if p.UpdatedAt.IsZero() {
+				p.UpdatedAt = row.UpdatedAt
+			}
+			byName[name] = p
+		}
+	}
+	for _, row := range offsets {
+		name := strings.TrimPrefix(row.Key, "dol_offset:")
+		var off int
+		if err := json.Unmarshal(row.Value, &off); err != nil {
+			continue
+		}
+		p := byName[name]
+		p.Dataset = name
+		p.Offset = off
+		if p.UpdatedAt.IsZero() {
+			p.UpdatedAt = row.UpdatedAt
+		}
+		if p.EstimatedTotal == 0 {
+			p.EstimatedTotal = defaultEstimatedTotals[name]
+		}
+		if off > p.EstimatedTotal {
+			p.EstimatedTotal = off
+		}
+		byName[name] = p
+	}
+	out := make([]WalkProgress, 0, len(byName))
+	for _, p := range byName {
+		out = append(out, p)
+	}
+	for i := range out {
+		for j := i + 1; j < len(out); j++ {
+			if out[j].Dataset < out[i].Dataset {
+				out[i], out[j] = out[j], out[i]
+			}
+		}
+	}
+	return out, nil
 }
 
 // offsetKey names the stored walk position for one dataset.

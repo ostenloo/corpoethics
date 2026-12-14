@@ -51,13 +51,6 @@ func cmdSeed(ctx context.Context, a *app, args []string) error {
 	return nil
 }
 
-func cmdSources(ctx context.Context, a *app, args []string) error {
-	fmt.Println("adapters in this build:")
-	fmt.Printf("  ownership: %s\n", strings.Join(registry.OwnershipNames(), ", "))
-	fmt.Printf("  incidents: %s\n", strings.Join(registry.IncidentNames(), ", "))
-	return nil
-}
-
 // cmdBootstrap runs the whole pipeline in the order spec 5.1 sets out, then prints
 // the coverage report that section asks for.
 func cmdBootstrap(ctx context.Context, a *app, args []string) error {
@@ -347,8 +340,12 @@ func cmdRescore(ctx context.Context, a *app, args []string) error {
 }
 
 // cmdCoverage prints what the system actually knows: the report spec 5.1 and 8.3 ask
-// for, with no hard-coded target.
+// for, with no hard-coded target. `ce coverage consumer` runs the spec v6 §1 report.
 func cmdCoverage(ctx context.Context, a *app, args []string) error {
+	pos := positional(args)
+	if len(pos) > 0 && pos[0] == "consumer" {
+		return cmdCoverageConsumer(ctx, a, args)
+	}
 	entities, err := a.db.CountEntitiesByKind(ctx)
 	if err != nil {
 		return err

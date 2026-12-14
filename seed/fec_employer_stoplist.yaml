@@ -1,0 +1,37 @@
+# Non-employer values dropped by the fec_indiv adapter (spec v6 §3.1).
+# Matched case-insensitively after collapsing whitespace.
+exact:
+  - "SELF-EMPLOYED"
+  - "SELF EMPLOYED"
+  - "SELF"
+  - "RETIRED"
+  - "NOT EMPLOYED"
+  - "NOT-EMPLOYED"
+  - "UNEMPLOYED"
+  - "NONE"
+  - "N/A"
+  - "NA"
+  - "HOMEMAKER"
+  - "STUDENT"
+  - "DISABLED"
+  - "INFORMATION REQUESTED"
+  - "INFO REQUESTED"
+  - "REQUESTED"
+  - "REFUSED"
+  - "UNKNOWN"
+  - "NOT APPLICABLE"
+  - "NO EMPLOYER"
+  - "OWNER"
+  - "ENTREPRENEUR"
+  - "CONSULTANT"
+  - "FREELANCE"
+  - "ATTORNEY"
+  - "PHYSICIAN"
+  - "DOCTOR"
+  - "INVESTOR"
+
+# Any employer string containing one of these substrings is also dropped.
+contains:
+  - "PER BEST EFFORTS"
+  - "INFORMATION REQUESTED"
+  - "INFO REQUESTED"
