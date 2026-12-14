@@ -121,6 +121,7 @@
 		total: number;
 	}
 	let selected = $state<SelectedTarget | null>(null);
+	let selectedCardEl = $state<HTMLDivElement | null>(null);
 	let picker = $state<{
 		x: number;
 		y: number;
@@ -128,6 +129,8 @@
 		hitIds: Set<string>;
 		total: number;
 	} | null>(null);
+	let pickerEl = $state<HTMLDivElement | null>(null);
+	let pickerLayout = $state<{ left: number; top: number; maxHeight: number } | null>(null);
 	let clusterFocus = $state<ClusterFocus | null>(null);
 	let liveAnnouncement = $state('');
 	let lastTouchTapAt = -Infinity;
@@ -184,7 +187,7 @@
 	}
 
 	// ── mobile company-list bottom sheet (spec-v5) ──────────────────────────
-	const SHEET_PEEK_BASE = 94;
+	const SHEET_PEEK_BASE = 72;
 	const SHEET_OVERSCROLL = 64;
 	const SHEET_ANIM_MS = 340;
 	const SHEET_FLICK_VELOCITY = 0.35; // px/ms
@@ -276,6 +279,29 @@
 		if ((e.target as Element | null)?.closest('button')) return;
 		expandSheet(true);
 	}
+
+	$effect(() => {
+		const card = selectedCardEl;
+		const sheet = sheetEl;
+		if (!isMobile || !selected || !card || sheetActive) return;
+		const viewport = window.visualViewport;
+
+		const revealCard = () => {
+			const viewportBottom = (viewport?.offsetTop ?? 0) + (viewport?.height ?? window.innerHeight);
+			const sheetTop = sheet?.getBoundingClientRect().top ?? viewportBottom;
+			const overflow = card.getBoundingClientRect().bottom - Math.min(viewportBottom, sheetTop) + 8;
+			if (overflow > 0) window.scrollBy({ top: Math.ceil(overflow), behavior: 'instant' });
+		};
+
+		const frame = requestAnimationFrame(revealCard);
+		viewport?.addEventListener('resize', revealCard);
+		window.addEventListener('resize', revealCard);
+		return () => {
+			cancelAnimationFrame(frame);
+			viewport?.removeEventListener('resize', revealCard);
+			window.removeEventListener('resize', revealCard);
+		};
+	});
 
 	$effect(() => {
 		if (!sheetExpanded || !sheetEl) return;
@@ -508,13 +534,68 @@
 		!!activeMark && plotH > 0 && (activeMark.y / svgH) * plotH < tipH + 12
 	);
 
-	// Tap picker anchoring: above touch point, flipped below near top edge, clamped horizontally.
-	const pickerFlipBelow = $derived(!!picker && picker.y < 180);
-	const pickerLeft = $derived.by(() => {
-		if (!picker) return 4;
-		const w = Math.min(280, Math.max(200, (plotW || 314) - 8));
-		const ideal = picker.x - w / 2;
-		return Math.max(4, Math.min((plotW || 314) - w - 4, ideal));
+	$effect(() => {
+		const tap = picker;
+		const panel = pickerEl;
+		const plot = plotEl;
+		const sheet = sheetEl;
+		const card = isMobile ? null : plot?.closest('.map-card');
+		if (!tap || !panel || !plot) return;
+
+		const list = panel.querySelector('.picker-list');
+		const zoomButton = panel.querySelector<HTMLElement>('.picker-zoom-btn');
+		const viewport = window.visualViewport;
+		const gutter = 8;
+		const gap = 12;
+
+		function positionPicker() {
+			if (!panel || !plot || !tap || !list) return;
+			const plotRect = plot.getBoundingClientRect();
+			const cardRect = card?.getBoundingClientRect();
+			const viewportTop = viewport?.offsetTop ?? 0;
+			const viewportBottom = viewportTop + (viewport?.height ?? window.innerHeight);
+			const topLimit = Math.max(viewportTop, cardRect?.top ?? viewportTop) + gutter;
+			const bottomLimit = Math.min(
+				viewportBottom,
+				sheet?.getBoundingClientRect().top ?? viewportBottom,
+				cardRect?.bottom ?? viewportBottom
+			) - gutter;
+			const anchorY = plotRect.top + tap.y;
+			const above = Math.max(0, Math.min(anchorY - gap, bottomLimit) - topLimit);
+			const below = Math.max(0, bottomLimit - Math.max(anchorY + gap, topLimit));
+			const preferredHeight = list.scrollHeight + (zoomButton?.offsetHeight ?? 0) +
+				(panel.offsetHeight - panel.clientHeight);
+			const placeAbove = above >= preferredHeight || above >= below;
+			const maxHeight = placeAbove ? above : below;
+			const panelTop = placeAbove
+				? Math.min(anchorY - gap, bottomLimit) - Math.min(preferredHeight, maxHeight)
+				: Math.max(anchorY + gap, topLimit);
+
+			const width = panel.offsetWidth;
+			const viewportLeft = viewport?.offsetLeft ?? 0;
+			const viewportRight = viewportLeft + (viewport?.width ?? window.innerWidth);
+			const leftLimit = Math.max(plotRect.left, viewportLeft) + gutter;
+			const rightLimit = Math.min(plotRect.right, viewportRight) - gutter;
+			const left = Math.max(leftLimit, Math.min(plotRect.left + tap.x - width / 2, rightLimit - width));
+			pickerLayout = { left: left - plotRect.left, top: panelTop - plotRect.top, maxHeight };
+		}
+
+		positionPicker();
+		const observer = new ResizeObserver(positionPicker);
+		observer.observe(plot);
+		if (sheet) observer.observe(sheet);
+		window.addEventListener('scroll', positionPicker);
+		window.addEventListener('resize', positionPicker);
+		viewport?.addEventListener('resize', positionPicker);
+		viewport?.addEventListener('scroll', positionPicker);
+		return () => {
+			observer.disconnect();
+			window.removeEventListener('scroll', positionPicker);
+			window.removeEventListener('resize', positionPicker);
+			viewport?.removeEventListener('resize', positionPicker);
+			viewport?.removeEventListener('scroll', positionPicker);
+			pickerLayout = null;
+		};
 	});
 
 	// ── controls ────────────────────────────────────────────────────────────
@@ -1318,14 +1399,15 @@
 
 						{#if picker}
 							<div
+								bind:this={pickerEl}
 								class="tap-picker"
-								class:below={pickerFlipBelow}
 								data-testid="map-tap-picker"
 								role="region"
 								aria-label="Choose a company"
-								style="left: {pickerLeft}px; {pickerFlipBelow
-									? `top: ${Math.min((plotH || 330) - 20, picker.y + 12)}px;`
-									: `bottom: ${Math.min((plotH || 330) - 20, (plotH || 330) - picker.y + 12)}px;`}"
+								style:left={pickerLayout ? `${pickerLayout.left}px` : undefined}
+								style:top={pickerLayout ? `${pickerLayout.top}px` : undefined}
+								style:max-height={pickerLayout ? `${pickerLayout.maxHeight}px` : undefined}
+								style:visibility={pickerLayout && pickerLayout.maxHeight >= 48 ? 'visible' : 'hidden'}
 							>
 								<ul class="picker-list">
 									{#each picker.items as item (item.id)}
@@ -1375,7 +1457,7 @@
 			{#if selected?.kind === 'company' && selectedCompany}
 				{@const c = selectedCompany}
 				{@const isMarked = marked.has(c.entity_id)}
-				<div class="sel-card" data-testid="map-company-card">
+				<div class="sel-card" data-testid="map-company-card" bind:this={selectedCardEl}>
 					<div class="sel-head">
 						<div class="sel-title-wrap">
 							<a href="/e/{c.slug}" class="sel-name">{displayName(c.name)}</a>
@@ -1423,7 +1505,7 @@
 					</div>
 				</div>
 			{:else if selected?.kind === 'you' && you}
-				<div class="sel-card sel-you-card" data-testid="map-you-card">
+				<div class="sel-card sel-you-card" data-testid="map-you-card" bind:this={selectedCardEl}>
 					<div class="sel-head">
 						<div class="sel-you-title">
 							<span class="picker-you-dot" aria-hidden="true"></span>
@@ -1498,6 +1580,7 @@
 		aria-label="Companies"
 		data-testid={sheetExpanded ? 'map-sheet-expanded' : 'map-sheet-collapsed'}
 		bind:this={sheetEl}
+		style:--sheet-peek={`${SHEET_PEEK_BASE}px`}
 		ontransitionend={onSheetTransitionEnd}
 	>
 		<!-- svelte-ignore a11y_click_events_have_key_events -->
@@ -1847,7 +1930,9 @@
 	.tap-picker {
 		position: absolute;
 		z-index: 25;
-		width: min(280px, calc(100% - 8px));
+		width: min(280px, calc(100% - 16px));
+		display: flex;
+		flex-direction: column;
 		background: var(--card);
 		border: 2px solid var(--ink);
 		border-radius: 14px;
@@ -1859,8 +1944,9 @@
 		list-style: none;
 		margin: 0;
 		padding: 0;
-		max-height: 288px;
+		min-height: 0;
 		overflow-y: auto;
+		overscroll-behavior-y: contain;
 	}
 
 	.picker-list li + li {
@@ -1935,6 +2021,7 @@
 	}
 
 	.picker-zoom-btn {
+		flex: none;
 		width: 100%;
 		min-height: 44px;
 		padding: 0 12px;
@@ -2108,7 +2195,7 @@
 		gap: 10px;
 		overflow: hidden;
 		touch-action: none;
-		transform: translate3d(0, calc(100% - 158px - env(safe-area-inset-bottom, 0px)), 0);
+		transform: translate3d(0, calc(100% - 64px - var(--sheet-peek) - env(safe-area-inset-bottom, 0px)), 0);
 		transition: transform 340ms cubic-bezier(0.32, 0.72, 0, 1);
 	}
 

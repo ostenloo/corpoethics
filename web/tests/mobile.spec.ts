@@ -406,11 +406,12 @@ test.describe('Corpoethics mobile redesign (390x844 touch)', () => {
 		await assertMinTapTargets(page, 'map company card');
 
 		// 2. Tap in empty space clears selection
-		await page.touchscreen.tap(plotBox.x + plotBox.width - 12, plotBox.y + plotBox.height - 12);
+		const movedPlotBox = (await plot.boundingBox())!;
+		await page.touchscreen.tap(movedPlotBox.x + movedPlotBox.width - 12, movedPlotBox.y + movedPlotBox.height - 12);
 		await expect(card).toHaveCount(0);
 
 		// 3. One-finger pan of 40px selects nothing
-		await dispatchTouchPan(page, isoCx, isoCy, 40, 0);
+		await dispatchTouchPan(page, isoCx, isoCy + movedPlotBox.y - plotBox.y, 40, 0);
 		await expect(card).toHaveCount(0);
 		await expect(page.getByTestId('map-tap-picker')).toHaveCount(0);
 
@@ -426,6 +427,11 @@ test.describe('Corpoethics mobile redesign (390x844 touch)', () => {
 		await expect(card).toBeVisible();
 
 		// 5. Dense cluster (>6 candidates) shows 6 rows + "Zoom in here", pressing raises zoom readout
+		await expect.poll(async () => {
+			const cardRect = (await card.boundingBox())!;
+			const sheetRect = (await page.getByTestId('map-sheet-collapsed').boundingBox())!;
+			return cardRect.y + cardRect.height <= sheetRect.y;
+		}).toBe(true);
 		const d7Box = (await plot.getByTestId(`map-dot-${DENSE7_ID}`).boundingBox())!;
 		await page.touchscreen.tap(d7Box.x + d7Box.width / 2, d7Box.y + d7Box.height / 2);
 		await expect(picker).toBeVisible();
@@ -482,6 +488,40 @@ test.describe('Corpoethics mobile redesign (390x844 touch)', () => {
 		await expect(page.getByTestId('map-you-card')).toBeVisible();
 	});
 
+	test('Crowded map picker fits above the Companies sheet on a short screen', async ({ page }) => {
+		await page.setViewportSize({ width: 360, height: 570 });
+		await page.goto('/map');
+		const dense = page.getByTestId(`map-dot-${DENSE7_ID}`);
+		const dot = (await dense.boundingBox())!;
+		await page.touchscreen.tap(dot.x + dot.width / 2, dot.y + dot.height / 2);
+
+		const picker = page.getByTestId('map-tap-picker');
+		const sheet = page.getByTestId('map-sheet-collapsed');
+		const zoom = picker.getByRole('button', { name: 'Zoom in here to see all 7' });
+		await expect(picker).toBeVisible();
+		await expect(picker.getByRole('listitem')).toHaveCount(6);
+
+		async function fitsAboveSheet() {
+			const panel = await picker.boundingBox();
+			const button = await zoom.boundingBox();
+			const drawer = await sheet.boundingBox();
+			return Boolean(panel && button && drawer &&
+				panel.x >= 0 && panel.x + panel.width <= 360 && panel.y >= 0 &&
+				panel.y + panel.height <= drawer.y && button.y + button.height <= drawer.y);
+		}
+
+		await expect.poll(fitsAboveSheet).toBe(true);
+		const options = picker.locator('.picker-list');
+		await expect.poll(() => options.evaluate((list) => list.scrollHeight > list.clientHeight)).toBe(true);
+		await options.evaluate((list) => (list.scrollTop = list.scrollHeight));
+		await expect.poll(() => options.evaluate((list) => list.scrollTop)).toBeGreaterThan(0);
+
+		await page.setViewportSize({ width: 360, height: 540 });
+		await expect.poll(fitsAboveSheet).toBe(true);
+		await zoom.tap();
+		await expect(picker).toHaveCount(0);
+	});
+
 	test('Map sheet: collapsed count, Show list expands, tapping row collapses and selects company', async ({
 		page
 	}) => {
@@ -503,6 +543,24 @@ test.describe('Corpoethics mobile redesign (390x844 touch)', () => {
 		const card = page.getByTestId('map-company-card');
 		await expect(card).toBeVisible();
 		await expect(card).toContainText('Lumen Devices');
+	});
+
+	test('Selected company card scrolls clear of the compact Companies bar', async ({ page }) => {
+		await page.setViewportSize({ width: 360, height: 570 });
+		await page.goto('/map');
+		const bar = page.getByTestId('map-sheet-collapsed');
+		const dot = (await page.getByTestId(`map-dot-${ISOLATED_ID}`).boundingBox())!;
+		await page.touchscreen.tap(dot.x + dot.width / 2, dot.y + dot.height / 2);
+		const card = page.getByTestId('map-company-card');
+		await expect(card).toBeVisible();
+		await expect.poll(async () => {
+			const cardRect = await card.boundingBox();
+			const barRect = await bar.boundingBox();
+			return Boolean(cardRect && barRect && cardRect.y >= 0 &&
+				cardRect.y + cardRect.height <= barRect.y && 570 - barRect.y <= 74);
+		}).toBe(true);
+		await expect(card.getByRole('link', { name: /Open company/ })).toBeInViewport();
+		await expect(bar.getByRole('button', { name: 'Show list' })).toBeInViewport();
 	});
 
 	test('Map sort closes on a second tap and after choosing an option', async ({ page }) => {
