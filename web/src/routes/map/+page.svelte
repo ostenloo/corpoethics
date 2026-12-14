@@ -767,7 +767,7 @@
 		if (sheetAnimTimer) clearTimeout(sheetAnimTimer);
 	});
 
-	const MOUSE_HIT_PAD_PX = 9;
+	const MOUSE_HIT_PAD_PX = 5;
 
 	function nearestMouseHit(e: MouseEvent | PointerEvent, padPx = MOUSE_HIT_PAD_PX): HitItem | null {
 		if (!plotEl) return null;
