@@ -30,11 +30,9 @@ type quizIssueDTO struct {
 	Case      quizCaseDTO `json:"case"`
 }
 
-type quizBillDTO struct {
+type quizStatementDTO struct {
 	ID    string   `json:"id"`
-	Title string   `json:"title"`
-	Plain string   `json:"plain"`
-	Topic string   `json:"topic"`
+	Text  string   `json:"text"`
 	Axis  string   `json:"axis"`
 	Lists []string `json:"lists"`
 }
@@ -130,29 +128,24 @@ func (s *Server) handleQuiz(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	polBills := []quizBillDTO{}
+	polStatements := []quizStatementDTO{}
 	polCounts := map[string]int{"short": 0, "medium": 0, "long": 0}
 	if politicsAvailable {
-		for _, b := range s.seeds.QuizBills {
-			if len(b.Votes) == 0 {
-				continue
-			}
-			polBills = append(polBills, quizBillDTO{
-				ID:    b.ID,
-				Title: b.Title,
-				Plain: b.Plain,
-				Topic: b.Topic,
-				Axis:  b.Axis,
-				Lists: b.Lists,
+		for _, st := range s.seeds.QuizPolitics.Statements {
+			polStatements = append(polStatements, quizStatementDTO{
+				ID:    st.ID,
+				Text:  st.Text,
+				Axis:  st.Axis,
+				Lists: st.Lists,
 			})
-			for _, l := range b.Lists {
+			for _, l := range st.Lists {
 				polCounts[l]++
 			}
 		}
 	}
 
 	valuesAvail := len(valIssues) > 0
-	polAvail := politicsAvailable && len(polBills) > 0
+	polAvail := politicsAvailable && len(polStatements) > 0
 	modes := []string{}
 	if valuesAvail {
 		modes = append(modes, "values")
@@ -174,9 +167,9 @@ func (s *Server) handleQuiz(w http.ResponseWriter, r *http.Request) {
 			"counts":    valCounts,
 		},
 		"politics": map[string]any{
-			"available": polAvail,
-			"bills":     polBills,
-			"counts":    polCounts,
+			"available":  polAvail,
+			"statements": polStatements,
+			"counts":     polCounts,
 		},
 	})
 }

@@ -19,7 +19,7 @@ export const load: PageServerLoad = async ({ url, fetch }) => {
 			seed: seedParam ?? 1,
 			modes: [],
 			values: { available: false, issues: [], counts: { short: 0, medium: 0, long: 0 } },
-			politics: { available: false, bills: [], counts: { short: 0, medium: 0, long: 0 } }
+			politics: { available: false, statements: [], counts: { short: 0, medium: 0, long: 0 } }
 		},
 		categories: categoriesRes.data?.categories ?? [],
 		editId

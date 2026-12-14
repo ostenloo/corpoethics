@@ -18,7 +18,6 @@
 	type Length = 'short' | 'medium' | 'long';
 	type Usage = 'daily' | 'weekly' | 'monthly' | 'rarely';
 	type Step = 'start' | 'stuff' | 'values' | 'top3' | 'politics' | 'check' | 'done';
-	type BillVote = 'yea' | 'nay' | 'skip';
 
 	interface Candidate {
 		entity_id: string;
@@ -44,10 +43,10 @@
 		Boolean(data.quiz.values?.available) && (data.quiz.values?.issues?.length ?? 0) > 0
 	);
 	const politicsAvailable = $derived(
-		Boolean(data.quiz.politics?.available) && (data.quiz.politics?.bills?.length ?? 0) > 0
+		Boolean(data.quiz.politics?.available) && (data.quiz.politics?.statements?.length ?? 0) > 0
 	);
 	const allValuesIssues = $derived(data.quiz.values?.issues ?? []);
-	const allPoliticsBills = $derived(data.quiz.politics?.bills ?? []);
+	const allPoliticsStatements = $derived(data.quiz.politics?.statements ?? []);
 	const quizSeed = $derived(data.quiz.seed ?? 1);
 
 	let mode = $state<Mode>('both');
@@ -56,7 +55,7 @@
 
 	let valuesAnswers = $state<Record<string, number>>({});
 	let valuesTop = $state<string[]>([]);
-	let politicsAnswers = $state<Record<string, BillVote>>({});
+	let politicsAnswers = $state<Record<string, number | 'skip'>>({});
 	let items = $state<DraftItem[]>([]);
 	let draftReady = $state(false);
 	let isMobile = $state(false);
@@ -108,10 +107,13 @@
 		[2, 'A lot']
 	];
 
-	const politicsChoices: [BillVote, string][] = [
-		['yea', 'Yes'],
-		['nay', 'No'],
-		['skip', 'Not sure']
+	const politicsChoices: [number | 'skip', string][] = [
+		[-2, 'Strongly disagree'],
+		[-1, 'Disagree'],
+		[0, 'Neutral'],
+		[1, 'Agree'],
+		[2, 'Strongly agree'],
+		['skip', 'Skip']
 	];
 
 	const usageOptions: { id: Usage; label: string }[] = [
@@ -135,7 +137,7 @@
 		return allValuesIssues.slice(0, cap);
 	});
 	const activePoliticsStatements = $derived(
-		allPoliticsBills.filter((b) => b.lists.includes(length))
+		allPoliticsStatements.filter((s) => s.lists.includes(length))
 	);
 
 	const valuesAnsweredCount = $derived(
@@ -189,7 +191,7 @@
 			defs.push({
 				id: 'politics',
 				label: 'Politics',
-				desc: 'Real bills Congress voted on, matched to how companies’ PAC money lines up.'
+				desc: 'Your views on policy issues, matched to how companies’ political money lines up.'
 			});
 		}
 		if (valuesAvailable && politicsAvailable) {
@@ -469,9 +471,10 @@
 						valuesTop = [...prof.values_top];
 					}
 					if (prof.politics_answers) {
-						const mappedPol: Record<string, BillVote> = {};
+						const mappedPol: Record<string, number | 'skip'> = {};
 						for (const [k, v] of Object.entries(prof.politics_answers)) {
-							if (v === 'yea' || v === 'nay' || v === 'skip') mappedPol[k] = v;
+							if (v === 'skip') mappedPol[k] = 'skip';
+							else if (typeof v === 'number') mappedPol[k] = v;
 						}
 						politicsAnswers = mappedPol;
 					}
@@ -945,7 +948,7 @@
 			}
 		}
 
-		const activePolPayload: Record<string, BillVote> = {};
+		const activePolPayload: Record<string, number | 'skip'> = {};
 		if (mode === 'politics' || mode === 'both') {
 			for (const s of activePoliticsStatements) {
 				if (politicsAnswers[s.id] !== undefined) {
@@ -1463,18 +1466,17 @@
 				{@const answered = politicsAnswers[st.id] !== undefined}
 				{@const isLast = qIndex === activePoliticsStatements.length - 1}
 				<div class="mobile-q-shell">
-					<h1 class="display mobile-q-h1">Would you have voted yes on these bills?</h1>
-					<div class="card-shadow mobile-q-card" data-testid="quiz-bill">
+					<h1 class="display mobile-q-h1">Where do you stand?</h1>
+					<div class="card-shadow mobile-q-card">
 						<span class="mobile-q-counter">
-							Bill {qIndex + 1} of {activePoliticsStatements.length} · {politicsAnsweredCount} answered
+							Question {qIndex + 1} of {activePoliticsStatements.length} · {politicsAnsweredCount} answered
 						</span>
-						<p class="mobile-q-text">{st.title}</p>
-						<p class="bill-plain">{st.plain}</p>
-						<span class="mobile-q-topic">{st.topic || axisLabel(st.axis)}</span>
+						<p class="mobile-q-text">{st.text}</p>
+						<span class="mobile-q-topic">{axisLabel(st.axis)}</span>
 					</div>
 					<fieldset class="mobile-q-opts">
-						<legend class="sr-only">{st.title}</legend>
-						{#each politicsChoices as [val, label] (val)}
+						<legend class="sr-only">{st.text}</legend>
+						{#each politicsChoices as [val, label] (String(val))}
 							{@const selected = politicsAnswers[st.id] === val}
 							<button
 								type="button"
@@ -1482,7 +1484,6 @@
 								class:skip={val === 'skip'}
 								class:selected
 								aria-pressed={selected}
-								data-testid="quiz-bill-answer"
 								onclick={() => {
 									politicsAnswers = { ...politicsAnswers, [st.id]: val };
 								}}
@@ -1497,8 +1498,8 @@
 						{/each}
 					</fieldset>
 					<p class="mobile-q-help">
-						We compare your answers with how the lawmakers each company’s PAC funded voted on these
-						same bills. Choose “Not sure” to leave one out.
+						We compare your answers with how the lawmakers each company funds actually voted. Choose
+						“Skip” to leave one out.
 					</p>
 				</div>
 
@@ -1517,10 +1518,11 @@
 				</div>
 			{:else}
 				<div class="step-head">
-					<h1 class="display step-h1">Would you have voted yes on these bills?</h1>
+					<h1 class="display step-h1">Where do you stand?</h1>
 					<p class="step-lead">
-						These are real U.S. congressional bills. We compare your answers with how the lawmakers
-						each company’s PAC funded actually voted. Choose “Not sure” to leave one out.
+						Tell us how much you agree with each statement. We compare your answers with how the
+						lawmakers each company funds actually voted. Answer every statement to continue, or
+						choose “Skip” to leave one out.
 					</p>
 				</div>
 
@@ -1529,22 +1531,20 @@
 						{lengthTitle(length)} quiz · {politicsAnsweredCount} of {activePoliticsStatements.length} answered
 					</div>
 					{#each activePoliticsStatements as st (st.id)}
-						<fieldset class="q-row" data-testid="quiz-bill">
-							<legend class="sr-only">{st.title}</legend>
+						<fieldset class="q-row">
+							<legend class="sr-only">{st.text}</legend>
 							<div class="q-prompt">
-								<div class="q-text">{st.title}</div>
-								<div class="bill-plain">{st.plain}</div>
-								<div class="q-cat">{st.topic || axisLabel(st.axis)}</div>
+								<div class="q-text">{st.text}</div>
+								<div class="q-cat">{axisLabel(st.axis)}</div>
 							</div>
 							<div class="pol-opts">
-								{#each politicsChoices as [val, label] (val)}
+								{#each politicsChoices as [val, label] (String(val))}
 									<button
 										type="button"
 										class="pol-pill"
 										class:skip={val === 'skip'}
 										class:active={politicsAnswers[st.id] === val}
 										aria-pressed={politicsAnswers[st.id] === val}
-										data-testid="quiz-bill-answer"
 										onclick={() => {
 											politicsAnswers = { ...politicsAnswers, [st.id]: val };
 										}}

@@ -268,11 +268,6 @@ func (w *politicsPositionsWorker) Work(ctx context.Context, job *river.Job[Polit
 	if cur%2 != 0 {
 		cur++
 	}
-	if len(w.d.Seeds.QuizBills) > 0 {
-		_, err := rollcall.ComputeCompanyPositionsFromBills(ctx, w.d.DB, w.d.Seeds.QuizBills,
-			cur-2, cur, rollcall.DefaultMaxSDFromEnv(), w.d.Log)
-		return err
-	}
 	_, err := rollcall.ComputeCompanyPositions(ctx, w.d.DB, w.d.Seeds.QuizPolitics.Statements,
 		cur-2, cur, rollcall.DefaultMaxSDFromEnv(), w.d.Log)
 	return err

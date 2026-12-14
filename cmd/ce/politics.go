@@ -50,15 +50,7 @@ func (a *app) politicsPositions(ctx context.Context) error {
 		cur++
 	}
 	maxSD := rollcall.DefaultMaxSDFromEnv()
-	var (
-		rep rollcall.ThresholdReport
-		err error
-	)
-	if len(a.seeds.QuizBills) > 0 {
-		rep, err = rollcall.ComputeCompanyPositionsFromBills(ctx, a.db, a.seeds.QuizBills, cur-2, cur, maxSD, a.log)
-	} else {
-		rep, err = rollcall.ComputeCompanyPositions(ctx, a.db, a.seeds.QuizPolitics.Statements, cur-2, cur, maxSD, a.log)
-	}
+	rep, err := rollcall.ComputeCompanyPositions(ctx, a.db, a.seeds.QuizPolitics.Statements, cur-2, cur, maxSD, a.log)
 	if err != nil {
 		return err
 	}

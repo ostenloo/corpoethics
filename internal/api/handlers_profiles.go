@@ -298,24 +298,13 @@ func (s *Server) handlePatchProfile(w http.ResponseWriter, r *http.Request) {
 		patch.IssueWeights = req.IssueWeights
 	}
 	if req.PoliticsAnswers != nil {
-		if targetVer >= 4 {
-			billVotes, err := s.validateV4PoliticsAnswers(req.PoliticsAnswers)
-			if err != nil {
-				badRequest(w, r, err.Error())
-				return
-			}
-			pos := rollcall.AxisScores(billVotes, s.seeds.QuizBills)
-			patch.PoliticsAnswers = req.PoliticsAnswers
-			patch.PoliticalPosition = &pos
-		} else {
-			if err := s.validatePoliticsAnswers(req.PoliticsAnswers); err != nil {
-				badRequest(w, r, err.Error())
-				return
-			}
-			pos := rollcall.UserPosition(s.seeds.QuizPoliticsV3.Statements, req.PoliticsAnswers)
-			patch.PoliticsAnswers = req.PoliticsAnswers
-			patch.PoliticalPosition = &pos
+		if err := s.validatePoliticsAnswers(req.PoliticsAnswers); err != nil {
+			badRequest(w, r, err.Error())
+			return
 		}
+		pos := rollcall.UserPosition(s.seeds.QuizPolitics.Statements, req.PoliticsAnswers)
+		patch.PoliticsAnswers = req.PoliticsAnswers
+		patch.PoliticalPosition = &pos
 	}
 	if len(req.Items) > maxProfileItems {
 		badRequest(w, r, fmt.Sprintf("a profile holds at most %d items", maxProfileItems))
@@ -504,20 +493,11 @@ func (s *Server) prepareNewProfile(ctx context.Context, req profileRequest, quiz
 	}
 
 	if req.PoliticsAnswers != nil {
-		if quizVer >= 4 {
-			billVotes, err := s.validateV4PoliticsAnswers(req.PoliticsAnswers)
-			if err != nil {
-				return nil, nil, nil, nil, 0, err
-			}
-			pos := rollcall.AxisScores(billVotes, s.seeds.QuizBills)
-			polPos = &pos
-		} else {
-			if err = s.validatePoliticsAnswers(req.PoliticsAnswers); err != nil {
-				return nil, nil, nil, nil, 0, err
-			}
-			pos := rollcall.UserPosition(s.seeds.QuizPoliticsV3.Statements, req.PoliticsAnswers)
-			polPos = &pos
+		if err = s.validatePoliticsAnswers(req.PoliticsAnswers); err != nil {
+			return nil, nil, nil, nil, 0, err
 		}
+		pos := rollcall.UserPosition(s.seeds.QuizPolitics.Statements, req.PoliticsAnswers)
+		polPos = &pos
 	}
 
 	// Default fit_politics_weight by mode.

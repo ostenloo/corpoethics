@@ -1758,14 +1758,12 @@ components:
           items: { type: string, enum: [short, medium, long] }
         case: { $ref: "#/components/schemas/QuizCase" }
 
-    QuizBill:
+    QuizPoliticsStatement:
       type: object
-      required: [id, title, plain, topic, axis, lists]
+      required: [id, text, axis, lists]
       properties:
         id: { type: string }
-        title: { type: string }
-        plain: { type: string }
-        topic: { type: string }
+        text: { type: string }
         axis: { type: string, enum: [economy, choices] }
         lists:
           type: array
@@ -1795,12 +1793,12 @@ components:
                   additionalProperties: { type: integer }
             politics:
               type: object
-              required: [available, bills, counts]
+              required: [available, statements, counts]
               properties:
                 available: { type: boolean }
-                bills:
+                statements:
                   type: array
-                  items: { $ref: "#/components/schemas/QuizBill" }
+                  items: { $ref: "#/components/schemas/QuizPoliticsStatement" }
                 counts:
                   type: object
                   additionalProperties: { type: integer }

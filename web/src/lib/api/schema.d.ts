@@ -1110,11 +1110,9 @@ export interface components {
             lists: ("short" | "medium" | "long")[];
             case: components["schemas"]["QuizCase"];
         };
-        QuizBill: {
+        QuizPoliticsStatement: {
             id: string;
-            title: string;
-            plain: string;
-            topic: string;
+            text: string;
             /** @enum {string} */
             axis: "economy" | "choices";
             lists: ("short" | "medium" | "long")[];
@@ -1132,7 +1130,7 @@ export interface components {
             };
             politics: {
                 available: boolean;
-                bills: components["schemas"]["QuizBill"][];
+                statements: components["schemas"]["QuizPoliticsStatement"][];
                 counts: {
                     [key: string]: number;
                 };
