@@ -48,6 +48,7 @@ sources:
     schedule_cron: "0 6 * * 2"
     max_staleness: 10 days
     phase: 1
+    enabled: false
   - name: whd
     license_id: public-domain
     attribution: "U.S. Department of Labor, Wage and Hour Division compliance actions (public domain)"
@@ -269,6 +270,15 @@ sources:
     license_id: public-domain
     attribution: "U.S. Food and Drug Administration, Data Dashboard Compliance Actions (public domain)"
     homepage_url: https://datadashboard.fda.gov/ora/cd/complianceactions.htm
+    schedule: manual
+    schedule_cron: "manual"
+    max_staleness: 45 days
+    phase: 2
+    enabled: true
+  - name: osha_sir
+    license_id: public-domain
+    attribution: "U.S. Occupational Safety and Health Administration, Severe Injury Reports (public domain)"
+    homepage_url: https://www.osha.gov/severeinjury
     schedule: manual
     schedule_cron: "manual"
     max_staleness: 45 days

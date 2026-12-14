@@ -14,7 +14,7 @@ groups:
       - code: labor.worker_safety
         name: Worker safety
         description: Unsafe workplaces, injuries and deaths on the job.
-        v1_sources: [osha, cpr]
+        v1_sources: [osha_sir, osha, cpr]
       - code: labor.forced_child_labor
         name: Forced and child labor
         description: Child labor findings and forced labor in direct operations.

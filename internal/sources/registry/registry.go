@@ -31,6 +31,7 @@ import (
 	"github.com/ostenloo/corpoethics/internal/sources/off"
 	"github.com/ostenloo/corpoethics/internal/sources/openfda"
 	"github.com/ostenloo/corpoethics/internal/sources/opensanctions"
+	"github.com/ostenloo/corpoethics/internal/sources/oshasir"
 	"github.com/ostenloo/corpoethics/internal/sources/rollcall"
 	"github.com/ostenloo/corpoethics/internal/sources/sec"
 	"github.com/ostenloo/corpoethics/internal/sources/seclit"
@@ -90,6 +91,7 @@ var builders = []struct {
 	{"sec_lit", func(b *sources.Base, l *slog.Logger) sources.Source { return seclit.New(b, l) }, false},
 	{"ftc", func(b *sources.Base, l *slog.Logger) sources.Source { return ftc.New(b, l) }, false},
 	{"fda_compliance", func(b *sources.Base, l *slog.Logger) sources.Source { return fdacompliance.New(b, l) }, false},
+	{"osha_sir", func(b *sources.Base, l *slog.Logger) sources.Source { return oshasir.New(b, l) }, false},
 }
 
 // Build constructs one adapter by name.
