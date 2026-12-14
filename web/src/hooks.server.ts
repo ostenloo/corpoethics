@@ -1,4 +1,5 @@
-import type { Handle } from '@sveltejs/kit';
+import type { Handle, HandleFetch } from '@sveltejs/kit';
+import { apiOrigin } from '$lib/server/api';
 import { env } from '$env/dynamic/private';
 
 /**
@@ -29,4 +30,33 @@ export const handle: Handle = async ({ event, resolve }) => {
 		response.headers.set('X-Robots-Tag', 'noindex');
 	}
 	return response;
+};
+
+/**
+ * Forward the visitor's IP to the Go API over the internal Docker network so
+ * rate limiting and feedback/edit-token buckets apply per visitor rather than
+ * collapsing every SSR request into one container IP.
+ */
+export const handleFetch: HandleFetch = async ({ event, request, fetch }) => {
+	const origin = apiOrigin();
+	if (request.url.startsWith(origin + '/') || request.url === origin) {
+		const cfIP = event.request.headers.get('cf-connecting-ip');
+		const xff = event.request.headers.get('x-forwarded-for');
+		if (cfIP) {
+			request.headers.set('cf-connecting-ip', cfIP);
+		}
+		if (xff) {
+			request.headers.set('x-forwarded-for', xff);
+		} else if (cfIP) {
+			request.headers.set('x-forwarded-for', cfIP);
+		} else {
+			try {
+				const addr = event.getClientAddress();
+				if (addr) request.headers.set('x-forwarded-for', addr);
+			} catch {
+				// Unavailable in prerender/test contexts.
+			}
+		}
+	}
+	return fetch(request);
 };

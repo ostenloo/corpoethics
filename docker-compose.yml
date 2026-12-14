@@ -39,6 +39,7 @@ services:
       DATABASE_URL: postgres://corpoethics:${POSTGRES_PASSWORD:-corpoethics}@db:5432/corpoethics?sslmode=disable
       MIGRATE_ON_START: "true"
       POLITICS_MAX_SD: ${POLITICS_MAX_SD:-15}
+      RATE_LIMIT_RPM: ${RATE_LIMIT_RPM:-300}
       ADMIN_TOKEN: ${ADMIN_TOKEN:?set ADMIN_TOKEN in .env}
       RAW_DIR: /data/raw
     depends_on:

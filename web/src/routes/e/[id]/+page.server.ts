@@ -21,6 +21,9 @@ export const load: PageServerLoad = async ({ params, url, fetch }) => {
 	if (entityRes.response?.status === 404 || entityRes.response?.status === 400) {
 		throw error(404, 'Entity not found.');
 	}
+	if (entityRes.response?.status === 429) {
+		throw error(429, entityRes.error?.detail || 'Too many requests. Please wait a moment and try again.');
+	}
 	if (entityRes.error || !entityRes.data?.entity) {
 		throw error(502, entityRes.error?.detail || 'Could not load this entity.');
 	}
@@ -67,6 +70,9 @@ export const load: PageServerLoad = async ({ params, url, fetch }) => {
 		incidents = retry.data;
 	}
 
+	if (explorerRes.response?.status === 429) {
+		throw error(429, explorerRes.error?.detail || 'Too many requests. Please wait a moment and try again.');
+	}
 	if (!explorerRes.data) {
 		throw error(502, explorerRes.error?.detail || 'Could not load this company’s record.');
 	}

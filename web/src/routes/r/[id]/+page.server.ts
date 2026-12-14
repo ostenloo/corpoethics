@@ -11,6 +11,9 @@ export const load: PageServerLoad = async ({ params, fetch }) => {
 	if (response?.status === 404 || response?.status === 400) {
 		throw error(404, 'This report could not be found. It may have been deleted.');
 	}
+	if (response?.status === 429) {
+		throw error(429, apiErr?.detail || 'Too many requests. Please wait a moment and try again.');
+	}
 	if (apiErr || !data) {
 		throw error(502, apiErr?.detail || 'Could not load your report right now.');
 	}

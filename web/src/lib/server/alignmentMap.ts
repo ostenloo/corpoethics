@@ -66,6 +66,9 @@ export async function loadAlignmentMap(
 			: Promise.resolve(null)
 	]);
 
+	if (pub.response?.status === 429) {
+		throw error(429, 'Too many requests. Please wait a moment and try again.');
+	}
 	if (pub.error || !pub.data) {
 		throw error(502, 'Could not load the alignment map right now.');
 	}

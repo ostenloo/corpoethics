@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 	"sync"
 	"time"
@@ -274,12 +275,38 @@ func (s *Server) rateLimit(next http.Handler) http.Handler {
 	})
 }
 
+var tailscalePrefix = netip.MustParsePrefix("100.64.0.0/10")
+
+func isTrustedProxy(addr netip.Addr) bool {
+	addr = addr.Unmap()
+	return addr.IsLoopback() || addr.IsPrivate() || tailscalePrefix.Contains(addr)
+}
+
 func clientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		return r.RemoteAddr
+		host = r.RemoteAddr
 	}
-	return host
+	peer, err := netip.ParseAddr(host)
+	if err != nil {
+		return host
+	}
+	peer = peer.Unmap()
+	if isTrustedProxy(peer) {
+		if cf := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cf != "" {
+			if ip, err := netip.ParseAddr(cf); err == nil {
+				return ip.Unmap().String()
+			}
+		}
+		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+			for _, part := range strings.Split(xff, ",") {
+				if ip, err := netip.ParseAddr(strings.TrimSpace(part)); err == nil {
+					return ip.Unmap().String()
+				}
+			}
+		}
+	}
+	return peer.String()
 }
 
 // recoverer turns a panic into a problem document rather than a dropped connection.
