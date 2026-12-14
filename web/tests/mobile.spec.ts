@@ -44,40 +44,18 @@ async function dispatchTouchPan(
 	await page.evaluate(
 		({ x0, y0, dx, dy, steps }) => {
 			const el = document.querySelector('[data-testid="public-alignment-plot"]')!;
-			const makeTouch = (x: number, y: number) =>
-				new Touch({ identifier: 1, target: el, clientX: x, clientY: y, pageX: x, pageY: y });
-			const t0 = makeTouch(x0, y0);
-			el.dispatchEvent(
-				new TouchEvent('touchstart', {
-					touches: [t0],
-					targetTouches: [t0],
-					changedTouches: [t0],
-					bubbles: true,
-					cancelable: true
-				})
-			);
+			// WebKit doesn't expose a constructible Touch in this test context.
+			const dispatch = (type: string, clientX: number, clientY: number) => {
+				const changedTouches = [{ clientX, clientY }];
+				const touches = type === 'touchend' ? [] : changedTouches;
+				const event = new Event(type, { bubbles: true, cancelable: true });
+				el.dispatchEvent(Object.assign(event, { touches, changedTouches }));
+			};
+			dispatch('touchstart', x0, y0);
 			for (let i = 1; i <= steps; i++) {
-				const ti = makeTouch(x0 + (dx * i) / steps, y0 + (dy * i) / steps);
-				el.dispatchEvent(
-					new TouchEvent('touchmove', {
-						touches: [ti],
-						targetTouches: [ti],
-						changedTouches: [ti],
-						bubbles: true,
-						cancelable: true
-					})
-				);
+				dispatch('touchmove', x0 + (dx * i) / steps, y0 + (dy * i) / steps);
 			}
-			const tEnd = makeTouch(x0 + dx, y0 + dy);
-			el.dispatchEvent(
-				new TouchEvent('touchend', {
-					touches: [],
-					targetTouches: [],
-					changedTouches: [tEnd],
-					bubbles: true,
-					cancelable: true
-				})
-			);
+			dispatch('touchend', x0 + dx, y0 + dy);
 		},
 		{ x0, y0, dx, dy, steps }
 	);
@@ -355,6 +333,12 @@ test.describe('Corpoethics mobile redesign (390x844 touch)', () => {
 		await expect(page.getByTestId('map-axis-left')).toBeHidden();
 		await expect(page.getByTestId('map-axis-right')).toBeHidden();
 
+		const zoomIn = page.getByRole('button', { name: 'Zoom in' });
+		await zoomIn.tap();
+		await zoomIn.tap();
+		await zoomIn.tap();
+		await expect(page.locator('.zoom-pct')).toHaveText('300%');
+
 		const plotBox = (await page.getByTestId('public-alignment-plot').boundingBox())!;
 		await dispatchTouchPan(
 			page,
@@ -369,6 +353,14 @@ test.describe('Corpoethics mobile redesign (390x844 touch)', () => {
 		await expect(page.getByTestId('map-axis-bottom')).toBeVisible();
 		await expect(page.getByTestId('map-axis-left')).toBeVisible();
 		await expect(page.getByTestId('map-axis-right')).toBeVisible();
+
+		for (const side of ['left', 'right']) {
+			const chip = page.getByTestId(`map-axis-${side}`);
+			const arrow = chip.locator('svg');
+			await expect(arrow).toHaveCSS('width', '11px');
+			await expect(arrow).toHaveCSS('height', '11px');
+			expect((await chip.boundingBox())!.width).toBeLessThan(24);
+		}
 
 		// Hidden again 1.5s after pan ends (plus 150ms fade)
 		await expect(labels).toBeHidden({ timeout: 3000 });

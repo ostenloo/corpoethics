@@ -155,8 +155,18 @@
 </div>
 
 <div class="mobile-axis-key" aria-hidden="true">
-	<span>↕ Personal choices</span>
-	<span>↔ Economy</span>
+	<span>
+		<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+			<path d="M8 2v12M5 5l3-3 3 3m-6 6 3 3 3-3" />
+		</svg>
+		Personal choices
+	</span>
+	<span>
+		<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+			<path d="M2 8h12M5 5 2 8l3 3m6-6 3 3-3 3" />
+		</svg>
+		Economy
+	</span>
 </div>
 
 <style>
@@ -420,6 +430,12 @@
 			font-size: 12.5px;
 			font-weight: 600;
 			color: var(--ink-2);
+		}
+
+		.mobile-axis-key span {
+			display: inline-flex;
+			align-items: center;
+			gap: 4px;
 		}
 	}
 </style>

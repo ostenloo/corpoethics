@@ -712,7 +712,7 @@
 							onfocusin={onPlotHover}
 							onfocusout={() => setActive(null)}
 						>
-							<svg viewBox="0 0 {svgW} {svgH}" preserveAspectRatio="none" aria-hidden="true">
+							<svg class="plot-drawing" viewBox="0 0 {svgW} {svgH}" preserveAspectRatio="none" aria-hidden="true">
 								<g stroke="var(--line-soft)" stroke-width="1" vector-effect="non-scaling-stroke">
 									{#each xTicks as t (t.v)}
 										{#if !t.zero}<line x1={sx(t.v)} y1="0" x2={sx(t.v)} y2={svgH} />{/if}
@@ -751,7 +751,7 @@
 								</g>
 
 								<!-- Outside the window: hollow, pinned to the edge rather than dropped. -->
-								<g fill="none" stroke="var(--control)" stroke-width="1.5" vector-effect="non-scaling-stroke">
+								<g class="edge-dots" fill="none" stroke="var(--control)" stroke-width="1.5" vector-effect="non-scaling-stroke">
 									{#each fieldMarks as m (m.c.entity_id + '-o')}
 										{#if m.outside}
 											<circle
@@ -1298,7 +1298,7 @@
 		cursor: grabbing;
 	}
 
-	.plot-box svg {
+	.plot-drawing {
 		display: block;
 		width: 100%;
 		height: 100%;
@@ -1823,6 +1823,10 @@
 			border-radius: 10px;
 		}
 
+		.edge-dots {
+			opacity: 0.55;
+		}
+
 		.footnote {
 			display: none;
 		}
@@ -1898,6 +1902,8 @@
 
 		.axis-left svg,
 		.axis-right svg {
+			width: 11px;
+			height: 11px;
 			flex: none;
 		}
 	}
