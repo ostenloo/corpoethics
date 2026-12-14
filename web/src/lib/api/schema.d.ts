@@ -1094,21 +1094,11 @@ export interface components {
                 candidates?: components["schemas"]["Candidate"][];
             }[];
         };
-        QuizCase: {
+        QuizValueQuestion: {
             id: string;
-            headline: string;
-            status_label: string;
-            source_url: string;
-            /** @enum {string} */
-            kind: "incident" | "metric";
-        };
-        QuizIssue: {
             issue_code: string;
-            label: string;
-            plain: string;
-            rank: number;
+            text: string;
             lists: ("short" | "medium" | "long")[];
-            case: components["schemas"]["QuizCase"];
         };
         QuizPoliticsStatement: {
             id: string;
@@ -1118,12 +1108,9 @@ export interface components {
             lists: ("short" | "medium" | "long")[];
         };
         QuizResponse: components["schemas"]["Envelope"] & {
-            quiz_version: number;
-            seed?: number;
             modes: ("values" | "politics" | "both")[];
             values: {
-                available: boolean;
-                issues: components["schemas"]["QuizIssue"][];
+                questions: components["schemas"]["QuizValueQuestion"][];
                 counts: {
                     [key: string]: number;
                 };

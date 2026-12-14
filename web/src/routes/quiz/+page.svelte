@@ -17,7 +17,7 @@
 	type Mode = 'values' | 'politics' | 'both';
 	type Length = 'short' | 'medium' | 'long';
 	type Usage = 'daily' | 'weekly' | 'monthly' | 'rarely';
-	type Step = 'start' | 'stuff' | 'values' | 'top3' | 'politics' | 'check' | 'done';
+	type Step = 'start' | 'values' | 'politics' | 'stuff' | 'check' | 'done';
 
 	interface Candidate {
 		entity_id: string;
@@ -37,24 +37,17 @@
 		candidates?: Candidate[];
 	}
 
-	const DRAFT_KEY = 'corpoethics.quiz.draft.v4';
+	const DRAFT_KEY = 'corpoethics.quiz.draft.v3';
 
-	const valuesAvailable = $derived(
-		Boolean(data.quiz.values?.available) && (data.quiz.values?.issues?.length ?? 0) > 0
-	);
-	const politicsAvailable = $derived(
-		Boolean(data.quiz.politics?.available) && (data.quiz.politics?.statements?.length ?? 0) > 0
-	);
-	const allValuesIssues = $derived(data.quiz.values?.issues ?? []);
+	const politicsAvailable = $derived(Boolean(data.quiz.politics?.available));
+	const allValuesQuestions = $derived(data.quiz.values?.questions ?? []);
 	const allPoliticsStatements = $derived(data.quiz.politics?.statements ?? []);
-	const quizSeed = $derived(data.quiz.seed ?? 1);
 
 	let mode = $state<Mode>('both');
 	let length = $state<Length>('medium');
 	let step = $state<Step>('start');
 
 	let valuesAnswers = $state<Record<string, number>>({});
-	let valuesTop = $state<string[]>([]);
 	let politicsAnswers = $state<Record<string, number | 'skip'>>({});
 	let items = $state<DraftItem[]>([]);
 	let draftReady = $state(false);
@@ -66,7 +59,6 @@
 	let editId = $state<string | null>(null);
 	let editToken = $state<string | null>(null);
 	let editLoadError = $state('');
-	let legacyEditNotice = $state(false);
 	let loadingEdit = $state(false);
 
 	// Step 3 (Your stuff) search & category state
@@ -102,9 +94,11 @@
 	let copiedEdit = $state(false);
 
 	const valueChoices: [number, string][] = [
-		[0, 'Not much'],
-		[1, 'Somewhat'],
-		[2, 'A lot']
+		[0, 'Not at all'],
+		[1, 'A little'],
+		[2, 'Somewhat'],
+		[3, 'A lot'],
+		[4, 'Top priority']
 	];
 
 	const politicsChoices: [number | 'skip', string][] = [
@@ -131,26 +125,18 @@
 	);
 
 	// Filtered lists for current length
-	const activeValuesQuestions = $derived.by(() => {
-		const counts = data.quiz.values?.counts ?? { short: 5, medium: 8, long: 12 };
-		const cap = counts[length] ?? allValuesIssues.length;
-		return allValuesIssues.slice(0, cap);
-	});
+	const activeValuesQuestions = $derived(
+		allValuesQuestions.filter((q) => q.lists.includes(length))
+	);
 	const activePoliticsStatements = $derived(
 		allPoliticsStatements.filter((s) => s.lists.includes(length))
 	);
 
 	const valuesAnsweredCount = $derived(
-		activeValuesQuestions.filter((q) => valuesAnswers[q.issue_code] !== undefined).length
+		activeValuesQuestions.filter((q) => valuesAnswers[q.id] !== undefined).length
 	);
 	const valuesComplete = $derived(
 		activeValuesQuestions.length > 0 && valuesAnsweredCount === activeValuesQuestions.length
-	);
-	const aLotIssues = $derived(
-		activeValuesQuestions.filter((q) => valuesAnswers[q.issue_code] === 2)
-	);
-	const needsTop3 = $derived(
-		(mode === 'values' || mode === 'both') && aLotIssues.length > 3
 	);
 
 	const politicsAnsweredCount = $derived(
@@ -163,14 +149,12 @@
 		activePoliticsStatements.length > 0 && politicsAnsweredCount === activePoliticsStatements.length
 	);
 
-	// Step list dynamically reflects only included steps for the chosen mode (spec v7 §2.1: stuff first).
+	// Step list dynamically reflects only included steps for the chosen mode (spec v3).
 	const visibleSteps = $derived.by(() => {
-		const out: { id: Step; label: string }[] = [{ id: 'stuff', label: 'Your stuff' }];
-		if (mode === 'values' || mode === 'both') {
-			out.push({ id: 'values', label: 'Values' });
-			if (needsTop3) out.push({ id: 'top3', label: 'Top 3' });
-		}
+		const out: { id: Step; label: string }[] = [];
+		if (mode === 'values' || mode === 'both') out.push({ id: 'values', label: 'Values' });
 		if (mode === 'politics' || mode === 'both') out.push({ id: 'politics', label: 'Politics' });
+		out.push({ id: 'stuff', label: 'Your stuff' });
 		out.push({ id: 'check', label: 'Check' });
 		out.push({ id: 'done', label: 'Report' });
 		return out;
@@ -179,27 +163,26 @@
 	const currentStepIndex = $derived(visibleSteps.findIndex((s) => s.id === step));
 
 	const availableModes = $derived.by(() => {
-		const defs: { id: Mode; label: string; desc: string }[] = [];
-		if (valuesAvailable) {
-			defs.push({
+		const defs: { id: Mode; label: string; desc: string }[] = [
+			{
 				id: 'values',
 				label: 'Values',
 				desc: 'How companies treat workers, customers, the planet and the law.'
-			});
-		}
+			}
+		];
 		if (politicsAvailable) {
-			defs.push({
-				id: 'politics',
-				label: 'Politics',
-				desc: 'Your views on policy issues, matched to how companies’ political money lines up.'
-			});
-		}
-		if (valuesAvailable && politicsAvailable) {
-			defs.push({
-				id: 'both',
-				label: 'Values and politics',
-				desc: 'The full picture, side by side in one report.'
-			});
+			defs.push(
+				{
+					id: 'politics',
+					label: 'Politics',
+					desc: 'Your views on policy issues, matched to how companies’ political money lines up.'
+				},
+				{
+					id: 'both',
+					label: 'Values and politics',
+					desc: 'The full picture, side by side in one report.'
+				}
+			);
 		}
 		return defs;
 	});
@@ -252,7 +235,7 @@
 		try {
 			window.sessionStorage.setItem(
 				DRAFT_KEY,
-				JSON.stringify({ mode, length, step, qIndex, valuesAnswers, valuesTop, politicsAnswers, items })
+				JSON.stringify({ mode, length, step, qIndex, valuesAnswers, politicsAnswers, items })
 			);
 		} catch {
 			// ignore storage errors
@@ -275,7 +258,6 @@
 		void step;
 		void qIndex;
 		void valuesAnswers;
-		void valuesTop;
 		void politicsAnswers;
 		void items;
 		persistDraft();
@@ -408,13 +390,9 @@
 	});
 
 	async function initQuiz() {
-		// Set default mode based on what is available.
-		if (valuesAvailable && politicsAvailable) {
-			mode = 'both';
-		} else if (valuesAvailable) {
+		// Set default mode based on whether politics is available.
+		if (!politicsAvailable) {
 			mode = 'values';
-		} else if (politicsAvailable) {
-			mode = 'politics';
 		}
 
 		// Handle ?edit={id}
@@ -446,38 +424,32 @@
 					return;
 				}
 				const prof = res.data.profile;
-				const qv = prof.quiz_version ?? 3;
 				if (prof.mode === 'values' || prof.mode === 'politics' || prof.mode === 'both') {
-					if (prof.mode === 'values' && !valuesAvailable && politicsAvailable) mode = 'politics';
-					else if (prof.mode === 'politics' && !politicsAvailable && valuesAvailable) mode = 'values';
-					else if (prof.mode === 'both' && !valuesAvailable && politicsAvailable) mode = 'politics';
-					else if (prof.mode === 'both' && !politicsAvailable && valuesAvailable) mode = 'values';
-					else mode = prof.mode;
+					mode = !politicsAvailable && prof.mode !== 'values' ? 'values' : prof.mode;
+				} else {
+					mode = 'values';
 				}
 				if (prof.length === 'short' || prof.length === 'medium' || prof.length === 'long') {
 					length = prof.length;
 				}
-				if (qv < 4) {
-					// Legacy v3 profile: keep products, clear answers, show notice (§5.1).
-					legacyEditNotice = true;
-					valuesAnswers = {};
-					valuesTop = [];
-					politicsAnswers = {};
-				} else {
-					if (prof.values_answers) {
-						valuesAnswers = { ...prof.values_answers };
+				if (prof.values_answers) {
+					valuesAnswers = { ...prof.values_answers };
+				} else if (prof.issue_weights) {
+					// Backfill from issue_weights for legacy profiles
+					const mapped: Record<string, number> = {};
+					for (const q of allValuesQuestions) {
+						const w = prof.issue_weights[q.issue_code];
+						if (w !== undefined) mapped[q.id] = Math.round(w * 4);
 					}
-					if (Array.isArray(prof.values_top)) {
-						valuesTop = [...prof.values_top];
+					valuesAnswers = mapped;
+				}
+				if (prof.politics_answers) {
+					const mappedPol: Record<string, number | 'skip'> = {};
+					for (const [k, v] of Object.entries(prof.politics_answers)) {
+						if (v === 'skip') mappedPol[k] = 'skip';
+						else if (typeof v === 'number') mappedPol[k] = v;
 					}
-					if (prof.politics_answers) {
-						const mappedPol: Record<string, number | 'skip'> = {};
-						for (const [k, v] of Object.entries(prof.politics_answers)) {
-							if (v === 'skip') mappedPol[k] = 'skip';
-							else if (typeof v === 'number') mappedPol[k] = v;
-						}
-						politicsAnswers = mappedPol;
-					}
+					politicsAnswers = mappedPol;
 				}
 				const loadedItems: DraftItem[] = [];
 				for (const it of prof.items ?? []) {
@@ -506,7 +478,7 @@
 					});
 				}
 				items = loadedItems;
-				step = qv < 4 ? (mode === 'politics' ? 'politics' : 'values') : 'check';
+				step = 'check';
 			} catch {
 				editLoadError = 'Network error while loading your saved answers.';
 				editMode = false;
@@ -516,24 +488,21 @@
 			return;
 		}
 
-		// Restore unfinished draft from sessionStorage (reload preserves answers).
+		// Restore unfinished draft from sessionStorage (spec v3: reload preserves answers).
 		let savedStep: Step | null = null;
 		let savedQ = 0;
 		try {
 			const raw = window.sessionStorage.getItem(DRAFT_KEY);
 			if (raw) {
 				const saved = JSON.parse(raw);
-				if (saved.mode === 'values' && valuesAvailable) mode = 'values';
-				else if (saved.mode === 'politics' && politicsAvailable) mode = 'politics';
-				else if (saved.mode === 'both' && valuesAvailable && politicsAvailable) mode = 'both';
+				if (saved.mode && (saved.mode === 'values' || politicsAvailable)) {
+					mode = saved.mode;
+				}
 				if (saved.length === 'short' || saved.length === 'medium' || saved.length === 'long') {
 					length = saved.length;
 				}
 				if (saved.valuesAnswers && typeof saved.valuesAnswers === 'object') {
 					valuesAnswers = saved.valuesAnswers;
-				}
-				if (Array.isArray(saved.valuesTop)) {
-					valuesTop = saved.valuesTop;
 				}
 				if (saved.politicsAnswers && typeof saved.politicsAnswers === 'object') {
 					politicsAnswers = saved.politicsAnswers;
@@ -543,7 +512,7 @@
 				}
 				if (
 					saved.step &&
-					['start', 'stuff', 'values', 'top3', 'politics', 'check'].includes(saved.step)
+					['start', 'values', 'politics', 'stuff', 'check'].includes(saved.step)
 				) {
 					savedStep = saved.step;
 				}
@@ -567,9 +536,10 @@
 	}
 
 	function startQuiz() {
-		step = 'stuff';
+		const target: Step = mode === 'politics' ? 'politics' : 'values';
+		step = target;
 		qIndex = 0;
-		syncQuestionHistory('stuff', 0);
+		syncQuestionHistory(target, 0);
 		window.scrollTo({ top: 0, behavior: 'smooth' });
 	}
 
@@ -587,12 +557,12 @@
 			if (browser) window.scrollTo({ top: 0, behavior: 'smooth' });
 			return;
 		}
-		goStep(editMode ? 'check' : 'stuff', 0);
+		goStep(editMode ? 'check' : 'start', 0);
 	}
 
 	function mobileNextFromValues() {
 		const q = activeValuesQuestions[qIndex];
-		if (!q || valuesAnswers[q.issue_code] === undefined) return;
+		if (!q || valuesAnswers[q.id] === undefined) return;
 		if (qIndex < activeValuesQuestions.length - 1) {
 			qIndex += 1;
 			syncQuestionHistory('values', qIndex);
@@ -600,9 +570,7 @@
 			return;
 		}
 		if (!valuesComplete) {
-			const missing = activeValuesQuestions.findIndex(
-				(item) => valuesAnswers[item.issue_code] === undefined
-			);
+			const missing = activeValuesQuestions.findIndex((item) => valuesAnswers[item.id] === undefined);
 			if (missing >= 0) {
 				qIndex = missing;
 				syncQuestionHistory('values', qIndex);
@@ -622,10 +590,9 @@
 		if (editMode) {
 			goStep('check', 0);
 		} else if (mode === 'both') {
-			if (needsTop3) goStep('top3', 0);
-			else goStep('values', Math.max(0, activeValuesQuestions.length - 1));
+			goStep('values', Math.max(0, activeValuesQuestions.length - 1));
 		} else {
-			goStep('stuff', 0);
+			goStep('start', 0);
 		}
 	}
 
@@ -657,19 +624,17 @@
 		const needsValues = mode === 'values' || mode === 'both';
 		const needsPolitics = mode === 'politics' || mode === 'both';
 		switch (target) {
-			case 'stuff':
-				return true;
 			case 'values':
-				return needsValues && items.length > 0;
-			case 'top3':
-				return needsTop3 && items.length > 0 && valuesComplete;
+				return needsValues;
 			case 'politics':
-				return needsPolitics && items.length > 0 && (!needsValues || valuesComplete);
+				return needsPolitics && (!needsValues || valuesComplete);
+			case 'stuff':
+				return (!needsValues || valuesComplete) && (!needsPolitics || politicsComplete);
 			case 'check':
 				return (
-					items.length > 0 &&
 					(!needsValues || valuesComplete) &&
-					(!needsPolitics || politicsComplete)
+					(!needsPolitics || politicsComplete) &&
+					items.length > 0
 				);
 			default:
 				return false;
@@ -679,58 +644,36 @@
 	async function jumpToStep(target: Step) {
 		if (!canJumpToStep(target)) return;
 		if (target === 'check') {
-			await resolveUnmatchedItems();
+			await goNextFromStuff();
+			return;
 		}
 		goStep(target);
 	}
 
 	function goNextFromValues() {
 		if (!valuesComplete) return;
-		if (needsTop3) {
-			goStep('top3');
-			return;
-		}
-		if (mode === 'both') {
-			goStep('politics');
-			return;
-		}
-		void goToCheck();
-	}
-
-	function toggleTopIssue(code: string) {
-		if (valuesTop.includes(code)) {
-			valuesTop = valuesTop.filter((c) => c !== code);
-		} else if (valuesTop.length < 3) {
-			valuesTop = [...valuesTop, code];
-		}
-	}
-
-	function goNextFromTop3() {
-		if (mode === 'both') {
-			goStep('politics');
-			return;
-		}
-		void goToCheck();
+		goStep(mode === 'both' ? 'politics' : 'stuff');
 	}
 
 	function goBackFromPolitics() {
-		if (mode === 'both') {
-			goStep(needsTop3 ? 'top3' : 'values');
-		} else {
-			goStep('stuff');
-		}
+		goStep(mode === 'both' ? 'values' : 'start');
 	}
 
 	function goNextFromPolitics() {
 		if (!politicsComplete) return;
-		void goToCheck();
+		goStep('stuff');
 	}
 
 	function goBackFromStuff() {
-		goStep(editMode ? 'check' : 'start');
+		if (mode === 'values') {
+			goStep('values', isMobile ? Math.max(0, activeValuesQuestions.length - 1) : 0);
+		} else {
+			goStep('politics', isMobile ? Math.max(0, activePoliticsStatements.length - 1) : 0);
+		}
 	}
 
-	async function resolveUnmatchedItems() {
+	async function goNextFromStuff() {
+		// Look up candidates for any free-text item without entity_id so Check shows disambiguation inline.
 		const api = createBrowserApi();
 		const updated = await Promise.all(
 			items.map(async (it) => {
@@ -748,19 +691,7 @@
 			})
 		);
 		items = updated;
-	}
-
-	async function goToCheck() {
-		await resolveUnmatchedItems();
 		goStep('check');
-	}
-
-	async function goNextFromStuff() {
-		if (mode === 'values' || mode === 'both') {
-			goStep('values');
-		} else {
-			goStep('politics');
-		}
 	}
 
 	function handleSearchInput() {
@@ -936,14 +867,10 @@
 
 		// Only submit answers for the active questions in the chosen mode & length.
 		const activeValPayload: Record<string, number> = {};
-		const activeCasesPayload: Record<string, string> = {};
 		if (mode === 'values' || mode === 'both') {
 			for (const q of activeValuesQuestions) {
-				if (valuesAnswers[q.issue_code] !== undefined) {
-					activeValPayload[q.issue_code] = valuesAnswers[q.issue_code];
-				}
-				if (q.case?.id) {
-					activeCasesPayload[q.issue_code] = q.case.id;
+				if (valuesAnswers[q.id] !== undefined) {
+					activeValPayload[q.id] = valuesAnswers[q.id];
 				}
 			}
 		}
@@ -963,11 +890,6 @@
 			usage: it.usage
 		}));
 
-		const activeTopPayload =
-			mode === 'politics'
-				? undefined
-				: valuesTop.filter((code) => activeValPayload[code] === 2).slice(0, 3);
-
 		try {
 			const api = createBrowserApi();
 			if (editMode && editId && editToken) {
@@ -977,13 +899,9 @@
 						header: { 'X-Edit-Token': editToken }
 					},
 					body: {
-						quiz_version: 4,
-						quiz_seed: quizSeed,
 						mode,
 						length,
 						values_answers: mode === 'politics' ? undefined : activeValPayload,
-						values_top: activeTopPayload,
-						values_cases: mode === 'politics' ? undefined : activeCasesPayload,
 						politics_answers: mode === 'values' ? undefined : activePolPayload,
 						items: payloadItems,
 						replace_items: true
@@ -1009,13 +927,9 @@
 
 			const { data: res, error } = await api.POST('/v1/profiles', {
 				body: {
-					quiz_version: 4,
-					quiz_seed: quizSeed,
 					mode,
 					length,
 					values_answers: mode === 'politics' ? undefined : activeValPayload,
-					values_top: activeTopPayload,
-					values_cases: mode === 'politics' ? undefined : activeCasesPayload,
 					politics_answers: mode === 'values' ? undefined : activePolPayload,
 					items: payloadItems
 				}
@@ -1093,12 +1007,13 @@
 	}
 
 	const topRatedValues = $derived.by(() => {
+		const labels = ['Not at all', 'A little', 'Somewhat', 'A lot', 'Top priority'];
 		return activeValuesQuestions
-			.filter((q) => (valuesAnswers[q.issue_code] ?? 0) === 2)
+			.filter((q) => (valuesAnswers[q.id] ?? 0) >= 3)
 			.slice(0, 4)
 			.map((q) => ({
-				id: q.issue_code,
-				text: `${q.label || humanizeIssue(q.issue_code)} · A lot`
+				id: q.id,
+				text: `${humanizeIssue(q.issue_code)} · ${labels[valuesAnswers[q.id]]}`
 			}));
 	});
 
@@ -1257,53 +1172,33 @@
 			{/if}
 		</div>
 
-		{#if legacyEditNotice && step !== 'done'}
-			<div class="legacy-banner" role="status">
-				We updated the quiz to use real cases and real congressional bills. Your product list is
-				still here — answer the updated questions below to refresh your report.
-			</div>
-		{/if}
-
 		{#if step === 'values'}
 			{#if isMobile && currentValueQuestion}
 				{@const q = currentValueQuestion}
-				{@const answered = valuesAnswers[q.issue_code] !== undefined}
+				{@const answered = valuesAnswers[q.id] !== undefined}
 				{@const isLast = qIndex === activeValuesQuestions.length - 1}
 				<div class="mobile-q-shell">
-					<h1 class="display mobile-q-h1">How much does this bother you?</h1>
+					<h1 class="display mobile-q-h1">How much does it matter to you if a company…</h1>
 					<div class="card-shadow mobile-q-card">
 						<span class="mobile-q-counter">
-							Issue {qIndex + 1} of {activeValuesQuestions.length} · {valuesAnsweredCount} answered
+							Question {qIndex + 1} of {activeValuesQuestions.length} · {valuesAnsweredCount} answered
 						</span>
-						<p class="mobile-q-text">{q.label}</p>
-						{#if q.plain}
-							<p class="bill-plain">{q.plain}</p>
-						{/if}
-						{#if q.case}
-							<div class="case-box" data-testid="quiz-case">
-								<p class="case-headline">{q.case.headline}</p>
-								<div class="case-meta">
-									<span>{q.case.status_label}</span>
-									{#if q.case.source_url}
-										<a href={q.case.source_url} target="_blank" rel="noopener noreferrer">Source</a>
-									{/if}
-								</div>
-							</div>
-						{/if}
+						<p class="mobile-q-text">{q.text}</p>
 						<span class="mobile-q-topic">{issueGroupLabel(q.issue_code)}</span>
 					</div>
 					<fieldset class="mobile-q-opts">
-						<legend class="sr-only">How much does {q.label} bother you?</legend>
+						<legend class="sr-only">
+							How much does it matter to you if a company {q.text.replace(/^…/, '')}
+						</legend>
 						{#each valueChoices as [val, label] (val)}
-							{@const selected = valuesAnswers[q.issue_code] === val}
+							{@const selected = valuesAnswers[q.id] === val}
 							<button
 								type="button"
 								class="mobile-ans-pill"
 								class:selected
 								aria-pressed={selected}
-								data-testid="quiz-issue-answer"
 								onclick={() => {
-									valuesAnswers = { ...valuesAnswers, [q.issue_code]: val };
+									valuesAnswers = { ...valuesAnswers, [q.id]: val };
 								}}
 							>
 								{#if selected}
@@ -1316,7 +1211,7 @@
 						{/each}
 					</fieldset>
 					<p class="mobile-q-help">
-						Answer every issue to continue; “Not much” is a fine answer.
+						Answer every question to continue; “Not at all” is a fine answer.
 					</p>
 				</div>
 
@@ -1335,10 +1230,10 @@
 				</div>
 			{:else}
 				<div class="step-head">
-					<h1 class="display step-h1">How much does this bother you?</h1>
+					<h1 class="display step-h1">How much does it matter to you if a company…</h1>
 					<p class="step-lead">
-						Each issue shows a real example from our public sources. Answer every issue to continue;
-						“Not much” is a fine answer.
+						Pick how much each one matters to you. Answer every question to continue; “Not at all” is
+						a fine answer.
 					</p>
 				</div>
 
@@ -1346,27 +1241,13 @@
 					<div class="q-progress">
 						{lengthTitle(length)} quiz · {valuesAnsweredCount} of {activeValuesQuestions.length} answered
 					</div>
-					{#each activeValuesQuestions as q (q.issue_code)}
+					{#each activeValuesQuestions as q (q.id)}
 						<fieldset class="q-row">
-							<legend class="sr-only">How much does {q.label} bother you?</legend>
+							<legend class="sr-only">
+								How much does it matter to you if a company {q.text.replace(/^…/, '')}
+							</legend>
 							<div class="q-prompt">
-								<div class="q-text">{q.label}</div>
-								{#if q.plain}
-									<div class="bill-plain">{q.plain}</div>
-								{/if}
-								{#if q.case}
-									<div class="case-box" data-testid="quiz-case">
-										<p class="case-headline">{q.case.headline}</p>
-										<div class="case-meta">
-											<span>{q.case.status_label}</span>
-											{#if q.case.source_url}
-												<a href={q.case.source_url} target="_blank" rel="noopener noreferrer">
-													Source
-												</a>
-											{/if}
-										</div>
-									</div>
-								{/if}
+								<div class="q-text">{q.text}</div>
 								<div class="q-cat">{issueGroupLabel(q.issue_code)}</div>
 							</div>
 							<div class="val-opts">
@@ -1374,11 +1255,10 @@
 									<button
 										type="button"
 										class="opt-pill"
-										class:active={valuesAnswers[q.issue_code] === val}
-										aria-pressed={valuesAnswers[q.issue_code] === val}
-										data-testid="quiz-issue-answer"
+										class:active={valuesAnswers[q.id] === val}
+										aria-pressed={valuesAnswers[q.id] === val}
 										onclick={() => {
-											valuesAnswers = { ...valuesAnswers, [q.issue_code]: val };
+											valuesAnswers = { ...valuesAnswers, [q.id]: val };
 										}}
 									>
 										{label}
@@ -1393,7 +1273,7 @@
 					<button
 						type="button"
 						class="btn btn-secondary btn-lg"
-						onclick={() => goStep(editMode ? 'check' : 'stuff')}
+						onclick={() => goStep(editMode ? 'check' : 'start')}
 					>
 						{editMode ? 'Back to check' : 'Back'}
 					</button>
@@ -1414,52 +1294,6 @@
 					</div>
 				</div>
 			{/if}
-		{:else if step === 'top3'}
-			<div class="step-head" data-testid="quiz-top3">
-				<h1 class="display step-h1">Which 3 matter most?</h1>
-				<p class="step-lead">
-					You rated {aLotIssues.length} issues “A lot”. Pick up to 3 that should carry the most
-					weight in your report, or skip to treat them evenly.
-				</p>
-			</div>
-
-			<div class="q-list">
-				<div class="q-progress">{valuesTop.length} of 3 picked (optional)</div>
-				{#each aLotIssues as q (q.issue_code)}
-					{@const picked = valuesTop.includes(q.issue_code)}
-					<div class="q-row">
-						<div class="q-prompt">
-							<div class="q-text">{q.label}</div>
-							{#if q.plain}
-								<div class="bill-plain">{q.plain}</div>
-							{/if}
-						</div>
-						<div class="val-opts">
-							<button
-								type="button"
-								class="opt-pill"
-								class:active={picked}
-								aria-pressed={picked}
-								disabled={!picked && valuesTop.length >= 3}
-								onclick={() => toggleTopIssue(q.issue_code)}
-							>
-								{picked ? 'Top 3 ✓' : 'Pick as top 3'}
-							</button>
-						</div>
-					</div>
-				{/each}
-			</div>
-
-			<div class="step-footer">
-				<button type="button" class="btn btn-secondary btn-lg" onclick={() => goStep('values')}>
-					Back
-				</button>
-				<div class="footer-right">
-					<button type="button" class="btn btn-primary btn-lg" onclick={goNextFromTop3}>
-						{valuesTop.length > 0 ? 'Continue' : 'Skip'}
-					</button>
-				</div>
-			</div>
 		{:else if step === 'politics'}
 			{#if isMobile && currentPoliticsStatement}
 				{@const st = currentPoliticsStatement}
@@ -1521,8 +1355,8 @@
 					<h1 class="display step-h1">Where do you stand?</h1>
 					<p class="step-lead">
 						Tell us how much you agree with each statement. We compare your answers with how the
-						lawmakers each company funds actually voted. Answer every statement to continue, or
-						choose “Skip” to leave one out.
+						lawmakers each company funds actually voted. Answer every statement to continue, or choose
+						“Skip” to leave one out.
 					</p>
 				</div>
 
@@ -1770,7 +1604,7 @@
 						disabled={items.length === 0}
 						onclick={goNextFromStuff}
 					>
-						Continue
+						Check my list
 					</button>
 				</div>
 			</div>
@@ -1935,15 +1769,7 @@
 			{/if}
 
 			<div class="step-footer">
-				<button
-					type="button"
-					class="btn btn-secondary btn-lg"
-					onclick={() => {
-						if (mode === 'politics' || mode === 'both') goStep('politics');
-						else if (needsTop3) goStep('top3');
-						else goStep('values');
-					}}
-				>
+				<button type="button" class="btn btn-secondary btn-lg" onclick={() => goStep('stuff')}>
 					Back
 				</button>
 				<button
@@ -3368,49 +3194,5 @@
 			width: 100%;
 			font-size: 15px;
 		}
-	}
-	.legacy-banner {
-		padding: 12px 16px;
-		border-radius: 12px;
-		background: var(--selected-soft);
-		border: 1.5px solid var(--ink);
-		font-size: 14px;
-		line-height: 1.45;
-	}
-
-	.bill-plain {
-		font-size: 14px;
-		line-height: 1.45;
-		color: var(--muted);
-		margin-top: 4px;
-	}
-
-	.case-box {
-		margin-top: 8px;
-		padding: 10px 12px;
-		border-radius: 10px;
-		background: var(--paper);
-		border: 1px solid var(--line);
-		display: flex;
-		flex-direction: column;
-		gap: 4px;
-	}
-
-	.case-headline {
-		font-size: 14px;
-		line-height: 1.4;
-		color: var(--ink);
-	}
-
-	.case-meta {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 8px;
-		font-size: 12px;
-		color: var(--muted);
-	}
-
-	.case-meta a {
-		font-weight: 600;
 	}
 </style>

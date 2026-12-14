@@ -116,7 +116,7 @@ func (s *Server) deriveV4IssueWeights(ctx context.Context, valuesAnswers map[str
 	for _, code := range s.seeds.IssueCodes() {
 		known[code] = true
 	}
-	availRows, err := s.availableQuizIssues(ctx)
+	availRows, err := s.db.ListQuizIssueAvailability(ctx)
 	if err != nil {
 		return nil, err
 	}

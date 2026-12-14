@@ -1735,28 +1735,16 @@ components:
                     type: array
                     items: { $ref: "#/components/schemas/Candidate" }
 
-    QuizCase:
+    QuizValueQuestion:
       type: object
-      required: [id, headline, status_label, source_url, kind]
+      required: [id, issue_code, text, lists]
       properties:
         id: { type: string }
-        headline: { type: string }
-        status_label: { type: string }
-        source_url: { type: string }
-        kind: { type: string, enum: [incident, metric] }
-
-    QuizIssue:
-      type: object
-      required: [issue_code, label, plain, rank, lists, case]
-      properties:
         issue_code: { type: string }
-        label: { type: string }
-        plain: { type: string }
-        rank: { type: integer }
+        text: { type: string }
         lists:
           type: array
           items: { type: string, enum: [short, medium, long] }
-        case: { $ref: "#/components/schemas/QuizCase" }
 
     QuizPoliticsStatement:
       type: object
@@ -1773,21 +1761,18 @@ components:
       allOf:
         - $ref: "#/components/schemas/Envelope"
         - type: object
-          required: [quiz_version, modes, values, politics]
+          required: [modes, values, politics]
           properties:
-            quiz_version: { type: integer }
-            seed: { type: integer }
             modes:
               type: array
               items: { type: string, enum: [values, politics, both] }
             values:
               type: object
-              required: [available, issues, counts]
+              required: [questions, counts]
               properties:
-                available: { type: boolean }
-                issues:
+                questions:
                   type: array
-                  items: { $ref: "#/components/schemas/QuizIssue" }
+                  items: { $ref: "#/components/schemas/QuizValueQuestion" }
                 counts:
                   type: object
                   additionalProperties: { type: integer }

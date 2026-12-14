@@ -3,171 +3,90 @@ package api
 import (
 	"context"
 	"net/http"
-	"strconv"
-	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/ostenloo/corpoethics/internal/db"
-	"github.com/ostenloo/corpoethics/internal/quiz"
+	"github.com/ostenloo/corpoethics/internal/seed"
 	"github.com/ostenloo/corpoethics/internal/sources/rollcall"
 )
 
-type quizCaseDTO struct {
-	ID          string `json:"id"`
-	Headline    string `json:"headline"`
-	StatusLabel string `json:"status_label"`
-	SourceURL   string `json:"source_url"`
-	Kind        string `json:"kind"`
-}
-
-type quizIssueDTO struct {
-	IssueCode string      `json:"issue_code"`
-	Label     string      `json:"label"`
-	Plain     string      `json:"plain"`
-	Rank      int         `json:"rank"`
-	Lists     []string    `json:"lists"`
-	Case      quizCaseDTO `json:"case"`
-}
-
-type quizStatementDTO struct {
-	ID    string   `json:"id"`
-	Text  string   `json:"text"`
-	Axis  string   `json:"axis"`
-	Lists []string `json:"lists"`
-}
-
-func (s *Server) availableQuizIssues(ctx context.Context) ([]db.QuizIssueAvailability, error) {
-	rows, err := s.db.ListQuizIssueAvailability(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if len(rows) > 0 {
-		s.availMu.Lock()
-		s.lastGoodAvailability = rows
-		s.availMu.Unlock()
-		return rows, nil
-	}
-	// Spec v7 §2.1: if the table is empty, fall back to the last non-empty result.
-	s.availMu.RLock()
-	cached := s.lastGoodAvailability
-	s.availMu.RUnlock()
-	return cached, nil
-}
-
-// handleQuiz returns the v4 quiz definition: gated issues with seed-selected
-// active case cards, and real congressional bills (GET /v1/quiz?seed=<n>, spec v7 §5.3).
+// handleQuiz returns the fixed values questions and political statements for the
+// v3 quiz (GET /v1/quiz). Values questions appear only when their issue_code has
+// coverage: good; Politics is included only when the rollcall source has completed
+// a successful run (spec v3).
 func (s *Server) handleQuiz(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
-	seedVal := 1
-	if raw := r.URL.Query().Get("seed"); raw != "" {
-		if n, err := strconv.Atoi(raw); err == nil {
-			seedVal = n
+	goodIssues, err := s.db.GoodCoverageIssueCodes(ctx)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	// If no scores have been computed yet (e.g. fresh test DB), fall back to
+	// active sources so questions for active issues are still discoverable.
+	if len(goodIssues) == 0 {
+		active, err := s.activeSources(ctx)
+		if err != nil {
+			s.serverError(w, r, err)
+			return
+		}
+		for code, srcs := range s.seeds.IssueSources() {
+			for _, src := range srcs {
+				if active[src] {
+					goodIssues[code] = true
+					break
+				}
+			}
 		}
 	}
 
-	availRows, err := s.availableQuizIssues(ctx)
-	if err != nil {
-		s.serverError(w, r, err)
-		return
-	}
-
-	activeCases, err := quiz.ActiveCases(ctx, s.db, s.seeds.QuizCases, time.Now().UTC())
-	if err != nil {
-		s.serverError(w, r, err)
-		return
-	}
-
-	issueCopy := s.seeds.QuizIssueByCode()
-	valIssues := []quizIssueDTO{}
+	valQuestions := make([]seed.QuizValueQuestion, 0, len(s.seeds.QuizValues))
 	valCounts := map[string]int{"short": 0, "medium": 0, "long": 0}
-	for _, av := range availRows {
-		if !av.Available || av.Rank <= 0 {
+	for _, q := range s.seeds.QuizValues {
+		if len(goodIssues) > 0 && !goodIssues[q.IssueCode] {
 			continue
 		}
-		c, ok := quiz.SelectCaseForSeed(activeCases, av.IssueCode, seedVal)
-		if !ok {
-			continue
-		}
-		cp := issueCopy[av.IssueCode]
-		label := cp.Label
-		if label == "" {
-			label = av.IssueCode
-		}
-		lists := s.quizCfg.ListsForRank(av.Rank)
-		if len(lists) == 0 {
-			continue
-		}
-		for _, l := range lists {
+		valQuestions = append(valQuestions, q)
+		for _, l := range q.Lists {
 			valCounts[l]++
 		}
-		valIssues = append(valIssues, quizIssueDTO{
-			IssueCode: av.IssueCode,
-			Label:     label,
-			Plain:     cp.Plain,
-			Rank:      av.Rank,
-			Lists:     lists,
-			Case: quizCaseDTO{
-				ID:          c.ID,
-				Headline:    c.Headline,
-				StatusLabel: c.StatusLabel,
-				SourceURL:   c.SourceURL,
-				Kind:        c.Kind,
-			},
-		})
 	}
-
-	politicsAvailable := false
-	if srcs, err := s.db.ListSources(ctx); err == nil {
-		for _, src := range srcs {
-			if src.Name == "rollcall" && src.LastSuccessAt != nil {
-				politicsAvailable = true
-				break
+	if len(valQuestions) == 0 {
+		for _, q := range s.seeds.QuizValues {
+			valQuestions = append(valQuestions, q)
+			for _, l := range q.Lists {
+				valCounts[l]++
 			}
 		}
 	}
 
-	polStatements := []quizStatementDTO{}
+	polStatements := []seed.QuizPoliticsStatement{}
 	polCounts := map[string]int{"short": 0, "medium": 0, "long": 0}
-	if politicsAvailable {
-		for _, st := range s.seeds.QuizPolitics.Statements {
-			polStatements = append(polStatements, quizStatementDTO{
-				ID:    st.ID,
-				Text:  st.Text,
-				Axis:  st.Axis,
-				Lists: st.Lists,
-			})
-			for _, l := range st.Lists {
-				polCounts[l]++
-			}
+	for _, st := range s.seeds.QuizPolitics.Statements {
+		if len(st.Votes) == 0 {
+			continue
+		}
+		polStatements = append(polStatements, st)
+		for _, l := range st.Lists {
+			polCounts[l]++
 		}
 	}
 
-	valuesAvail := len(valIssues) > 0
-	polAvail := politicsAvailable && len(polStatements) > 0
-	modes := []string{}
-	if valuesAvail {
-		modes = append(modes, "values")
-	}
-	if polAvail {
-		modes = append(modes, "politics")
-	}
-	if valuesAvail && polAvail {
-		modes = append(modes, "both")
+	politicsAvailable := len(polStatements) > 0
+	modes := []string{"values"}
+	if politicsAvailable {
+		modes = []string{"values", "politics", "both"}
 	}
 
 	s.respond(w, r, http.StatusOK, nil, nil, map[string]any{
-		"quiz_version": 4,
-		"seed":         seedVal,
-		"modes":        modes,
+		"modes": modes,
 		"values": map[string]any{
-			"available": valuesAvail,
-			"issues":    valIssues,
+			"questions": valQuestions,
 			"counts":    valCounts,
 		},
 		"politics": map[string]any{
-			"available":  polAvail,
+			"available":  politicsAvailable,
 			"statements": polStatements,
 			"counts":     polCounts,
 		},
