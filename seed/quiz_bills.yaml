@@ -1,0 +1,227 @@
+# Real congressional bill votes for the Corpoethics v7 quiz (docs/spec-v7.md §4.1).
+#
+# Axes:
+#   economy: -100 = less government in the economy, +100 = more government in the economy
+#   choices: -100 = less government in personal choices, +100 = more government in personal choices
+#
+# Every roll call appears in at most one bill.
+# Balance rules checked by go test ./internal/seed:
+#   - Short  (6):  3 economy, 3 choices
+#   - Medium (12): 8 economy, 4 choices
+#   - Long   (20): 14 economy, 6 choices
+#   - Within each axis and length, |count(yea_direction=+1) - count(yea_direction=-1)| <= 1.
+#   - plain <= 160 characters, describing what the bill does with no party names or sponsors.
+
+bills:
+  # --- Short (6: 3 economy, 3 choices) ---------------------------------------
+
+  # NOTE: Omnibus bill — covers corporate minimum tax, Medicare drug pricing, and clean-energy credits.
+  - id: ira_2022
+    title: "Inflation Reduction Act (2022)"
+    plain: "Set a 15% minimum tax on large corporations, let Medicare negotiate some drug prices, and funded clean-energy tax credits."
+    topic: "Taxes and spending"
+    axis: economy
+    yea_direction: 1
+    lists: [short, medium, long]
+    votes:
+      - { congress: 117, chamber: house,  roll: 867 }
+      - { congress: 117, chamber: senate, roll: 853 }
+
+  # NOTE: Omnibus reconciliation bill — extends tax cuts and reduces federal spending.
+  - id: obbb_2025
+    title: "One Big Beautiful Bill Act (2025)"
+    plain: "Extended federal individual and corporate tax cuts while reducing spending on several federal benefit programs."
+    topic: "Taxes and spending"
+    axis: economy
+    yea_direction: -1
+    lists: [short, medium, long]
+    votes:
+      - { congress: 119, chamber: house,  roll: 189 }
+
+  - id: min_wage_15_2021
+    title: "Raise Federal Minimum Wage to $15 (2021)"
+    plain: "Gradually raised the federal minimum wage from $7.25 to $15 an hour over five years."
+    topic: "Labor"
+    axis: economy
+    yea_direction: 1
+    lists: [short, medium, long]
+    votes:
+      - { congress: 117, chamber: senate, roll: 74 }
+
+  - id: whpa_2022
+    title: "Women's Health Protection Act (2022)"
+    plain: "Created a federal right to provide and receive abortion care, overriding state-level bans and restrictions."
+    topic: "Abortion"
+    axis: choices
+    yea_direction: -1
+    lists: [short, medium, long]
+    votes:
+      - { congress: 117, chamber: house,  roll: 807 }
+      - { congress: 117, chamber: senate, roll: 698 }
+
+  - id: background_checks_2021
+    title: "Bipartisan Background Checks Act (2021)"
+    plain: "Required a federal background check for nearly all firearm sales and transfers, including private sales."
+    topic: "Guns"
+    axis: choices
+    yea_direction: 1
+    lists: [short, medium, long]
+    votes:
+      - { congress: 117, chamber: house,  roll: 74 }
+
+  - id: more_act_2022
+    title: "MORE Act (2022)"
+    plain: "Removed marijuana from the federal list of controlled substances and expunged prior federal cannabis convictions."
+    topic: "Drug policy"
+    axis: choices
+    yea_direction: -1
+    lists: [short, medium, long]
+    votes:
+      - { congress: 117, chamber: house,  roll: 554 }
+
+  # --- Medium additions (+6: 5 economy, 1 choices) ---------------------------
+
+  - id: lower_health_premiums_2025
+    title: "Lower Health Care Premiums Act (2025)"
+    plain: "Expanded association health plans and private market insurance options instead of extending federal premium subsidies."
+    topic: "Healthcare"
+    axis: economy
+    yea_direction: -1
+    lists: [medium, long]
+    votes:
+      - { congress: 119, chamber: house,  roll: 348 }
+
+  - id: aca_subsidies_2025
+    title: "Extend ACA Premium Tax Credits (2025)"
+    plain: "Extended enhanced federal tax credits that lower monthly premiums for people buying marketplace health insurance."
+    topic: "Healthcare"
+    axis: economy
+    yea_direction: 1
+    lists: [medium, long]
+    votes:
+      - { congress: 119, chamber: senate, roll: 644 }
+
+  - id: reins_act_2023
+    title: "REINS Act (2023)"
+    plain: "Required Congress to vote to approve any new major federal agency regulation before it could take effect."
+    topic: "Regulation"
+    axis: economy
+    yea_direction: -1
+    lists: [medium, long]
+    votes:
+      - { congress: 118, chamber: house,  roll: 264 }
+
+  - id: pro_act_2021
+    title: "Protecting the Right to Organize Act (2021)"
+    plain: "Strengthened federal union-organizing protections, expanded penalties on employers, and overrode state right-to-work laws."
+    topic: "Labor"
+    axis: economy
+    yea_direction: 1
+    lists: [medium, long]
+    votes:
+      - { congress: 117, chamber: house,  roll: 69 }
+
+  - id: lower_energy_costs_2023
+    title: "Lower Energy Costs Act (2023)"
+    plain: "Sped up federal permitting for oil, gas, and mining projects and expanded oil and gas leasing on federal land."
+    topic: "Energy and climate"
+    axis: economy
+    yea_direction: -1
+    lists: [medium, long]
+    votes:
+      - { congress: 118, chamber: house,  roll: 181 }
+
+  - id: enhanced_bg_2021
+    title: "Enhanced Background Checks Act (2021)"
+    plain: "Extended the waiting period for federal firearm background checks from three business days to ten."
+    topic: "Guns"
+    axis: choices
+    yea_direction: 1
+    lists: [medium, long]
+    votes:
+      - { congress: 117, chamber: house,  roll: 76 }
+
+  # --- Long additions (+8: 6 economy, 2 choices) -----------------------------
+
+  - id: medicare_drug_prices_2025
+    title: "Cut Medicare Prescription Drug Prices (2025)"
+    plain: "Directed federal officials to cut Medicare prescription drug prices further through expanded price caps."
+    topic: "Healthcare"
+    axis: economy
+    yea_direction: 1
+    lists: [long]
+    votes:
+      - { congress: 119, chamber: senate, roll: 362 }
+
+  - id: solar_tariffs_2023
+    title: "Restore Solar Import Tariffs (2023)"
+    plain: "Overturned a federal pause on import tariffs for solar panels assembled in Southeast Asia."
+    topic: "Trade"
+    axis: economy
+    yea_direction: 1
+    lists: [long]
+    votes:
+      - { congress: 118, chamber: house,  roll: 232 }
+
+  - id: end_global_tariffs_2025
+    title: "End Global Tariffs Emergency (2025)"
+    plain: "Terminated the national emergency authority used to impose broad tariffs on imported goods."
+    topic: "Trade"
+    axis: economy
+    yea_direction: -1
+    lists: [long]
+    votes:
+      - { congress: 119, chamber: senate, roll: 226 }
+      - { congress: 119, chamber: senate, roll: 600 }
+
+  - id: merger_fees_2022
+    title: "Merger Filing Fee Modernization Act (2022)"
+    plain: "Raised federal filing fees on large corporate mergers to fund stronger antitrust enforcement."
+    topic: "Technology"
+    axis: economy
+    yea_direction: 1
+    lists: [long]
+    votes:
+      - { congress: 117, chamber: house,  roll: 907 }
+
+  - id: limit_save_grow_2023
+    title: "Limit, Save, Grow Act (2023)"
+    plain: "Capped discretionary federal spending growth and added work requirements to some federal assistance programs."
+    topic: "Budget"
+    axis: economy
+    yea_direction: -1
+    lists: [long]
+    votes:
+      - { congress: 118, chamber: house,  roll: 198 }
+
+  - id: student_loan_cra_2023
+    title: "Block Student Loan Cancellation (2023)"
+    plain: "Overturned the federal rule canceling up to $20,000 in student loan debt for eligible borrowers."
+    topic: "Education"
+    axis: economy
+    yea_direction: -1
+    lists: [long]
+    votes:
+      - { congress: 118, chamber: house,  roll: 233 }
+      - { congress: 118, chamber: senate, roll: 135 }
+
+  - id: respect_marriage_2022
+    title: "Respect for Marriage Act (2022)"
+    plain: "Required the federal government and all states to recognize valid same-sex and interracial marriages."
+    topic: "Marriage"
+    axis: choices
+    yea_direction: -1
+    lists: [long]
+    votes:
+      - { congress: 117, chamber: house,  roll: 960 }
+      - { congress: 117, chamber: senate, roll: 890 }
+
+  - id: assault_weapons_ban_2022
+    title: "Assault Weapons Ban (2022)"
+    plain: "Prohibited the sale, manufacture, and transfer of certain semi-automatic rifles and high-capacity magazines."
+    topic: "Guns"
+    axis: choices
+    yea_direction: 1
+    lists: [long]
+    votes:
+      - { congress: 117, chamber: house,  roll: 857 }

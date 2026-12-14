@@ -149,12 +149,17 @@ paths:
   /v1/quiz:
     get:
       tags: [catalog]
-      summary: Quiz questions, political statements and available modes
+      summary: Quiz issues with curated case cards, bill votes, and available modes
       description: |
-        Returns the fixed values questions (filtered to issues with good coverage),
-        the political roll-call statements (when the rollcall source is active), and
-        the available quiz modes and question counts per length.
+        Returns the v4 quiz definition: gated values issues (each paired with a
+        seed-selected active case card), real congressional bills (when rollcall is
+        active), and available modes and counts per length.
       operationId: getQuiz
+      parameters:
+        - name: seed
+          in: query
+          required: false
+          schema: { type: integer }
       responses:
         "200":
           description: Quiz definition
@@ -1603,6 +1608,8 @@ components:
     ProfileRequest:
       type: object
       properties:
+        quiz_version:
+          type: [integer, "null"]
         mode:
           type: [string, "null"]
           enum: [values, politics, both, null]
@@ -1612,6 +1619,13 @@ components:
         values_answers:
           type: [object, "null"]
           additionalProperties: { type: integer, minimum: 0, maximum: 4 }
+        values_top:
+          type: [array, "null"]
+          maxItems: 3
+          items: { type: string }
+        values_cases:
+          type: [object, "null"]
+          additionalProperties: { type: string }
         politics_answers:
           type: [object, "null"]
           additionalProperties:
@@ -1620,7 +1634,9 @@ components:
                 minimum: -2
                 maximum: 2
               - type: string
-                enum: [skip]
+                enum: [skip, yea, nay, unsure]
+        quiz_seed:
+          type: [integer, "null"]
         fit_politics_weight:
           type: [number, "null"]
           minimum: 0
@@ -1662,14 +1678,22 @@ components:
         id: { type: string, format: uuid }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+        quiz_version: { type: integer }
         mode: { type: [string, "null"], enum: [values, politics, both, null] }
         length: { type: [string, "null"], enum: [short, medium, long, null] }
         values_answers:
           type: [object, "null"]
           additionalProperties: { type: integer }
+        values_top:
+          type: [array, "null"]
+          items: { type: string }
+        values_cases:
+          type: [object, "null"]
+          additionalProperties: { type: string }
         politics_answers:
           type: [object, "null"]
           additionalProperties: {}
+        quiz_seed: { type: [integer, "null"] }
         political_position: { $ref: "#/components/schemas/PoliticalPosition" }
         fit_politics_weight: { type: number }
         issue_weights:
@@ -1711,25 +1735,38 @@ components:
                     type: array
                     items: { $ref: "#/components/schemas/Candidate" }
 
-    QuizValueQuestion:
+    QuizCase:
       type: object
-      required: [id, issue_code, text, lists]
+      required: [id, headline, status_label, source_url, kind]
       properties:
         id: { type: string }
+        headline: { type: string }
+        status_label: { type: string }
+        source_url: { type: string }
+        kind: { type: string, enum: [incident, metric] }
+
+    QuizIssue:
+      type: object
+      required: [issue_code, label, plain, rank, lists, case]
+      properties:
         issue_code: { type: string }
-        text: { type: string }
+        label: { type: string }
+        plain: { type: string }
+        rank: { type: integer }
         lists:
           type: array
           items: { type: string, enum: [short, medium, long] }
+        case: { $ref: "#/components/schemas/QuizCase" }
 
-    QuizPoliticsStatement:
+    QuizBill:
       type: object
-      required: [id, axis, direction, text, lists]
+      required: [id, title, plain, topic, axis, lists]
       properties:
         id: { type: string }
+        title: { type: string }
+        plain: { type: string }
+        topic: { type: string }
         axis: { type: string, enum: [economy, choices] }
-        direction: { type: integer, enum: [-1, 1] }
-        text: { type: string }
         lists:
           type: array
           items: { type: string, enum: [short, medium, long] }
@@ -1738,29 +1775,32 @@ components:
       allOf:
         - $ref: "#/components/schemas/Envelope"
         - type: object
-          required: [modes, values, politics]
+          required: [quiz_version, modes, values, politics]
           properties:
+            quiz_version: { type: integer }
+            seed: { type: integer }
             modes:
               type: array
               items: { type: string, enum: [values, politics, both] }
             values:
               type: object
-              required: [questions, counts]
+              required: [available, issues, counts]
               properties:
-                questions:
+                available: { type: boolean }
+                issues:
                   type: array
-                  items: { $ref: "#/components/schemas/QuizValueQuestion" }
+                  items: { $ref: "#/components/schemas/QuizIssue" }
                 counts:
                   type: object
                   additionalProperties: { type: integer }
             politics:
               type: object
-              required: [available, statements, counts]
+              required: [available, bills, counts]
               properties:
                 available: { type: boolean }
-                statements:
+                bills:
                   type: array
-                  items: { $ref: "#/components/schemas/QuizPoliticsStatement" }
+                  items: { $ref: "#/components/schemas/QuizBill" }
                 counts:
                   type: object
                   additionalProperties: { type: integer }
@@ -1980,6 +2020,110 @@ components:
             by_balance:
               type: object
               additionalProperties: { $ref: "#/components/schemas/BalanceStepResult" }
+            mirror:
+              type: object
+              properties:
+                quiz_version: { type: integer }
+                values_base:
+                  type: object
+                  required: [matched_products, total_products]
+                  properties:
+                    matched_products: { type: integer }
+                    total_products: { type: integer }
+                ownership_groups:
+                  type: array
+                  items:
+                    type: object
+                    required: [parent_id, parent_name, products]
+                    properties:
+                      parent_id: { type: string, format: uuid }
+                      parent_slug: { type: string }
+                      parent_name: { type: string }
+                      products:
+                        type: array
+                        items: { $ref: "#/components/schemas/ProductReport" }
+                your_values:
+                  type: array
+                  items:
+                    type: object
+                    required: [issue_code, label, weight, answer_label]
+                    properties:
+                      issue_code: { type: string }
+                      label: { type: string }
+                      plain: { type: string }
+                      weight: { type: number }
+                      answer_label: { type: string }
+                      is_top: { type: boolean }
+                      case_id: { type: string }
+                      headline: { type: string }
+                      status_label: { type: string }
+                      source_url: { type: string }
+                on_record:
+                  type: array
+                  items:
+                    type: object
+                    required: [parent_id, parent_name, products, issue_code, issue_label, record_count, reader_weight]
+                    properties:
+                      parent_id: { type: string, format: uuid }
+                      parent_slug: { type: string }
+                      parent_name: { type: string }
+                      products:
+                        type: array
+                        items: { type: string }
+                      issue_code: { type: string }
+                      issue_label: { type: string }
+                      record_count: { type: integer }
+                      has_metric: { type: boolean }
+                      display_score: { type: [integer, "null"] }
+                      top_incident: { $ref: "#/components/schemas/ReportIncidentChip" }
+                      reader_weight: { type: number }
+                no_records_parents:
+                  type: array
+                  items:
+                    type: object
+                    required: [entity_id, name, products]
+                    properties:
+                      entity_id: { type: string, format: uuid }
+                      slug: { type: string }
+                      name: { type: string }
+                      products:
+                        type: array
+                        items: { type: string }
+                gaps:
+                  type: array
+                  items: { type: string }
+                bill_breakdowns:
+                  type: array
+                  items:
+                    type: object
+                    required: [entity_id, name, bills]
+                    properties:
+                      entity_id: { type: string, format: uuid }
+                      slug: { type: string }
+                      name: { type: string }
+                      bills:
+                        type: array
+                        items:
+                          type: object
+                          required: [bill_id, bill_title, your_vote, yea_pct, yea_usd, nay_usd]
+                          properties:
+                            bill_id: { type: string }
+                            bill_title: { type: string }
+                            your_vote: { type: string }
+                            yea_pct: { type: integer }
+                            yea_usd: { type: number }
+                            nay_usd: { type: number }
+                checked_sources:
+                  type: object
+                  additionalProperties:
+                    type: array
+                    items:
+                      type: object
+                      required: [name, attribution, url]
+                      properties:
+                        name: { type: string }
+                        attribution: { type: string }
+                        url: { type: string }
 
     AlignmentMap:
       allOf:

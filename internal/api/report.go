@@ -12,6 +12,7 @@ import (
 
 	"github.com/ostenloo/corpoethics/internal/db"
 	"github.com/ostenloo/corpoethics/internal/report"
+	"github.com/ostenloo/corpoethics/internal/seed"
 	"github.com/ostenloo/corpoethics/internal/sources/rollcall"
 )
 
@@ -33,7 +34,7 @@ func (s *Server) handleReport(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = s.db.TouchProfileLastViewed(ctx, id)
 
-	payload, asOf, used, err := s.computeReport(ctx, profile, reportOpts{withAlternatives: true})
+	payload, asOf, used, err := s.computeReport(ctx, profile, reportOpts{withAlternatives: s.quizCfg.Report.EnableAlternatives})
 	if err != nil {
 		s.serverError(w, r, err)
 		return
@@ -376,17 +377,23 @@ func (s *Server) computeReport(ctx context.Context, profile db.Profile, opts rep
 		}
 
 		groupScores := scores[ri.ultimate]
-		personal := s.scoring.PersonalScore(profile.IssueWeights, groupScores)
-
+		// Spec v7 §6.1: only issues with actual evidence (non-dismissed incident or
+		// metric/rating row) contribute to a company's Values match; absence of
+		// records is never scored as clean.
+		evidenceScores := make([]db.IssueScore, 0, len(groupScores))
 		issueScoreMap := map[string]float64{}
 		issueIncMap := map[string]int{}
 		for _, sc := range groupScores {
-			if sc.Coverage == db.CoverageNone || sc.DisplayScore == nil {
+			if !report.HasEvidence(sc) {
 				continue
 			}
-			issueScoreMap[sc.IssueCode] = *sc.DisplayScore
+			evidenceScores = append(evidenceScores, sc)
+			if sc.DisplayScore != nil {
+				issueScoreMap[sc.IssueCode] = *sc.DisplayScore
+			}
 			issueIncMap[sc.IssueCode] = sc.IncidentCount
 		}
+		personal := s.scoring.PersonalScore(profile.IssueWeights, evidenceScores)
 
 		ownerPos := polPositions[ri.ultimate]
 		ownerIn := report.CompanyInput{
@@ -473,6 +480,37 @@ func (s *Server) computeReport(ctx context.Context, profile db.Profile, opts rep
 		swapMinGain = s.narrative.MinSwapGain
 	}
 
+	// Spec v7 §4.3 & §6.1: load precomputed company bill vote splits and checked-source catalog.
+	ultIDs := make([]uuid.UUID, 0, len(matched))
+	seenUltID := map[uuid.UUID]bool{}
+	for _, ri := range matched {
+		if !seenUltID[ri.ultimate] {
+			seenUltID[ri.ultimate] = true
+			ultIDs = append(ultIDs, ri.ultimate)
+		}
+	}
+	companyBills, _ := s.db.CompanyBillVotesForEntities(ctx, ultIDs)
+
+	casesByID := make(map[string]seed.QuizCase, len(s.seeds.QuizCases))
+	for _, c := range s.seeds.QuizCases {
+		casesByID[c.ID] = c
+	}
+	srcMeta := make(map[string]seed.SourceSeed, len(s.seeds.Sources))
+	for _, src := range s.seeds.Sources {
+		srcMeta[src.Name] = src
+	}
+	checkedSources := map[string][]report.CheckedSource{}
+	for issueCode, srcNames := range s.seeds.IssueSources() {
+		for _, name := range srcNames {
+			sm := srcMeta[name]
+			checkedSources[issueCode] = append(checkedSources[issueCode], report.CheckedSource{
+				Name:        name,
+				Attribution: sm.Attribution,
+				URL:         sm.HomepageURL,
+			})
+		}
+	}
+
 	payload := report.Compute(report.ComputeInput{
 		ProfileID:      profile.ID,
 		Mode:           mode,
@@ -487,6 +525,18 @@ func (s *Server) computeReport(ctx context.Context, profile db.Profile, opts rep
 		Unmatched:      unmatched,
 		SwapMinGain:    swapMinGain,
 		Narrative:      s.narrative,
+		V7: report.V7Input{
+			QuizVersion:    profile.QuizVersion,
+			ValuesAnswers:  profile.ValuesAnswers,
+			ValuesTop:      profile.ValuesTop,
+			ValuesCases:    profile.ValuesCases,
+			IssueCopy:      s.seeds.QuizIssueByCode(),
+			CasesByID:      casesByID,
+			PoliticsAnswer: profile.PoliticsAnswers,
+			BillsByID:      s.seeds.QuizBillByID(),
+			CompanyBills:   companyBills,
+			CheckedSources: checkedSources,
+		},
 	})
 
 	usedList := make([]string, 0, len(used))

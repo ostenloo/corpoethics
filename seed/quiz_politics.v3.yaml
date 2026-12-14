@@ -1,0 +1,417 @@
+# Fixed political statements for the Corpoethics v3 quiz (docs/spec-v3.md).
+#
+# Axes:
+#   economy: -100 = less government in the economy, +100 = more government in the economy
+#   choices: -100 = less government in personal choices, +100 = more government in personal choices
+#
+# Reoriented 2026-12-11 (spec-v4 D8/§3A): positive now means MORE government on both
+# axes. agree_direction is the single place the sign is set - both the reader's
+# position (positions.go:60) and every company's (positions.go:177) multiply by it - so
+# flipping these values flips both, and nothing else should negate anywhere.
+#
+# All roll-call numbers are verified Voteview continuous roll numbers against the
+# 116th-119th Congress CSVs (HS116..HS119).
+#
+# Balance rules checked by go test ./internal/seed:
+#   - Short  (6):  3 economy, 3 choices; 3 lean a, 3 lean b
+#   - Medium (12): 8 economy, 4 choices; 6 lean a, 6 lean b
+#   - Long   (20): 14 economy, 6 choices; 10 lean a, 10 lean b
+
+statements:
+  - id: corp_tax
+    text: "Corporate tax rates should stay low to encourage investment."
+    topic: "Taxes"
+    axis: economy
+    agree_direction: -1
+    lean: b
+    lists: [short, medium, long]
+    votes:
+      - congress: 117
+        chamber: house
+        roll: 867
+        yea_means: disagree
+        description: "Inflation Reduction Act of 2022 (H.R. 5376, 15% corporate minimum tax, final passage 221-207)"
+      - congress: 117
+        chamber: senate
+        roll: 853
+        yea_means: disagree
+        description: "Inflation Reduction Act of 2022 (Senate passage 51-50)"
+      - congress: 119
+        chamber: house
+        roll: 189
+        yea_means: agree
+        description: "One Big Beautiful Bill Act (H.R. 1, 2025 corporate tax cuts, final passage 218-214)"
+
+  - id: min_wage
+    text: "The federal minimum wage should be raised."
+    topic: "Labor"
+    axis: economy
+    agree_direction: 1
+    lean: a
+    lists: [short, medium, long]
+    votes:
+      - congress: 117
+        chamber: senate
+        roll: 74
+        yea_means: agree
+        description: "Amendment to raise the federal minimum wage to $15/hr (2021)"
+      - congress: 119
+        chamber: senate
+        roll: 184
+        yea_means: agree
+        description: "Amendment to raise the federal minimum wage to $17/hr (2025, 47-52)"
+      - congress: 117
+        chamber: house
+        roll: 69
+        yea_means: agree
+        description: "Protecting the Right to Organize Act (H.R. 842, labor standards passage 226-206)"
+
+  - id: health_private
+    text: "Health insurance should be left mostly to the private market."
+    topic: "Healthcare"
+    axis: economy
+    agree_direction: -1
+    lean: b
+    lists: [short, medium, long]
+    votes:
+      - congress: 119
+        chamber: house
+        roll: 348
+        yea_means: agree
+        description: "Lower Health Care Premiums for All Americans Act (H.R. 6703, market-led plan 216-211)"
+      - congress: 119
+        chamber: senate
+        roll: 644
+        yea_means: disagree
+        description: "Extend ACA premium tax credit enhancements (2025, 51-48)"
+      - congress: 117
+        chamber: house
+        roll: 867
+        yea_means: disagree
+        description: "Inflation Reduction Act of 2022 (ACA subsidy extension 221-207)"
+
+  - id: abortion
+    text: "Abortion should be legal in most cases."
+    topic: "Abortion"
+    axis: choices
+    agree_direction: -1
+    lean: a
+    lists: [short, medium, long]
+    votes:
+      - congress: 117
+        chamber: house
+        roll: 807
+        yea_means: agree
+        description: "Women's Health Protection Act of 2022 (H.R. 8296, passage 220-210)"
+      - congress: 117
+        chamber: senate
+        roll: 698
+        yea_means: agree
+        description: "Women's Health Protection Act of 2022 (Senate cloture 50-51)"
+
+  - id: background
+    text: "All gun purchases should require a background check."
+    topic: "Guns"
+    axis: choices
+    agree_direction: 1
+    lean: a
+    lists: [short, medium, long]
+    votes:
+      - congress: 117
+        chamber: house
+        roll: 74
+        yea_means: agree
+        description: "Bipartisan Background Checks Act of 2021 (H.R. 8, passage 228-203)"
+      - congress: 117
+        chamber: house
+        roll: 76
+        yea_means: agree
+        description: "Enhanced Background Checks Act of 2021 (H.R. 1446, passage)"
+
+  - id: marijuana
+    text: "Marijuana should stay illegal under federal law."
+    topic: "Drug policy"
+    axis: choices
+    agree_direction: 1
+    lean: b
+    lists: [short, medium, long]
+    votes:
+      - congress: 117
+        chamber: house
+        roll: 554
+        yea_means: disagree
+        description: "MORE Act (H.R. 3617, federal marijuana decriminalization passage 220-204)"
+
+  - id: drug_prices
+    text: "The government should negotiate or cap prescription drug prices."
+    topic: "Healthcare"
+    axis: economy
+    agree_direction: 1
+    lean: a
+    lists: [medium, long]
+    votes:
+      - congress: 117
+        chamber: house
+        roll: 867
+        yea_means: agree
+        description: "Inflation Reduction Act of 2022 (Medicare drug price negotiation 221-207)"
+      - congress: 117
+        chamber: senate
+        roll: 853
+        yea_means: agree
+        description: "Inflation Reduction Act of 2022 (Senate passage 51-50)"
+      - congress: 119
+        chamber: senate
+        roll: 362
+        yea_means: agree
+        description: "Cut Medicare prescription drug prices in half amendment (2025)"
+
+  - id: dereg
+    text: "Federal regulations on businesses should be reduced."
+    topic: "Regulation"
+    axis: economy
+    agree_direction: -1
+    lean: b
+    lists: [medium, long]
+    votes:
+      - congress: 118
+        chamber: house
+        roll: 264
+        yea_means: agree
+        description: "REINS Act of 2023 (H.R. 277, passage 221-211)"
+
+  - id: climate
+    text: "The government should do more to cut greenhouse-gas emissions, even if energy costs go up."
+    topic: "Energy and climate"
+    axis: economy
+    agree_direction: 1
+    lean: a
+    lists: [medium, long]
+    votes:
+      - congress: 117
+        chamber: house
+        roll: 867
+        yea_means: agree
+        description: "Inflation Reduction Act of 2022 (clean energy and climate investments 221-207)"
+      - congress: 117
+        chamber: senate
+        roll: 853
+        yea_means: agree
+        description: "Inflation Reduction Act of 2022 (Senate passage 51-50)"
+
+  - id: oil_gas
+    text: "The U.S. should expand oil and gas drilling."
+    topic: "Energy and climate"
+    axis: economy
+    agree_direction: -1
+    lean: b
+    lists: [medium, long]
+    votes:
+      - congress: 118
+        chamber: house
+        roll: 181
+        yea_means: agree
+        description: "Lower Energy Costs Act (H.R. 1, 2023 passage 225-204)"
+
+  - id: tariffs
+    text: "Tariffs on imported goods should be raised to protect U.S. industry."
+    topic: "Trade"
+    axis: economy
+    agree_direction: 1
+    lean: b
+    lists: [medium, long]
+    votes:
+      - congress: 118
+        chamber: house
+        roll: 232
+        yea_means: agree
+        description: "Disapproving Commerce rule suspending solar import duties (214-205)"
+      - congress: 119
+        chamber: senate
+        roll: 226
+        yea_means: disagree
+        description: "Joint resolution terminating global tariffs national emergency (2025, 49-49)"
+      - congress: 119
+        chamber: senate
+        roll: 600
+        yea_means: disagree
+        description: "Joint resolution terminating global tariffs national emergency (Oct 2025)"
+
+  - id: marriage
+    text: "Same-sex marriage should be protected by federal law."
+    topic: "Marriage"
+    axis: choices
+    agree_direction: -1
+    lean: a
+    lists: [medium, long]
+    votes:
+      - congress: 117
+        chamber: house
+        roll: 960
+        yea_means: agree
+        description: "Respect for Marriage Act (H.R. 8404, final House passage 259-169)"
+      - congress: 117
+        chamber: senate
+        roll: 890
+        yea_means: agree
+        description: "Respect for Marriage Act (Senate passage 62-36)"
+
+  - id: unions
+    text: "It should be easier for workers to form unions."
+    topic: "Labor"
+    axis: economy
+    agree_direction: 1
+    lean: a
+    lists: [long]
+    votes:
+      - congress: 117
+        chamber: house
+        roll: 69
+        yea_means: agree
+        description: "Protecting the Right to Organize (PRO) Act of 2021 (H.R. 842, passage 226-206)"
+
+  - id: big_tech
+    text: "Large tech companies should face stricter rules, or be broken up."
+    topic: "Technology"
+    axis: economy
+    agree_direction: 1
+    lean: a
+    lists: [long]
+    votes:
+      - congress: 117
+        chamber: house
+        roll: 907
+        yea_means: agree
+        description: "Merger Filing Fee Modernization Act (H.R. 3843, antitrust enforcement 243-184)"
+
+  - id: deficit
+    text: "Federal spending should be cut to reduce the deficit."
+    topic: "Budget"
+    axis: economy
+    agree_direction: -1
+    lean: b
+    lists: [long]
+    votes:
+      - congress: 118
+        chamber: house
+        roll: 198
+        yea_means: agree
+        description: "Limit, Save, Grow Act of 2023 (H.R. 2811, passage 217-215)"
+
+  - id: ai_rules
+    text: "AI development should be more strictly regulated."
+    topic: "Technology"
+    axis: economy
+    agree_direction: 1
+    lean: a
+    lists: [long]
+    votes:
+      - congress: 119
+        chamber: senate
+        roll: 363
+        yea_means: agree
+        description: "Strike federal moratorium blocking state AI regulation (2025, 99-1)"
+
+  - id: student_loans
+    text: "The government should not cancel student loan debt."
+    topic: "Education"
+    axis: economy
+    agree_direction: -1
+    lean: b
+    lists: [long]
+    votes:
+      - congress: 118
+        chamber: house
+        roll: 233
+        yea_means: agree
+        description: "CRA disapproval of student loan debt cancellation (H.J.Res. 45, passage 218-203)"
+      - congress: 118
+        chamber: senate
+        roll: 135
+        yea_means: agree
+        description: "CRA disapproval of student loan debt cancellation (Senate passage 52-46)"
+
+  - id: high_earners
+    text: "Income taxes on high earners should be cut."
+    topic: "Taxes"
+    axis: economy
+    agree_direction: -1
+    lean: b
+    lists: [long]
+    votes:
+      - congress: 119
+        chamber: senate
+        roll: 62
+        yea_means: disagree
+        description: "Amendment to prevent tax cuts for the ultra-rich (2025, 47-52)"
+      - congress: 119
+        chamber: house
+        roll: 189
+        yea_means: agree
+        description: "One Big Beautiful Bill Act (H.R. 1, 2025 tax cuts, passage 218-214)"
+
+  - id: concealed_carry
+    text: "People should be able to carry a concealed handgun without a permit."
+    topic: "Guns"
+    axis: choices
+    agree_direction: -1
+    lean: b
+    lists: [long]
+    votes:
+      - congress: 117
+        chamber: house
+        roll: 74
+        yea_means: disagree
+        description: "Bipartisan Background Checks Act of 2021 (H.R. 8, passage 228-203)"
+      - congress: 117
+        chamber: house
+        roll: 857
+        yea_means: disagree
+        description: "Assault Weapons Ban of 2022 (H.R. 1808, passage 218-213)"
+
+  - id: assault_ban
+    text: "Assault-style weapons should be banned."
+    topic: "Guns"
+    axis: choices
+    agree_direction: 1
+    lean: a
+    lists: [long]
+    votes:
+      - congress: 117
+        chamber: house
+        roll: 857
+        yea_means: agree
+        description: "Assault Weapons Ban of 2022 (H.R. 1808, passage 218-213)"
+
+reserve:
+  - id: paid_leave
+    text: "Employers should be required to offer paid family and medical leave."
+    topic: "Labor"
+    axis: economy
+    agree_direction: 1
+    lean: a
+    votes: []
+
+  - id: crypto_rules
+    text: "Cryptocurrencies should face lighter federal regulation."
+    topic: "Finance"
+    axis: economy
+    agree_direction: -1
+    lean: b
+    votes: []
+
+  - id: age_social
+    text: "The government should require age verification for social media."
+    topic: "Technology"
+    axis: choices
+    agree_direction: 1
+    lean: b
+    votes: []
+
+  - id: psychedelics
+    text: "Adults should be allowed to use medical psychedelics."
+    topic: "Drug policy"
+    axis: choices
+    agree_direction: -1
+    lean: a
+    votes: []

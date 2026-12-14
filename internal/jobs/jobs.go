@@ -80,3 +80,9 @@ type FeaturedChainsArgs struct{}
 
 // Kind implements river.JobArgs.
 func (FeaturedChainsArgs) Kind() string { return "featured_chains" }
+
+// QuizGateArgs checks curated quiz cases and recomputes quiz_issue_availability (spec v7 §2.1 & §3.2).
+type QuizGateArgs struct{}
+
+// Kind implements river.JobArgs.
+func (QuizGateArgs) Kind() string { return "quiz_gate" }

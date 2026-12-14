@@ -1,0 +1,66 @@
+# Plain-language copy for all 21 leaf issues (spec v7 §2.2).
+# Each `plain` description is one sentence, at most 120 characters.
+issues:
+  - issue_code: labor.wage_theft
+    label: "Wage theft"
+    plain: "Not paying workers what they're owed, like unpaid overtime or minimum-wage violations."
+  - issue_code: labor.worker_safety
+    label: "Worker safety"
+    plain: "Putting employees in unsafe workplaces that lead to serious injuries or deaths on the job."
+  - issue_code: labor.forced_child_labor
+    label: "Forced and child labor"
+    plain: "Using child labor or forced labor in a company's operations."
+  - issue_code: labor.discrimination
+    label: "Workplace discrimination"
+    plain: "Treating workers unfairly in hiring, pay, or promotion based on protected traits."
+  - issue_code: labor.union_busting
+    label: "Union busting"
+    plain: "Retaliating against workers who organize or breaking federal labor-organizing rules."
+  - issue_code: env.pollution
+    label: "Pollution"
+    plain: "Releasing toxic chemicals or breaking air, water, and hazardous-waste rules."
+  - issue_code: env.climate
+    label: "Climate"
+    plain: "High greenhouse-gas emissions relative to industry peers or climate disclosure failures."
+  - issue_code: env.deforestation_biodiversity
+    label: "Deforestation and biodiversity"
+    plain: "Destroying forests, habitats, or protected species."
+  - issue_code: consumer.product_safety
+    label: "Product safety"
+    plain: "Selling unsafe food, drugs, vehicles, or consumer goods that result in recalls or harm."
+  - issue_code: consumer.fraud_deception
+    label: "Fraud and deception"
+    plain: "Deceptive marketing, hidden fees, billing fraud, or high consumer-complaint rates."
+  - issue_code: consumer.privacy_data
+    label: "Privacy and data"
+    plain: "Misusing personal data or failing to protect customer information from data breaches."
+  - issue_code: consumer.predatory_finance
+    label: "Predatory finance"
+    plain: "Unfair lending, junk fees, or high complaint rates on loans, cards, and debt collection."
+  - issue_code: gov.bribery_corruption
+    label: "Bribery and corruption"
+    plain: "Paying bribes or kickbacks to win contracts or influence government officials."
+  - issue_code: gov.antitrust
+    label: "Antitrust"
+    plain: "Fixing prices, rigging bids, or illegally shutting out competitors."
+  - issue_code: gov.securities_fraud
+    label: "Securities fraud"
+    plain: "Misleading investors, falsifying financial reports, or insider trading."
+  - issue_code: gov.tax_avoidance
+    label: "Tax avoidance"
+    plain: "Paying an unusually low cash effective tax rate compared to peers, or tax evasion."
+  - issue_code: hr.supply_chain_abuse
+    label: "Supply-chain abuse"
+    plain: "Forced labor, unsafe conditions, or human-rights abuses in a company's supply chain."
+  - issue_code: hr.conflict_sanctions
+    label: "Conflict and sanctions"
+    plain: "Breaking trade sanctions or doing business with sanctioned regimes."
+  - issue_code: animals.welfare
+    label: "Animal welfare"
+    plain: "Cruelty, extreme confinement, or harmful animal-testing practices."
+  - issue_code: politics.party_contributions
+    label: "Party contributions"
+    plain: "Corporate PAC donations to federal candidates and political parties."
+  - issue_code: politics.lobbying
+    label: "Lobbying"
+    plain: "Federal lobbying spending disclosed under the Lobbying Disclosure Act."

@@ -128,6 +128,7 @@ type ComputeInput struct {
 	Unmatched      []string
 	SwapMinGain    int
 	Narrative      *narrative.Config
+	V7             V7Input
 }
 
 // CompanyScore is the per-company values + politics snapshot in the report payload.
@@ -235,6 +236,7 @@ type Payload struct {
 	Products            []ProductReport              `json:"products"`
 	Unmatched           []string                     `json:"unmatched"`
 	ByBalance           map[string]BalanceStepResult `json:"by_balance"`
+	Mirror              *MirrorSections              `json:"mirror,omitempty"`
 }
 
 // MapProduct links a product to its owner and candidate entity IDs for /map.
@@ -368,6 +370,7 @@ func Compute(in ComputeInput) Payload {
 		byBalance[key] = computeBalanceStep(
 			key, p, effectiveMode, userHasPos,
 			products, swapMinGain, worstGap, polExtremes, narParents, in.Narrative,
+			in.V7.QuizVersion >= 4,
 		)
 	}
 
@@ -379,6 +382,8 @@ func Compute(in ComputeInput) Payload {
 	if in.Narrative != nil && in.Narrative.Version > 0 {
 		narVer = in.Narrative.Version
 	}
+
+	mirror := BuildMirrorSections(in, products, in.V7)
 
 	return Payload{
 		ProfileID:           in.ProfileID,
@@ -396,6 +401,7 @@ func Compute(in ComputeInput) Payload {
 		Products:            products,
 		Unmatched:           unmatched,
 		ByBalance:           byBalance,
+		Mirror:              &mirror,
 	}
 }
 
@@ -514,8 +520,10 @@ func computeBalanceStep(
 	polExtremes *narrative.PoliticsExtremes,
 	narParents []narrative.ParentShare,
 	narCfg *narrative.Config,
+	hideOverallBelowTwo bool,
 ) BalanceStepResult {
 	var fitSum, fitW, valSum, valW, polSum, polW float64
+	var valCount int
 	swaps := make([]SwapCard, 0, len(products))
 
 	for _, pr := range products {
@@ -528,6 +536,7 @@ func computeBalanceStep(
 		if pr.Owner.Values != nil {
 			valSum += uw * float64(*pr.Owner.Values)
 			valW += uw
+			valCount++
 		}
 		if pr.Owner.Closeness != nil {
 			polSum += uw * float64(*pr.Owner.Closeness)
@@ -623,7 +632,7 @@ func computeBalanceStep(
 		v := int(math.Round(fitSum / fitW))
 		overall.Fit = &v
 	}
-	if valW > 0 {
+	if valW > 0 && (!hideOverallBelowTwo || valCount >= 2) {
 		v := int(math.Round(valSum / valW))
 		overall.Values = &v
 	}

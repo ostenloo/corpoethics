@@ -236,6 +236,14 @@ func periodicJobs(ctx context.Context, store *db.DB, log *slog.Logger) ([]*river
 		func() (river.JobArgs, *river.InsertOpts) { return jobs.FeaturedChainsArgs{}, nil },
 		&river.PeriodicJobOpts{}))
 
+	nightlyQuizGate, err := cronSchedule("30 3 * * *")
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, river.NewPeriodicJob(nightlyQuizGate,
+		func() (river.JobArgs, *river.InsertOpts) { return jobs.QuizGateArgs{}, nil },
+		&river.PeriodicJobOpts{}))
+
 	log.Info("periodic schedules installed", "count", len(out))
 	return out, nil
 }

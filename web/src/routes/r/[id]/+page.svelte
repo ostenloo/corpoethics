@@ -14,6 +14,7 @@
 
 	const report = $derived(data.report);
 	const profileId = $derived(data.profileId);
+	const mirror = $derived(report.mirror);
 
 	let editToken = $state<string | null>(null);
 	let copiedShare = $state(false);
@@ -37,8 +38,7 @@
 		return best;
 	}
 
-	// "Compare with my values" on a company page links here with ?company=<id>
-	// (spec v3): the report opens focused on the products that company is behind.
+	// "Compare with my values" on a company page links here with ?company=<id>.
 	const focusCompany = $derived($page.url.searchParams.get('company') || '');
 	const focusNode = $derived.by(() => {
 		if (!focusCompany) return null;
@@ -54,17 +54,129 @@
 	const focusHref = $derived(
 		focusNode?.slug || $page.url.searchParams.get('company_slug') || focusCompany
 	);
-	const shownProducts = $derived(
-		focusCompany
-			? report.products.filter((p) =>
+
+	const ownershipGroups = $derived.by(() => {
+		const groups = mirror?.ownership_groups ?? [];
+		if (!focusCompany) return groups;
+		return groups.filter(
+			(g) =>
+				g.parent_id === focusCompany ||
+				g.parent_slug === focusCompany ||
+				g.products.some((p) =>
 					p.lineage.some((n) => n.entity_id === focusCompany || n.slug === focusCompany)
 				)
-			: report.products
+		);
+	});
+
+	const yourValues = $derived(mirror?.your_values ?? []);
+	const onRecord = $derived(mirror?.on_record ?? []);
+	const noRecordsParents = $derived(mirror?.no_records_parents ?? []);
+	const gaps = $derived(mirror?.gaps ?? []);
+	const billBreakdowns = $derived(mirror?.bill_breakdowns ?? []);
+
+	const valuesBase = $derived(
+		mirror?.values_base ?? {
+			matched_products: report.products.filter((p) => p.owner.values != null).length,
+			total_products: report.products.length
+		}
 	);
+	const noRecordProductCount = $derived(
+		Math.max(0, valuesBase.total_products - valuesBase.matched_products)
+	);
+	const showOverallValues = $derived(
+		report.effective_mode !== 'politics' && valuesBase.matched_products >= 2
+	);
+
+	const checkedSourcesList = $derived.by(() => {
+		const byIssue = mirror?.checked_sources ?? {};
+		const seen = new Set<string>();
+		const out: { name: string; attribution: string; url: string }[] = [];
+		for (const list of Object.values(byIssue)) {
+			for (const src of list) {
+				const key = `${src.name}|${src.url}`;
+				if (seen.has(key)) continue;
+				seen.add(key);
+				out.push(src);
+			}
+		}
+		out.sort((a, b) => a.name.localeCompare(b.name));
+		return out;
+	});
+
+	// Unique parent companies for Politics closeness list.
+	const politicsCompanies = $derived.by(() => {
+		const seen = new Set<string>();
+		const placed: {
+			entity_id: string;
+			slug?: string;
+			name: string;
+			closeness: number;
+			products: string[];
+		}[] = [];
+		const unplaced: {
+			entity_id: string;
+			slug?: string;
+			name: string;
+			products: string[];
+		}[] = [];
+		const prodsByOwner = new Map<string, string[]>();
+		for (const p of report.products) {
+			const arr = prodsByOwner.get(p.owner.entity_id) ?? [];
+			arr.push(p.label);
+			prodsByOwner.set(p.owner.entity_id, arr);
+		}
+		for (const p of report.products) {
+			if (seen.has(p.owner.entity_id)) continue;
+			seen.add(p.owner.entity_id);
+			const products = prodsByOwner.get(p.owner.entity_id) ?? [];
+			if (p.owner.closeness != null) {
+				placed.push({
+					entity_id: p.owner.entity_id,
+					slug: p.owner.slug,
+					name: p.owner.name,
+					closeness: p.owner.closeness,
+					products
+				});
+			} else {
+				unplaced.push({
+					entity_id: p.owner.entity_id,
+					slug: p.owner.slug,
+					name: p.owner.name,
+					products
+				});
+			}
+		}
+		placed.sort((a, b) => b.closeness - a.closeness || a.name.localeCompare(b.name));
+		unplaced.sort((a, b) => a.name.localeCompare(b.name));
+		return { placed, unplaced };
+	});
+
+	function describePoliticalPosition(
+		econ: number | null | undefined,
+		choices: number | null | undefined
+	): string {
+		if (econ == null && choices == null) return 'Not enough political answers to place your position.';
+		const parts: string[] = [];
+		if (econ != null) {
+			if (econ <= -0.35) parts.push('stronger rules on business and public spending');
+			else if (econ <= -0.12) parts.push('leaning toward more rules on business');
+			else if (econ >= 0.35) parts.push('lighter regulation and lower taxes');
+			else if (econ >= 0.12) parts.push('leaning toward lighter regulation');
+			else parts.push('mixed on economic policy');
+		}
+		if (choices != null) {
+			if (choices <= -0.35) parts.push('broader civil and personal-choice protections');
+			else if (choices <= -0.12) parts.push('leaning toward broader personal-choice protections');
+			else if (choices >= 0.35) parts.push('more traditional social and security policies');
+			else if (choices >= 0.12) parts.push('leaning toward traditional social policies');
+			else parts.push('mixed on personal-choice issues');
+		}
+		return `Your bill answers point toward ${parts.join(', and ')}.`;
+	}
 
 	onMount(() => {
 		if (focusCompany) {
-			document.getElementById('products')?.scrollIntoView({ block: 'start' });
+			document.getElementById('ownership')?.scrollIntoView({ block: 'start' });
 		}
 	});
 
@@ -128,7 +240,7 @@
 				}
 			});
 		} catch {
-			// non-fatal: UI still reflects chosen step
+			// non-fatal
 		}
 	}
 
@@ -189,19 +301,6 @@
 		}
 	}
 
-	function partsLabel(values: number | null | undefined, closeness: number | null | undefined, basis: string): string {
-		if (basis === 'values') {
-			return values != null ? `values ${values} · values only` : 'values only';
-		}
-		if (basis === 'politics') {
-			return closeness != null ? `politics ${closeness} · politics only` : 'politics only';
-		}
-		const parts: string[] = [];
-		if (values != null) parts.push(`values ${values}`);
-		if (closeness != null) parts.push(`politics ${closeness}`);
-		return parts.join(' · ');
-	}
-
 	function statusChipClass(status: string): string {
 		switch (status) {
 			case 'adjudicated':
@@ -213,10 +312,6 @@
 			default:
 				return 'chip-fill';
 		}
-	}
-
-	function barColor(score: number): string {
-		return score < 50 ? 'var(--orange)' : 'var(--olive)';
 	}
 
 	function scoreTone(score: number): string {
@@ -238,7 +333,7 @@
 			{#if report.has_political_position}
 				<a href="/r/{profileId}/map" class="action-link">Your alignment map</a>
 			{/if}
-			<a href="#methods" class="action-link">How scores work</a>
+			<a href="#methods" class="action-link">How this works</a>
 			{#if editToken}
 				<a href="/quiz?edit={profileId}" class="btn btn-secondary btn-sm">Edit answers</a>
 			{/if}
@@ -248,10 +343,10 @@
 		</div>
 	</div>
 
-	<!-- Hero: summary bullets + overall fit card -->
+	<!-- Hero: summary + evidence-based overview card -->
 	<section class="hero-grid">
 		<div class="hero-summary">
-			<h1 class="display report-h1">How well your stuff fits you</h1>
+			<h1 class="display report-h1">What’s behind what you use</h1>
 			{#if activeStep.summary.length > 0}
 				<ul class="summary-list">
 					{#each activeStep.summary as bullet, idx (idx)}
@@ -261,226 +356,68 @@
 			{:else}
 				<p class="muted-lead">
 					We matched {report.products.length}
-					{report.products.length === 1 ? 'product' : 'products'} in your list.
+					{report.products.length === 1 ? 'product' : 'products'} in your list to
+					{ownershipGroups.length}
+					{ownershipGroups.length === 1 ? 'parent company' : 'parent companies'}.
 				</p>
 			{/if}
 		</div>
 
 		<div class="card-shadow overall-card">
-			<div class="overall-kicker">Overall fit of what you use</div>
-			<div class="overall-score-row">
-				<span class="display overall-num">
-					{activeStep.overall.fit != null ? activeStep.overall.fit : '—'}
-				</span>
-				{#if activeStep.overall.fit != null}
-					<span class="overall-denom">/ 100</span>
-				{/if}
-			</div>
+			<div class="overall-kicker">Summary of what we found</div>
 			<div class="overall-parts">
 				{#if report.effective_mode !== 'politics'}
 					<div class="part-col">
 						<span class="part-label">Values match</span>
-						<span class="part-val">
-							{activeStep.overall.values != null ? activeStep.overall.values : '—'}
+						<span class="display part-big">
+							{#if showOverallValues && activeStep.overall.values != null}
+								{activeStep.overall.values}
+							{:else}
+								—
+							{/if}
 						</span>
 					</div>
 				{/if}
 				{#if report.has_political_position && report.effective_mode !== 'values'}
 					<div class="part-col">
 						<span class="part-label">Political closeness</span>
-						<span class="part-val">
+						<span class="display part-big">
 							{activeStep.overall.closeness != null ? activeStep.overall.closeness : '—'}
 						</span>
 					</div>
 				{/if}
 			</div>
-			<div class="overall-foot">Weighted by how often you use each product.</div>
+			{#if report.effective_mode !== 'politics' && valuesBase.total_products > 0}
+				<p class="overall-foot">
+					Based on {valuesBase.matched_products} of your {valuesBase.total_products}
+					{valuesBase.total_products === 1 ? 'product' : 'products'}.
+					{#if noRecordProductCount > 0}
+						We found no records for the other {noRecordProductCount} in our sources.
+					{/if}
+				</p>
+				{#if !showOverallValues}
+					<p class="overall-foot">
+						We only show an overall values score when at least 2 of your products have records on
+						issues you rated.
+					</p>
+				{/if}
+			{:else}
+				<p class="overall-foot">Weighted by how often you use each product.</p>
+			{/if}
 		</div>
 	</section>
 
-	<!-- Balance control (Both mode only) -->
-	{#if showBalanceControl}
-		<section aria-labelledby="balance-heading" class="balance-panel">
-			<div class="balance-controls">
-				<h2 id="balance-heading" class="display balance-h2">Balance values and politics</h2>
-				<div role="radiogroup" aria-labelledby="balance-heading" class="balance-group">
-					{#each balanceOptions as opt (opt.key)}
-						{#if balanceKeys.includes(opt.key)}
-							<label class="balance-option">
-								<input
-									type="radio"
-									name="report-balance"
-									value={opt.key}
-									checked={balanceStep === opt.key}
-									onchange={() => pickBalance(opt.key)}
-								/>
-								<span class="balance-choice">
-									<span class="balance-dot" aria-hidden="true"></span>
-									{opt.label}
-								</span>
-							</label>
-						{/if}
-					{/each}
-				</div>
-			</div>
-			<div class="balance-breakdown">
-				<div class="balance-weights" aria-hidden="true">
-					<span><strong>{valuesWeight}%</strong> Values</span>
-					<span><strong>{politicsWeight}%</strong> Politics</span>
-				</div>
-				<div class="balance-meter" style:--values-weight="{valuesWeight}%" aria-hidden="true"></div>
-				<p class="balance-formula" role="status">
-					Fit = values match × {valuesWeight}% + political closeness × {politicsWeight}%
-				</p>
-			</div>
-		</section>
-	{/if}
+	<!-- 1. Who's behind your stuff -->
+	<section class="report-sec" id="ownership">
+		<div class="sec-head">
+			<h2 class="display sec-h2">Who’s behind your stuff</h2>
+		</div>
 
-	<!-- Best swaps for you -->
-	{#if activeStep.swaps.length > 0}
-		<section class="report-sec">
-			<div class="sec-head">
-				<h2 class="display sec-h2">Best swaps for you</h2>
-				{#if report.has_political_position}
-					<a href="/r/{profileId}/map" class="sec-link">See everyone on the alignment map →</a>
-				{/if}
-			</div>
-
-			<div class="swaps-grid">
-				{#each activeStep.swaps as sw (sw.item_id)}
-					<article class="card-shadow swap-card">
-						<div class="swap-top">
-							<h3>{sw.product}</h3>
-							<span class="swap-usage">Used {sw.usage}</span>
-						</div>
-
-						{#if sw.kind === 'none'}
-							<div class="swap-none-box">
-								<div class="now-box">
-									<span class="mark-row">
-										<span class="dot-owner" aria-hidden="true"></span>
-										Now
-									</span>
-									<a href="/e/{sw.owner_slug || sw.owner_id}" class="co-name">{sw.owner_name}</a>
-									<span class="display fit-big">{sw.owner_fit != null ? sw.owner_fit : '—'}</span>
-									<span class="parts-sub">
-										{partsLabel(sw.owner_values, sw.owner_closeness, sw.fit_basis)}
-									</span>
-								</div>
-								<div class="no-alt-note">
-									No alternatives found for {sw.category || 'this category'} yet.
-								</div>
-							</div>
-						{:else}
-							{@const better = sw.kind === 'swap'}
-							<div class="swap-compare">
-								<div class="now-box">
-									<span class="mark-row">
-										<span class="dot-owner" aria-hidden="true"></span>
-										Now
-									</span>
-									<a href="/e/{sw.owner_slug || sw.owner_id}" class="co-name">{sw.owner_name}</a>
-									<span class="display fit-big">{sw.owner_fit != null ? sw.owner_fit : '—'}</span>
-									<span class="parts-sub">
-										{partsLabel(sw.owner_values, sw.owner_closeness, sw.fit_basis)}
-									</span>
-								</div>
-
-								<svg
-									width="22"
-									height="22"
-									viewBox="0 0 24 24"
-									fill="none"
-									stroke="#3B2A1E"
-									stroke-width="2.5"
-									stroke-linecap="round"
-									stroke-linejoin="round"
-									aria-hidden="true"
-									class="swap-arrow"
-								>
-									<path d="M5 12h14M13 6l6 6-6 6" />
-								</svg>
-
-								<div class="best-box" class:better>
-									<span class="mark-row">
-										<span class="dot-alt" aria-hidden="true"></span>
-										{better ? 'Best swap' : 'Best alternative'}
-									</span>
-									{#if sw.best}
-										<a href="/e/{sw.best_slug || sw.best}" class="co-name">{sw.best_name}</a>
-									{:else}
-										<span class="co-name">{sw.best_name}</span>
-									{/if}
-									<span class="fit-gain-row">
-										<span class="display fit-big">{sw.best_fit != null ? sw.best_fit : '—'}</span>
-										<span class="gain-pill" class:better>
-											{sw.gain > 0 ? `+${sw.gain}` : sw.gain}
-										</span>
-									</span>
-									<span class="parts-sub">
-										{partsLabel(sw.best_values, sw.best_closeness, sw.fit_basis)}
-									</span>
-								</div>
-							</div>
-
-							<div class="swap-verdict">
-								{#if better}
-									Switching to {sw.best_name} raises this product’s fit by {sw.gain} points.
-								{:else}
-									Keep it: {sw.owner_name} already fits you better than its alternatives.
-								{/if}
-							</div>
-
-							{#if sw.others && sw.others.length > 0}
-								<div class="swap-others">
-									Also:
-									{#each sw.others as other, j (other.entity_id)}
-										{j > 0 ? ', ' : ' '}
-										<a href="/e/{other.slug || other.entity_id}">{other.name}</a> ({other.fit ?? '—'})
-									{/each}
-								</div>
-							{/if}
-						{/if}
-					</article>
-				{/each}
-			</div>
-		</section>
-	{/if}
-
-	<!-- Your values vs. your stuff (only covered issues, never coverage: none) -->
-	{#if report.issue_bars.length > 0}
-		<section class="report-sec">
-			<h2 class="display sec-h2">Your values vs. your stuff</h2>
-			<p class="sec-lead">
-				How the companies behind your products score on each issue you rated, 0–100, higher is
-				cleaner. Weighted by how often you use each one.
-			</p>
-			<div class="card-shadow bars-card">
-				{#each report.issue_bars as bar (bar.issue)}
-					<div class="bar-row">
-						<div class="bar-name">{bar.label}</div>
-						<div class="bar-track" aria-hidden="true">
-							<div
-								class="bar-fill"
-								style="width: {Math.max(2, Math.min(100, bar.score))}%; background: {barColor(bar.score)}"
-							></div>
-						</div>
-						<div class="bar-val" style="color: {scoreTone(bar.score)}">{bar.score}</div>
-					</div>
-				{/each}
-			</div>
-		</section>
-	{/if}
-
-	<!-- What's behind your products -->
-	<section class="report-sec" id="products">
-		<h2 class="display sec-h2">What’s behind your products</h2>
 		{#if focusCompany}
 			<div class="focus-banner" role="status">
-				{#if shownProducts.length > 0}
+				{#if ownershipGroups.length > 0}
 					<span>
-						Showing the {shownProducts.length === 1 ? 'product' : `${shownProducts.length} products`}
-						in this report that <strong>{focusName}</strong> is behind.
+						Showing the products in this report that <strong>{focusName}</strong> is behind.
 					</span>
 				{:else}
 					<span>
@@ -493,58 +430,178 @@
 				</span>
 			</div>
 		{/if}
-		<div class="products-grid">
-			{#each shownProducts as prod (prod.item_id)}
-				<article class="card prod-card">
-					<div class="prod-head">
-						<h3>{prod.label}</h3>
-						<span class="prod-usage">Used {prod.usage}</span>
+
+		<div class="ownership-grid">
+			{#each ownershipGroups as grp (grp.parent_id)}
+				<article class="card group-card">
+					<div class="group-head">
+						<h3>
+							<a href="/e/{grp.parent_slug || grp.parent_id}" class="co-name">{grp.parent_name}</a>
+						</h3>
+						<p class="group-count">
+							{#if grp.products.length > 1}
+								{grp.products.length} of your products are made by {grp.parent_name}
+							{:else}
+								1 of your products is made by {grp.parent_name}
+							{/if}
+						</p>
 					</div>
 
-					<div class="chain-row" aria-label="Ownership chain for {prod.label}">
-						{#each prod.lineage as node, i (node.entity_id + '-' + i)}
-							<div class="chain-node">
-								<a href="/e/{node.slug || node.entity_id}" class="chain-pill">{node.name}</a>
-								{#if i < prod.lineage.length - 1}
-									<svg
-										width="14"
-										height="14"
-										viewBox="0 0 24 24"
-										fill="none"
-										stroke="#6E5A48"
-										stroke-width="2"
-										stroke-linecap="round"
-										aria-hidden="true"
-									>
-										<path d="M9 6l6 6-6 6" />
-									</svg>
+					<ul class="group-products">
+						{#each grp.products as prod (prod.item_id)}
+							<li class="group-prod-item">
+								<div class="prod-row-top">
+									<span class="prod-label">{prod.label}</span>
+									<span class="prod-usage">Used {prod.usage}</span>
+								</div>
+								{#if prod.lineage.length > 1}
+									<div class="chain-row" aria-label="Ownership chain for {prod.label}">
+										{#each prod.lineage as node, i (node.entity_id + '-' + i)}
+											<div class="chain-node">
+												<a href="/e/{node.slug || node.entity_id}" class="chain-pill">{node.name}</a>
+												{#if i < prod.lineage.length - 1}
+													<svg
+														width="14"
+														height="14"
+														viewBox="0 0 24 24"
+														fill="none"
+														stroke="#6E5A48"
+														stroke-width="2"
+														stroke-linecap="round"
+														aria-hidden="true"
+													>
+														<path d="M9 6l6 6-6 6" />
+													</svg>
+												{/if}
+											</div>
+										{/each}
+									</div>
 								{/if}
-							</div>
+							</li>
 						{/each}
-					</div>
+					</ul>
+				</article>
+			{/each}
+		</div>
 
-					<div class="inc-block">
-						<div class="eyebrow-muted">Top incidents</div>
-						{#if prod.incidents.length === 0}
-							<p class="no-inc">No enforcement incidents on file for this parent group.</p>
-						{:else}
-							{#each prod.incidents as inc (inc.id)}
+		{#if report.unmatched.length > 0}
+			<p class="unmatched-line">
+				Not matched yet: <strong>{report.unmatched.join(', ')}</strong>. We couldn’t link
+				{report.unmatched.length === 1 ? 'it' : 'them'} to a parent company yet.
+			</p>
+		{/if}
+	</section>
+
+	<!-- 2. What you care about -->
+	{#if report.effective_mode !== 'politics' && yourValues.length > 0}
+		<section class="report-sec" id="values">
+			<h2 class="display sec-h2">What you care about</h2>
+			<div class="olive-panel values-panel">
+				<ul class="values-list">
+					{#each yourValues as item (item.issue_code)}
+						<li class="value-row">
+							<div class="value-top">
+								<div class="value-title-wrap">
+									<span class="value-label">{item.label}</span>
+									{#if item.is_top}
+										<span class="top-badge">Top 3</span>
+									{/if}
+								</div>
+								<span class="answer-pill answer-{item.answer_label.replace(/\s+/g, '-')}">
+									{item.answer_label}
+								</span>
+							</div>
+							{#if item.headline}
+								<p class="value-case">
+									{item.headline}
+									{#if item.status_label}
+										<span class="case-status">· {item.status_label}</span>
+									{/if}
+									{#if item.source_url}
+										<a
+											href={item.source_url}
+											target="_blank"
+											rel="noopener noreferrer"
+											class="src-link"
+										>
+											Source
+										</a>
+									{/if}
+								</p>
+							{:else if item.plain}
+								<p class="value-plain">{item.plain}</p>
+							{/if}
+						</li>
+					{/each}
+				</ul>
+			</div>
+		</section>
+	{/if}
+
+	<!-- 3. What's on record for your companies -->
+	{#if report.effective_mode !== 'politics'}
+		<section class="report-sec" id="on-record">
+			<h2 class="display sec-h2">What’s on record for your companies</h2>
+			<p class="sec-lead">
+				Public records on the issues you rated, ordered by what matters most to you and how often
+				you use each product.
+			</p>
+
+			{#if onRecord.length > 0}
+				<div class="on-record-grid">
+					{#each onRecord as entry (`${entry.parent_id}-${entry.issue_code}`)}
+						<article class="card record-card" data-testid="report-on-record">
+							<div class="record-head">
+								<div>
+									<h3>
+										<a href="/e/{entry.parent_slug || entry.parent_id}" class="co-name">
+											{entry.parent_name}
+										</a>
+									</h3>
+									<div class="record-issue-line">
+										<span class="record-issue">{entry.issue_label}</span>
+										{#if entry.products.length > 0}
+											<span class="record-prods">· {entry.products.join(', ')}</span>
+										{/if}
+									</div>
+								</div>
+								<div class="record-badges">
+									<span class="count-pill">
+										{#if entry.record_count > 0}
+											{entry.record_count} {entry.record_count === 1 ? 'record' : 'records'}
+										{:else if entry.has_metric}
+											Public metric
+										{/if}
+									</span>
+									{#if entry.display_score != null}
+										<span class="score-pill" style="color: {scoreTone(entry.display_score)}">
+											{entry.display_score}/100
+										</span>
+									{/if}
+								</div>
+							</div>
+
+							{#if entry.top_incident}
 								<div class="inc-row">
-									<div class="inc-title">{inc.title}</div>
+									<div class="inc-title">{entry.top_incident.title}</div>
 									<div class="inc-meta">
-										<span class="chip {statusChipClass(inc.status)}">{inc.status_phrase}</span>
+										<span class="chip {statusChipClass(entry.top_incident.status)}">
+											{entry.top_incident.status_phrase}
+										</span>
 										<span>
 											{[
-												inc.agency || inc.source_name,
-												inc.year ? String(inc.year) : '',
-												inc.penalty_usd ? formatMoney(inc.penalty_usd) : ''
+												entry.top_incident.agency || entry.top_incident.source_name,
+												entry.top_incident.year ? String(entry.top_incident.year) : '',
+												entry.top_incident.penalty_usd
+													? formatMoney(entry.top_incident.penalty_usd)
+													: ''
 											]
 												.filter(Boolean)
 												.join(' · ')}
 										</span>
-										{#if inc.source_url}
+										{#if entry.top_incident.source_url}
 											<a
-												href={inc.source_url}
+												href={entry.top_incident.source_url}
 												target="_blank"
 												rel="noopener noreferrer"
 												class="src-link"
@@ -554,43 +611,233 @@
 										{/if}
 									</div>
 								</div>
+							{/if}
+						</article>
+					{/each}
+				</div>
+			{:else}
+				<p class="muted-lead">
+					No records found for your companies on the issues you rated in our public sources.
+				</p>
+			{/if}
+
+			{#if noRecordsParents.length > 0}
+				<details class="no-records-details" data-testid="report-no-records">
+					<summary class="no-records-summary">
+						No records found for {noRecordsParents.length}
+						{noRecordsParents.length === 1 ? 'company' : 'companies'} on the issues you care about.
+					</summary>
+					<div class="no-records-body">
+						<p class="no-records-note">
+							No records found means none of the public sources below had a record for these
+							companies — not that they are clean.
+						</p>
+						<ul class="no-records-list">
+							{#each noRecordsParents as parent (parent.entity_id)}
+								<li>
+									<a href="/e/{parent.slug || parent.entity_id}">{parent.name}</a>
+									{#if parent.products.length > 0}
+										<span class="record-prods"> ({parent.products.join(', ')})</span>
+									{/if}
+								</li>
 							{/each}
+						</ul>
+
+						{#if checkedSourcesList.length > 0}
+							<div class="checked-sources">
+								<div class="eyebrow-muted">What we checked</div>
+								<ul class="checked-list">
+									{#each checkedSourcesList as src (src.name + src.url)}
+										<li>
+											<a href={src.url} target="_blank" rel="noopener noreferrer">{src.name}</a>
+											{#if src.attribution}
+												<span class="src-attr"> — {src.attribution}</span>
+											{/if}
+										</li>
+									{/each}
+								</ul>
+							</div>
 						{/if}
 					</div>
-				</article>
-			{/each}
-		</div>
+				</details>
+			{/if}
+		</section>
+	{/if}
 
-		{#if report.unmatched.length > 0}
-			<p class="unmatched-line">
-				Not scored yet: <strong>{report.unmatched.join(', ')}</strong>. We couldn’t match
-				{report.unmatched.length === 1 ? 'it' : 'them'} to a company; we’ll look again.
-			</p>
-		{/if}
-	</section>
+	<!-- 4. Where your values and your stuff disagree -->
+	{#if report.effective_mode !== 'politics'}
+		<section class="report-sec" id="gaps">
+			<h2 class="display sec-h2">Where your values and your stuff disagree</h2>
+			{#if gaps.length > 0}
+				<ul class="gaps-list">
+					{#each gaps as sentence, i (i)}
+						<li class="gap-card" data-testid="report-gap">{sentence}</li>
+					{/each}
+				</ul>
+			{:else}
+				<p class="muted-lead">
+					Nothing stood out — none of the issues you rated highly had records on the companies
+					behind your stuff.
+				</p>
+			{/if}
+		</section>
+	{/if}
 
-	<!-- Methods footer -->
+	<!-- 5. Politics -->
+	{#if report.effective_mode !== 'values'}
+		<section class="report-sec" id="politics">
+			<div class="sec-head">
+				<h2 class="display sec-h2">Politics</h2>
+				{#if report.has_political_position}
+					<a href="/r/{profileId}/map" class="sec-link">See everyone on the alignment map →</a>
+				{/if}
+			</div>
+
+			{#if report.has_political_position}
+				<p class="politics-lead">
+					{describePoliticalPosition(report.you?.economy, report.you?.choices)}
+				</p>
+
+				{#if showBalanceControl}
+					<section aria-labelledby="balance-heading" class="balance-panel">
+						<div class="balance-controls">
+							<h3 id="balance-heading" class="display balance-h2">Balance values and politics</h3>
+							<div role="radiogroup" aria-labelledby="balance-heading" class="balance-group">
+								{#each balanceOptions as opt (opt.key)}
+									{#if balanceKeys.includes(opt.key)}
+										<label class="balance-option">
+											<input
+												type="radio"
+												name="report-balance"
+												value={opt.key}
+												checked={balanceStep === opt.key}
+												onchange={() => pickBalance(opt.key)}
+											/>
+											<span class="balance-choice">
+												<span class="balance-dot" aria-hidden="true"></span>
+												{opt.label}
+											</span>
+										</label>
+									{/if}
+								{/each}
+							</div>
+						</div>
+						<div class="balance-breakdown">
+							<div class="balance-weights" aria-hidden="true">
+								<span><strong>{valuesWeight}%</strong> Values</span>
+								<span><strong>{politicsWeight}%</strong> Politics</span>
+							</div>
+							<div
+								class="balance-meter"
+								style:--values-weight="{valuesWeight}%"
+								aria-hidden="true"
+							></div>
+							<p class="balance-formula" role="status">
+								Fit = values match × {valuesWeight}% + political closeness × {politicsWeight}%
+							</p>
+						</div>
+					</section>
+				{/if}
+
+				{#if politicsCompanies.placed.length > 0}
+					<div class="politics-grid">
+						{#each politicsCompanies.placed as co (co.entity_id)}
+							<article class="card pol-card">
+								<div class="pol-head">
+									<div>
+										<h3>
+											<a href="/e/{co.slug || co.entity_id}" class="co-name">{co.name}</a>
+										</h3>
+										<div class="record-prods">{co.products.join(', ')}</div>
+									</div>
+									<div class="pol-score">
+										<span class="display pol-num" style="color: {scoreTone(co.closeness)}">
+											{co.closeness}
+										</span>
+										<span class="pol-sub">closeness</span>
+									</div>
+								</div>
+							</article>
+						{/each}
+					</div>
+				{/if}
+
+				{#if billBreakdowns.length > 0}
+					<div class="bills-wrap">
+						<h3 class="bills-h3">How their PACs funded lawmakers on the bills you answered</h3>
+						<div class="bills-grid">
+							{#each billBreakdowns as cb (cb.entity_id)}
+								<details class="card bill-co-card" open={billBreakdowns.length <= 3}>
+									<summary class="bill-co-summary">
+										<span class="co-name">{cb.name}</span>
+										<span class="bill-count">
+											{cb.bills.length} {cb.bills.length === 1 ? 'bill' : 'bills'}
+										</span>
+									</summary>
+									<ul class="bill-rows">
+										{#each cb.bills as b (b.bill_id)}
+											<li class="bill-row">
+												<strong>{cb.name}’s PAC:</strong>
+												{b.yea_pct}% of dollars went to lawmakers who voted yes on
+												<em>{b.bill_title}</em>. You said
+												<strong>{b.your_vote === 'yea' ? 'yes' : 'no'}</strong>.
+											</li>
+										{/each}
+									</ul>
+								</details>
+							{/each}
+						</div>
+					</div>
+				{/if}
+
+				{#if politicsCompanies.unplaced.length > 0}
+					<p class="unplaced-line">
+						Not enough political giving data:
+						{#each politicsCompanies.unplaced as co, i (co.entity_id)}
+							{i > 0 ? ', ' : ' '}
+							<a href="/e/{co.slug || co.entity_id}">{co.name}</a>
+						{/each}.
+					</p>
+				{/if}
+			{:else}
+				<p class="muted-lead">
+					Not enough bill answers to place your political position yet.
+					{#if editToken}
+						<a href="/quiz?edit={profileId}">Edit your answers</a> to answer a few bill questions.
+					{/if}
+				</p>
+			{/if}
+		</section>
+	{/if}
+
+	<!-- 6. How this works -->
 	<section id="methods" class="methods-sec">
 		<div class="methods-copy">
-			<h2 class="display methods-h2">How these scores work</h2>
+			<h2 class="display methods-h2">How this works</h2>
 			<p>
-				<strong>Values match</strong> compares each company’s public enforcement record with the
-				issues you rated. Incidents are weighed by severity, legal outcome and age, and roll up
-				through ownership. Issues without records aren’t scored.
+				<strong>Evidence, not silence.</strong> Every finding on this page comes from public
+				enforcement records, government filings, or public metrics rolled up to the ultimate parent
+				company. When we have no records for a company on an issue, we say “No records found” rather
+				than giving it a clean score.
 			</p>
 			<p>
-				<strong>Political closeness</strong> is 100 minus the distance between you and the company on
-				the alignment map. The company’s position comes from how the lawmakers it funds voted on the
-				questions you answered.
+				<strong>Values match</strong> weighs each company’s public records by how much you said each
+				issue bothers you and how often you use each product. We only show an overall values score
+				when at least two of your products have records on issues you rated.
 			</p>
 			<p>
-				<strong>Fit</strong> blends the two using the balance you choose above. Swaps are ranked by
-				fit.
+				<strong>Politics</strong> compares your answers on real U.S. congressional bills with how
+				each company’s PAC funded lawmakers who voted on those same bills (FEC filings + roll-call
+				votes). Closeness is 100 minus the distance between you and the company on the alignment
+				map.
 			</p>
 			<p>
 				Scoring version {report.scoring_version}
 				{#if report.as_of}
 					· Data as of {formatDate(report.as_of)}
+				{/if}
+				{#if report.updated_at}
+					· Report updated {formatDate(report.updated_at)}
 				{/if}
 				· Reports nobody opens for 12 months are deleted.
 			</p>
@@ -663,7 +910,7 @@
 		padding-bottom: 64px;
 		display: flex;
 		flex-direction: column;
-		gap: 40px;
+		gap: 44px;
 	}
 
 	.report-actions-bar {
@@ -721,12 +968,12 @@
 	.hero-grid {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 40px;
+		gap: 36px;
 		align-items: flex-start;
 	}
 
 	.hero-summary {
-		flex: 999 1 520px;
+		flex: 999 1 500px;
 		min-width: 0;
 		display: flex;
 		flex-direction: column;
@@ -749,7 +996,8 @@
 	}
 
 	.muted-lead {
-		font-size: 17px;
+		font-size: 16px;
+		line-height: 1.5;
 		color: var(--ink-2);
 	}
 
@@ -758,7 +1006,7 @@
 		padding: 24px;
 		display: flex;
 		flex-direction: column;
-		gap: 16px;
+		gap: 14px;
 	}
 
 	.overall-kicker {
@@ -766,34 +1014,16 @@
 		color: var(--muted);
 	}
 
-	.overall-score-row {
-		display: flex;
-		align-items: baseline;
-		gap: 6px;
-	}
-
-	.overall-num {
-		font-size: 84px;
-		line-height: 0.9;
-	}
-
-	.overall-denom {
-		font-size: 20px;
-		color: var(--muted);
-	}
-
 	.overall-parts {
 		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
-		gap: 12px;
-		border-top: 1px solid var(--line);
-		padding-top: 14px;
+		grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+		gap: 16px;
 	}
 
 	.part-col {
 		display: flex;
 		flex-direction: column;
-		gap: 2px;
+		gap: 4px;
 	}
 
 	.part-label {
@@ -801,14 +1031,491 @@
 		color: var(--muted);
 	}
 
-	.part-val {
-		font-size: 22px;
-		font-weight: 700;
+	.part-big {
+		font-size: 56px;
+		line-height: 0.95;
 	}
 
 	.overall-foot {
-		font-size: 12px;
+		font-size: 13px;
 		line-height: 1.45;
+		color: var(--muted);
+	}
+
+	/* Sections */
+	.report-sec {
+		display: flex;
+		flex-direction: column;
+		gap: 16px;
+	}
+
+	.sec-head {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 12px;
+	}
+
+	.sec-h2 {
+		font-size: 26px;
+	}
+
+	.sec-lead {
+		font-size: 15px;
+		color: var(--muted);
+	}
+
+	.sec-link {
+		font-size: 14px;
+		font-weight: 600;
+		padding: 8px 0;
+	}
+
+	/* 1. Ownership groups */
+	.ownership-grid {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
+		gap: 16px;
+	}
+
+	.group-card {
+		padding: 20px;
+		display: flex;
+		flex-direction: column;
+		gap: 14px;
+	}
+
+	.group-head {
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+	}
+
+	.group-head h3 {
+		font-size: 19px;
+		font-weight: 600;
+	}
+
+	.group-count {
+		font-size: 14px;
+		color: var(--muted);
+	}
+
+	.group-products {
+		list-style: none;
+		padding: 0;
+		margin: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+	}
+
+	.group-prod-item {
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+		padding-top: 10px;
+		border-top: 1px solid var(--fill);
+	}
+
+	.prod-row-top {
+		display: flex;
+		justify-content: space-between;
+		align-items: baseline;
+		gap: 8px;
+	}
+
+	.prod-label {
+		font-size: 15px;
+		font-weight: 600;
+	}
+
+	.prod-usage {
+		font-size: 13px;
+		color: var(--muted);
+	}
+
+	.chain-row {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 6px;
+	}
+
+	.chain-node {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+	}
+
+	.chain-pill {
+		font-size: 12px;
+		font-weight: 500;
+		padding: 3px 9px;
+		border-radius: 999px;
+		background: var(--fill);
+		text-decoration: none;
+	}
+
+	.chain-pill:hover {
+		background: var(--selected-soft);
+		color: var(--ink);
+	}
+
+	.co-name {
+		font-weight: 600;
+		text-decoration: none;
+	}
+
+	.co-name:hover {
+		text-decoration: underline;
+	}
+
+	.unmatched-line {
+		font-size: 14px;
+		color: var(--muted);
+	}
+
+	.unmatched-line strong {
+		color: var(--ink);
+	}
+
+	/* 2. What you care about (olive panel) */
+	.olive-panel {
+		background: var(--olive-soft);
+		border: 1.5px solid var(--olive);
+		border-radius: 16px;
+		padding: 20px 24px;
+	}
+
+	.values-list {
+		list-style: none;
+		padding: 0;
+		margin: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 14px;
+	}
+
+	.value-row {
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+		padding-bottom: 14px;
+		border-bottom: 1px solid rgba(59, 42, 30, 0.12);
+	}
+
+	.value-row:last-child {
+		padding-bottom: 0;
+		border-bottom: none;
+	}
+
+	.value-top {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+	}
+
+	.value-title-wrap {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+	}
+
+	.value-label {
+		font-size: 16px;
+		font-weight: 600;
+	}
+
+	.top-badge {
+		font-size: 11px;
+		font-weight: 700;
+		text-transform: uppercase;
+		letter-spacing: 0.04em;
+		padding: 2px 8px;
+		border-radius: 999px;
+		background: var(--ink);
+		color: var(--card);
+	}
+
+	.answer-pill {
+		font-size: 12px;
+		font-weight: 600;
+		padding: 3px 10px;
+		border-radius: 999px;
+		background: var(--card);
+		border: 1px solid var(--line);
+	}
+
+	.answer-a-lot {
+		background: var(--olive);
+		color: var(--card);
+		border-color: var(--olive);
+	}
+
+	.value-case,
+	.value-plain {
+		font-size: 14px;
+		line-height: 1.45;
+		color: var(--ink-2);
+	}
+
+	.case-status {
+		color: var(--muted);
+		margin-left: 4px;
+		margin-right: 6px;
+	}
+
+	/* 3. What's on record */
+	.on-record-grid {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr));
+		gap: 16px;
+	}
+
+	.record-card {
+		padding: 20px;
+		display: flex;
+		flex-direction: column;
+		gap: 12px;
+	}
+
+	.record-head {
+		display: flex;
+		justify-content: space-between;
+		align-items: flex-start;
+		gap: 12px;
+	}
+
+	.record-head h3 {
+		font-size: 18px;
+		font-weight: 600;
+	}
+
+	.record-issue-line {
+		font-size: 13px;
+		color: var(--muted);
+		margin-top: 2px;
+	}
+
+	.record-issue {
+		font-weight: 600;
+		color: var(--ink-2);
+	}
+
+	.record-prods {
+		color: var(--muted);
+		font-size: 13px;
+	}
+
+	.record-badges {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-end;
+		gap: 4px;
+		flex: none;
+	}
+
+	.count-pill {
+		font-size: 12px;
+		font-weight: 600;
+		padding: 3px 9px;
+		border-radius: 999px;
+		background: var(--fill);
+	}
+
+	.score-pill {
+		font-size: 13px;
+		font-weight: 700;
+		font-variant-numeric: tabular-nums;
+	}
+
+	.inc-row {
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+		padding-top: 10px;
+		border-top: 1px solid var(--fill);
+	}
+
+	.inc-title {
+		font-size: 14px;
+		font-weight: 500;
+		line-height: 1.4;
+	}
+
+	.inc-meta {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px;
+		font-size: 12px;
+		color: var(--muted);
+	}
+
+	.src-link {
+		font-weight: 600;
+	}
+
+	.no-records-details {
+		border: 1px solid var(--line);
+		border-radius: 14px;
+		background: var(--card);
+		padding: 14px 18px;
+	}
+
+	.no-records-summary {
+		font-size: 14px;
+		font-weight: 600;
+		cursor: pointer;
+	}
+
+	.no-records-body {
+		margin-top: 12px;
+		display: flex;
+		flex-direction: column;
+		gap: 12px;
+		font-size: 14px;
+	}
+
+	.no-records-note {
+		color: var(--muted);
+	}
+
+	.no-records-list,
+	.checked-list {
+		padding-left: 18px;
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+	}
+
+	.checked-sources {
+		padding-top: 10px;
+		border-top: 1px solid var(--fill);
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+	}
+
+	.src-attr {
+		color: var(--muted);
+	}
+
+	/* 4. Gaps */
+	.gaps-list {
+		list-style: none;
+		padding: 0;
+		margin: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 12px;
+	}
+
+	.gap-card {
+		background: var(--card);
+		border: 1.5px solid var(--ink);
+		border-left: 5px solid var(--orange);
+		border-radius: 12px;
+		padding: 16px 20px;
+		font-size: 16px;
+		line-height: 1.45;
+	}
+
+	/* 5. Politics */
+	.politics-lead {
+		font-size: 16px;
+		line-height: 1.5;
+		color: var(--ink-2);
+	}
+
+	.politics-grid {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+		gap: 14px;
+	}
+
+	.pol-card {
+		padding: 16px 18px;
+	}
+
+	.pol-head {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		gap: 12px;
+	}
+
+	.pol-head h3 {
+		font-size: 17px;
+		font-weight: 600;
+	}
+
+	.pol-score {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-end;
+	}
+
+	.pol-num {
+		font-size: 32px;
+		line-height: 1;
+	}
+
+	.pol-sub {
+		font-size: 11px;
+		color: var(--muted);
+	}
+
+	.bills-wrap {
+		display: flex;
+		flex-direction: column;
+		gap: 12px;
+	}
+
+	.bills-h3 {
+		font-size: 18px;
+		font-weight: 600;
+	}
+
+	.bills-grid {
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+	}
+
+	.bill-co-card {
+		padding: 14px 18px;
+	}
+
+	.bill-co-summary {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		cursor: pointer;
+		font-size: 15px;
+	}
+
+	.bill-count {
+		font-size: 13px;
+		color: var(--muted);
+	}
+
+	.bill-rows {
+		margin: 12px 0 0;
+		padding-left: 18px;
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+		font-size: 14px;
+		line-height: 1.45;
+	}
+
+	.unplaced-line {
+		font-size: 14px;
 		color: var(--muted);
 	}
 
@@ -831,7 +1538,7 @@
 	}
 
 	.balance-h2 {
-		font-size: clamp(22px, 3vw, 28px);
+		font-size: clamp(20px, 2.8vw, 24px);
 		line-height: 1.12;
 	}
 
@@ -883,12 +1590,6 @@
 		border-radius: 50%;
 	}
 
-	@media (hover: hover) {
-		.balance-option:hover .balance-choice {
-			border-color: var(--ink);
-		}
-	}
-
 	.balance-option input:checked + .balance-choice {
 		border-color: var(--ink);
 		background: var(--ink);
@@ -899,11 +1600,6 @@
 		border-color: var(--mustard);
 		background: var(--mustard);
 		box-shadow: inset 0 0 0 2px var(--ink);
-	}
-
-	.balance-option input:focus-visible + .balance-choice {
-		outline: 3px solid var(--blue);
-		outline-offset: 2px;
 	}
 
 	.balance-breakdown {
@@ -922,15 +1618,15 @@
 		font-size: 13px;
 	}
 
-	.balance-weights strong {
-		font-variant-numeric: tabular-nums;
-	}
-
 	.balance-meter {
 		height: 10px;
 		border: 1px solid var(--ink);
 		border-radius: 999px;
-		background: linear-gradient(to right, var(--mustard) var(--values-weight), var(--rust) var(--values-weight));
+		background: linear-gradient(
+			to right,
+			var(--mustard) var(--values-weight),
+			var(--rust) var(--values-weight)
+		);
 	}
 
 	.balance-formula {
@@ -947,336 +1643,7 @@
 		}
 	}
 
-	@media (max-width: 360px) {
-		.balance-panel {
-			padding: 12px;
-		}
-
-		.balance-group {
-			gap: 4px;
-		}
-	}
-
-	/* Sections */
-	.report-sec {
-		display: flex;
-		flex-direction: column;
-		gap: 16px;
-	}
-
-	.sec-head {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: baseline;
-		justify-content: space-between;
-		gap: 12px;
-	}
-
-	.sec-h2 {
-		font-size: 26px;
-	}
-
-	.sec-lead {
-		font-size: 15px;
-		color: var(--muted);
-	}
-
-	.sec-link {
-		font-size: 14px;
-		font-weight: 600;
-		padding: 8px 0;
-	}
-
-	/* Swaps */
-	.swaps-grid {
-		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(min(480px, 100%), 1fr));
-		gap: 16px;
-	}
-
-	.swap-card {
-		padding: 20px;
-		display: flex;
-		flex-direction: column;
-		gap: 14px;
-	}
-
-	.swap-top {
-		display: flex;
-		justify-content: space-between;
-		align-items: baseline;
-		gap: 12px;
-	}
-
-	.swap-top h3 {
-		font-size: 18px;
-		font-weight: 600;
-	}
-
-	.swap-usage {
-		font-size: 13px;
-		color: var(--muted);
-	}
-
-	.swap-compare {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-		align-items: center;
-		gap: 12px;
-	}
-
-	.swap-none-box {
-		display: flex;
-		flex-direction: column;
-		gap: 10px;
-	}
-
-	.no-alt-note {
-		font-size: 14px;
-		color: var(--muted);
-	}
-
-	.now-box,
-	.best-box {
-		display: flex;
-		flex-direction: column;
-		gap: 4px;
-		padding: 12px;
-		border-radius: 12px;
-		background: var(--fill);
-	}
-
-	.best-box.better {
-		background: var(--olive-soft);
-	}
-
-	.mark-row {
-		display: flex;
-		align-items: center;
-		gap: 6px;
-		font-size: 12px;
-		color: var(--ink-2);
-	}
-
-	.dot-owner {
-		width: 9px;
-		height: 9px;
-		border-radius: 50%;
-		background: var(--orange);
-		flex: none;
-	}
-
-	.dot-alt {
-		width: 8px;
-		height: 8px;
-		border-radius: 2px;
-		transform: rotate(45deg);
-		background: var(--blue);
-		flex: none;
-	}
-
-	.co-name {
-		font-size: 15px;
-		font-weight: 600;
-		white-space: nowrap;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		text-decoration: none;
-	}
-
-	.co-name:hover {
-		text-decoration: underline;
-	}
-
-	.fit-big {
-		font-size: 28px;
-		line-height: 1;
-	}
-
-	.fit-gain-row {
-		display: flex;
-		align-items: baseline;
-		gap: 8px;
-	}
-
-	.gain-pill {
-		font-size: 13px;
-		font-weight: 700;
-		padding: 2px 8px;
-		border-radius: 999px;
-		background: var(--line);
-		color: var(--ink);
-	}
-
-	.gain-pill.better {
-		background: var(--olive);
-		color: var(--card);
-	}
-
-	.parts-sub {
-		font-size: 12px;
-		color: var(--muted);
-	}
-
-	.swap-verdict {
-		font-size: 14px;
-		line-height: 1.45;
-	}
-
-	.swap-others {
-		font-size: 13px;
-		color: var(--muted);
-	}
-
-	/* Issue bars */
-	.bars-card {
-		padding: 20px 24px;
-		display: flex;
-		flex-direction: column;
-		gap: 14px;
-	}
-
-	.bar-row {
-		display: grid;
-		grid-template-columns: minmax(120px, 210px) minmax(0, 1fr) 52px;
-		align-items: center;
-		gap: 16px;
-	}
-
-	.bar-name {
-		font-size: 15px;
-		font-weight: 500;
-	}
-
-	.bar-track {
-		height: 14px;
-		border-radius: 7px;
-		background: var(--fill);
-		overflow: hidden;
-	}
-
-	.bar-fill {
-		height: 100%;
-		border-radius: 7px;
-	}
-
-	.bar-val {
-		font-size: 14px;
-		font-weight: 600;
-		text-align: right;
-		font-variant-numeric: tabular-nums;
-	}
-
-	/* Products */
-	.products-grid {
-		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
-		gap: 16px;
-	}
-
-	.prod-card {
-		padding: 20px;
-		display: flex;
-		flex-direction: column;
-		gap: 16px;
-	}
-
-	.prod-head {
-		display: flex;
-		flex-direction: column;
-		gap: 2px;
-	}
-
-	.prod-head h3 {
-		font-size: 18px;
-		font-weight: 600;
-	}
-
-	.prod-usage {
-		font-size: 13px;
-		color: var(--muted);
-	}
-
-	.chain-row {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 6px;
-	}
-
-	.chain-node {
-		display: flex;
-		align-items: center;
-		gap: 6px;
-	}
-
-	.chain-pill {
-		font-size: 13px;
-		font-weight: 500;
-		padding: 4px 10px;
-		border-radius: 999px;
-		background: var(--fill);
-		text-decoration: none;
-	}
-
-	.chain-pill:hover {
-		background: var(--selected-soft);
-		color: var(--ink);
-	}
-
-	.inc-block {
-		display: flex;
-		flex-direction: column;
-		gap: 10px;
-	}
-
-	.no-inc {
-		font-size: 14px;
-		color: var(--muted);
-	}
-
-	.inc-row {
-		display: flex;
-		flex-direction: column;
-		gap: 4px;
-		padding-bottom: 10px;
-		border-bottom: 1px solid var(--fill);
-	}
-
-	.inc-row:last-child {
-		border-bottom: none;
-		padding-bottom: 0;
-	}
-
-	.inc-title {
-		font-size: 14px;
-		font-weight: 500;
-		line-height: 1.35;
-	}
-
-	.inc-meta {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 8px;
-		font-size: 12px;
-		color: var(--muted);
-	}
-
-	.src-link {
-		font-weight: 600;
-	}
-
-	.unmatched-line {
-		font-size: 14px;
-		color: var(--muted);
-	}
-
-	.unmatched-line strong {
-		color: var(--ink);
-	}
-
-	/* Methods */
+	/* 6. Methods */
 	.methods-sec {
 		border-top: 1px solid var(--line);
 		padding-top: 28px;
@@ -1324,15 +1691,5 @@
 		padding: 0;
 		color: var(--ink);
 		text-decoration: underline;
-	}
-
-	@media (max-width: 600px) {
-		.swap-compare {
-			grid-template-columns: 1fr;
-		}
-		.swap-arrow {
-			transform: rotate(90deg);
-			justify-self: center;
-		}
 	}
 </style>

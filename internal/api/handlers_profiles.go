@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ostenloo/corpoethics/internal/db"
+	"github.com/ostenloo/corpoethics/internal/quiz"
 	"github.com/ostenloo/corpoethics/internal/sources/rollcall"
 )
 
@@ -22,12 +23,16 @@ import (
 // items (spec 7), so a profile is allowed a comfortable multiple of that and no more.
 const maxProfileItems = 100
 
-// profileRequest is the quiz submission (supports both v3 quiz answers and legacy v1/v2 weights).
+// profileRequest is the quiz submission (supports v4 quiz, legacy v3 quiz, and v1/v2 weights).
 type profileRequest struct {
+	QuizVersion       *int16             `json:"quiz_version"`
 	Mode              *string            `json:"mode"`
 	Length            *string            `json:"length"`
 	ValuesAnswers     map[string]int     `json:"values_answers"`
+	ValuesTop         []string           `json:"values_top"`
+	ValuesCases       map[string]string  `json:"values_cases"`
 	PoliticsAnswers   map[string]any     `json:"politics_answers"`
+	QuizSeed          *int               `json:"quiz_seed"`
 	FitPoliticsWeight *float64           `json:"fit_politics_weight"`
 	IssueWeights      map[string]float64 `json:"issue_weights"`
 	PoliticalPrefs    *db.PoliticalPrefs `json:"political_prefs"`
@@ -104,6 +109,56 @@ func (s *Server) deriveIssueWeights(valuesAnswers map[string]int) (map[string]fl
 	return out, nil
 }
 
+// deriveV4IssueWeights validates v4 values_answers ({issue_code: 0|1|2}) against
+// known & available issues and computes weights using quiz.DeriveV4Weights (spec v7 §3.5, §5.3).
+func (s *Server) deriveV4IssueWeights(ctx context.Context, valuesAnswers map[string]int, top []string) (map[string]float64, error) {
+	known := map[string]bool{}
+	for _, code := range s.seeds.IssueCodes() {
+		known[code] = true
+	}
+	availRows, err := s.availableQuizIssues(ctx)
+	if err != nil {
+		return nil, err
+	}
+	availSet := map[string]bool{}
+	for _, r := range availRows {
+		if r.Available {
+			availSet[r.IssueCode] = true
+		}
+	}
+	for code := range valuesAnswers {
+		if !known[code] {
+			return nil, fmt.Errorf("unknown issue code %q", code)
+		}
+		if len(availRows) > 0 && !availSet[code] {
+			return nil, fmt.Errorf("issue %q is not currently available", code)
+		}
+	}
+	return quiz.DeriveV4Weights(valuesAnswers, top)
+}
+
+// validateV4PoliticsAnswers validates {bill_id: "yea"|"nay"|"unsure"} and returns a string map.
+func (s *Server) validateV4PoliticsAnswers(ans map[string]any) (map[string]string, error) {
+	bills := s.seeds.QuizBillByID()
+	out := make(map[string]string, len(ans))
+	for id, raw := range ans {
+		if _, ok := bills[id]; !ok {
+			return nil, fmt.Errorf("unknown bill id %q", id)
+		}
+		str, ok := raw.(string)
+		if !ok {
+			return nil, fmt.Errorf("bill answer for %q must be a string (yea|nay|unsure)", id)
+		}
+		switch str {
+		case "yea", "nay", "unsure":
+			out[id] = str
+		default:
+			return nil, fmt.Errorf("invalid bill answer %q for %q (want yea|nay|unsure)", str, id)
+		}
+	}
+	return out, nil
+}
+
 // handleCreateProfile creates a profile, returns a one-time edit_token, and resolves
 // its items (POST /v1/profiles).
 func (s *Server) handleCreateProfile(w http.ResponseWriter, r *http.Request) {
@@ -112,7 +167,12 @@ func (s *Server) handleCreateProfile(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, r, err.Error())
 		return
 	}
-	weights, polPos, mode, length, fitWeight, err := s.prepareNewProfile(req)
+	ctx := r.Context()
+	quizVer := int16(3)
+	if req.QuizVersion != nil {
+		quizVer = *req.QuizVersion
+	}
+	weights, polPos, mode, length, fitWeight, err := s.prepareNewProfile(ctx, req, quizVer)
 	if err != nil {
 		badRequest(w, r, err.Error())
 		return
@@ -123,16 +183,19 @@ func (s *Server) handleCreateProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx := r.Context()
 	profile, err := s.db.InsertProfile(ctx, db.Profile{
+		QuizVersion:       quizVer,
 		IssueWeights:      weights,
 		PoliticalPrefs:    req.PoliticalPrefs,
 		Mode:              mode,
 		Length:            length,
 		ValuesAnswers:     req.ValuesAnswers,
+		ValuesTop:         req.ValuesTop,
+		ValuesCases:       req.ValuesCases,
 		PoliticsAnswers:   req.PoliticsAnswers,
 		PoliticalPosition: polPos,
 		FitPoliticsWeight: fitWeight,
+		QuizSeed:          req.QuizSeed,
 		EditTokenHash:     tokenHash,
 	})
 	if err != nil {
@@ -180,9 +243,17 @@ func (s *Server) handlePatchProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	targetVer := existing.QuizVersion
+	if req.QuizVersion != nil {
+		targetVer = *req.QuizVersion
+	}
 	patch := db.ProfilePatch{
+		QuizVersion:       req.QuizVersion,
 		Mode:              req.Mode,
 		Length:            req.Length,
+		ValuesTop:         req.ValuesTop,
+		ValuesCases:       req.ValuesCases,
+		QuizSeed:          req.QuizSeed,
 		PoliticalPrefs:    req.PoliticalPrefs,
 		FitPoliticsWeight: req.FitPoliticsWeight,
 	}
@@ -203,7 +274,16 @@ func (s *Server) handlePatchProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.ValuesAnswers != nil {
-		derived, err := s.deriveIssueWeights(req.ValuesAnswers)
+		var derived map[string]float64
+		if targetVer >= 4 {
+			top := req.ValuesTop
+			if top == nil {
+				top = existing.ValuesTop
+			}
+			derived, err = s.deriveV4IssueWeights(ctx, req.ValuesAnswers, top)
+		} else {
+			derived, err = s.deriveIssueWeights(req.ValuesAnswers)
+		}
 		if err != nil {
 			badRequest(w, r, err.Error())
 			return
@@ -218,13 +298,24 @@ func (s *Server) handlePatchProfile(w http.ResponseWriter, r *http.Request) {
 		patch.IssueWeights = req.IssueWeights
 	}
 	if req.PoliticsAnswers != nil {
-		if err := s.validatePoliticsAnswers(req.PoliticsAnswers); err != nil {
-			badRequest(w, r, err.Error())
-			return
+		if targetVer >= 4 {
+			billVotes, err := s.validateV4PoliticsAnswers(req.PoliticsAnswers)
+			if err != nil {
+				badRequest(w, r, err.Error())
+				return
+			}
+			pos := rollcall.AxisScores(billVotes, s.seeds.QuizBills)
+			patch.PoliticsAnswers = req.PoliticsAnswers
+			patch.PoliticalPosition = &pos
+		} else {
+			if err := s.validatePoliticsAnswers(req.PoliticsAnswers); err != nil {
+				badRequest(w, r, err.Error())
+				return
+			}
+			pos := rollcall.UserPosition(s.seeds.QuizPoliticsV3.Statements, req.PoliticsAnswers)
+			patch.PoliticsAnswers = req.PoliticsAnswers
+			patch.PoliticalPosition = &pos
 		}
-		pos := rollcall.UserPosition(s.seeds.QuizPolitics.Statements, req.PoliticsAnswers)
-		patch.PoliticsAnswers = req.PoliticsAnswers
-		patch.PoliticalPosition = &pos
 	}
 	if len(req.Items) > maxProfileItems {
 		badRequest(w, r, fmt.Sprintf("a profile holds at most %d items", maxProfileItems))
@@ -358,7 +449,7 @@ func (s *Server) applyItems(ctx context.Context, profileID uuid.UUID, items []it
 	return out, nil
 }
 
-func (s *Server) prepareNewProfile(req profileRequest) (
+func (s *Server) prepareNewProfile(ctx context.Context, req profileRequest, quizVer int16) (
 	weights map[string]float64,
 	polPos *db.PoliticalPosition,
 	mode *string,
@@ -393,7 +484,11 @@ func (s *Server) prepareNewProfile(req profileRequest) (
 	}
 
 	if req.ValuesAnswers != nil {
-		weights, err = s.deriveIssueWeights(req.ValuesAnswers)
+		if quizVer >= 4 {
+			weights, err = s.deriveV4IssueWeights(ctx, req.ValuesAnswers, req.ValuesTop)
+		} else {
+			weights, err = s.deriveIssueWeights(req.ValuesAnswers)
+		}
 		if err != nil {
 			return nil, nil, nil, nil, 0, err
 		}
@@ -409,11 +504,20 @@ func (s *Server) prepareNewProfile(req profileRequest) (
 	}
 
 	if req.PoliticsAnswers != nil {
-		if err = s.validatePoliticsAnswers(req.PoliticsAnswers); err != nil {
-			return nil, nil, nil, nil, 0, err
+		if quizVer >= 4 {
+			billVotes, err := s.validateV4PoliticsAnswers(req.PoliticsAnswers)
+			if err != nil {
+				return nil, nil, nil, nil, 0, err
+			}
+			pos := rollcall.AxisScores(billVotes, s.seeds.QuizBills)
+			polPos = &pos
+		} else {
+			if err = s.validatePoliticsAnswers(req.PoliticsAnswers); err != nil {
+				return nil, nil, nil, nil, 0, err
+			}
+			pos := rollcall.UserPosition(s.seeds.QuizPoliticsV3.Statements, req.PoliticsAnswers)
+			polPos = &pos
 		}
-		pos := rollcall.UserPosition(s.seeds.QuizPolitics.Statements, req.PoliticsAnswers)
-		polPos = &pos
 	}
 
 	// Default fit_politics_weight by mode.

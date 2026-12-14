@@ -65,6 +65,7 @@ func commands() []command {
 		{"llm", "ce llm pause|resume|status|estimate|run <task>", "Control and run phase-2 LLM jobs.", true, cmdLLM},
 		{"extract", "ce extract fetch|run ...", "Fetch text sources (agency_pr, wikipedia) and extract verified incidents.", true, cmdExtract},
 		{"politics", "ce politics review|positions", "Review political statements or recompute company political positions.", true, cmdPolitics},
+		{"quiz", "ce quiz gate|cases ...", "Run the v7 quiz issue gate, check curated cases, or suggest candidate cases.", true, cmdQuiz},
 		{"featured", "ce featured", "Rebuild the cached home-page featured ownership chains.", true, cmdFeatured},
 		{"sources", "ce sources [progress]", "List adapters, stale manual sources, or resumable walk progress.", false, cmdSources},
 	}

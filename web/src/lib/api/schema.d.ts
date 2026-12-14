@@ -122,10 +122,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Quiz questions, political statements and available modes
-         * @description Returns the fixed values questions (filtered to issues with good coverage),
-         *     the political roll-call statements (when the rollcall source is active), and
-         *     the available quiz modes and question counts per length.
+         * Quiz issues with curated case cards, bill votes, and available modes
+         * @description Returns the v4 quiz definition: gated values issues (each paired with a
+         *     seed-selected active case card), real congressional bills (when rollcall is
+         *     active), and available modes and counts per length.
          */
         get: operations["getQuiz"];
         put?: never;
@@ -1008,6 +1008,7 @@ export interface components {
             positive_signals?: components["schemas"]["Rating"][];
         };
         ProfileRequest: {
+            quiz_version?: number | null;
             /** @enum {string|null} */
             mode?: "values" | "politics" | "both" | null;
             /** @enum {string|null} */
@@ -1015,9 +1016,14 @@ export interface components {
             values_answers?: {
                 [key: string]: number;
             } | null;
-            politics_answers?: {
-                [key: string]: number | "skip";
+            values_top?: string[] | null;
+            values_cases?: {
+                [key: string]: string;
             } | null;
+            politics_answers?: {
+                [key: string]: number | ("skip" | "yea" | "nay" | "unsure");
+            } | null;
+            quiz_seed?: number | null;
             fit_politics_weight?: number | null;
             issue_weights?: {
                 [key: string]: number;
@@ -1047,6 +1053,7 @@ export interface components {
             created_at?: string;
             /** Format: date-time */
             updated_at?: string;
+            quiz_version?: number;
             /** @enum {string|null} */
             mode?: "values" | "politics" | "both" | null;
             /** @enum {string|null} */
@@ -1054,9 +1061,14 @@ export interface components {
             values_answers?: {
                 [key: string]: number;
             } | null;
+            values_top?: string[] | null;
+            values_cases?: {
+                [key: string]: string;
+            } | null;
             politics_answers?: {
                 [key: string]: unknown;
             } | null;
+            quiz_seed?: number | null;
             political_position?: components["schemas"]["PoliticalPosition"];
             fit_politics_weight: number;
             issue_weights: {
@@ -1082,32 +1094,45 @@ export interface components {
                 candidates?: components["schemas"]["Candidate"][];
             }[];
         };
-        QuizValueQuestion: {
+        QuizCase: {
             id: string;
-            issue_code: string;
-            text: string;
-            lists: ("short" | "medium" | "long")[];
+            headline: string;
+            status_label: string;
+            source_url: string;
+            /** @enum {string} */
+            kind: "incident" | "metric";
         };
-        QuizPoliticsStatement: {
+        QuizIssue: {
+            issue_code: string;
+            label: string;
+            plain: string;
+            rank: number;
+            lists: ("short" | "medium" | "long")[];
+            case: components["schemas"]["QuizCase"];
+        };
+        QuizBill: {
             id: string;
+            title: string;
+            plain: string;
+            topic: string;
             /** @enum {string} */
             axis: "economy" | "choices";
-            /** @enum {integer} */
-            direction: -1 | 1;
-            text: string;
             lists: ("short" | "medium" | "long")[];
         };
         QuizResponse: components["schemas"]["Envelope"] & {
+            quiz_version: number;
+            seed?: number;
             modes: ("values" | "politics" | "both")[];
             values: {
-                questions: components["schemas"]["QuizValueQuestion"][];
+                available: boolean;
+                issues: components["schemas"]["QuizIssue"][];
                 counts: {
                     [key: string]: number;
                 };
             };
             politics: {
                 available: boolean;
-                statements: components["schemas"]["QuizPoliticsStatement"][];
+                bills: components["schemas"]["QuizBill"][];
                 counts: {
                     [key: string]: number;
                 };
@@ -1251,6 +1276,75 @@ export interface components {
             unmatched: string[];
             by_balance: {
                 [key: string]: components["schemas"]["BalanceStepResult"];
+            };
+            mirror?: {
+                quiz_version?: number;
+                values_base?: {
+                    matched_products: number;
+                    total_products: number;
+                };
+                ownership_groups?: {
+                    /** Format: uuid */
+                    parent_id: string;
+                    parent_slug?: string;
+                    parent_name: string;
+                    products: components["schemas"]["ProductReport"][];
+                }[];
+                your_values?: {
+                    issue_code: string;
+                    label: string;
+                    plain?: string;
+                    weight: number;
+                    answer_label: string;
+                    is_top?: boolean;
+                    case_id?: string;
+                    headline?: string;
+                    status_label?: string;
+                    source_url?: string;
+                }[];
+                on_record?: {
+                    /** Format: uuid */
+                    parent_id: string;
+                    parent_slug?: string;
+                    parent_name: string;
+                    products: string[];
+                    issue_code: string;
+                    issue_label: string;
+                    record_count: number;
+                    has_metric?: boolean;
+                    display_score?: number | null;
+                    top_incident?: components["schemas"]["ReportIncidentChip"];
+                    reader_weight: number;
+                }[];
+                no_records_parents?: {
+                    /** Format: uuid */
+                    entity_id: string;
+                    slug?: string;
+                    name: string;
+                    products: string[];
+                }[];
+                gaps?: string[];
+                bill_breakdowns?: {
+                    /** Format: uuid */
+                    entity_id: string;
+                    slug?: string;
+                    name: string;
+                    bills: {
+                        bill_id: string;
+                        bill_title: string;
+                        your_vote: string;
+                        yea_pct: number;
+                        yea_usd: number;
+                        nay_usd: number;
+                    }[];
+                }[];
+                checked_sources?: {
+                    [key: string]: {
+                        name: string;
+                        attribution: string;
+                        url: string;
+                    }[];
+                };
             };
         };
         AlignmentMap: components["schemas"]["Envelope"] & {
@@ -1603,7 +1697,9 @@ export interface operations {
     };
     getQuiz: {
         parameters: {
-            query?: never;
+            query?: {
+                seed?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;

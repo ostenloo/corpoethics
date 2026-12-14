@@ -16,12 +16,16 @@ import (
 
 // Seeds is everything in seed/.
 type Seeds struct {
-	Issues       []IssueGroup
-	Sources      []SourceSeed
-	Categories   []CategorySeed
-	NAICS        map[string]NAICSEntry
-	QuizValues   []QuizValueQuestion
-	QuizPolitics QuizPoliticsSeed
+	Issues         []IssueGroup
+	Sources        []SourceSeed
+	Categories     []CategorySeed
+	NAICS          map[string]NAICSEntry
+	QuizValues     []QuizValueQuestion
+	QuizPolitics   QuizPoliticsSeed
+	QuizPoliticsV3 QuizPoliticsSeed
+	QuizIssues     []QuizIssueCopy
+	QuizCases      []QuizCase
+	QuizBills      []QuizBill
 }
 
 // IssueGroup is a top-level issue group and its issues.

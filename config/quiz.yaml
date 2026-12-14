@@ -1,0 +1,14 @@
+# Quiz v7 availability gate and report feature flags (docs/spec-v7.md).
+values_gate:
+  min_parents_with_any: 100        # with_any in the consumer coverage report
+  min_distinct_scores: 15
+  max_conflicting_chain_share: 0.15  # conflicting_chain_records / evidence records for the issue
+  include_metric_only_issues: true
+
+lengths:
+  short:  { max_issues: 5 }
+  medium: { max_issues: 8 }
+  long:   { max_issues: 12 }
+
+report:
+  enable_alternatives: false       # spec v7 §6.2: keep category peers code behind flag set to off

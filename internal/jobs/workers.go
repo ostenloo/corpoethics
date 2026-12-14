@@ -13,6 +13,7 @@ import (
 	"github.com/ostenloo/corpoethics/internal/db"
 	"github.com/ostenloo/corpoethics/internal/dedupe"
 	"github.com/ostenloo/corpoethics/internal/graph"
+	"github.com/ostenloo/corpoethics/internal/quiz"
 	"github.com/ostenloo/corpoethics/internal/resolve"
 	"github.com/ostenloo/corpoethics/internal/score"
 	"github.com/ostenloo/corpoethics/internal/seed"
@@ -48,6 +49,7 @@ func Register(w *river.Workers, d Deps) {
 	river.AddWorker(w, &cleanupProfilesWorker{d: d})
 	river.AddWorker(w, &politicsPositionsWorker{d: d})
 	river.AddWorker(w, &featuredChainsWorker{d: d})
+	river.AddWorker(w, &quizGateWorker{d: d})
 }
 
 // ingestWorker runs one source, then enqueues the stages that depend on it:
@@ -266,6 +268,11 @@ func (w *politicsPositionsWorker) Work(ctx context.Context, job *river.Job[Polit
 	if cur%2 != 0 {
 		cur++
 	}
+	if len(w.d.Seeds.QuizBills) > 0 {
+		_, err := rollcall.ComputeCompanyPositionsFromBills(ctx, w.d.DB, w.d.Seeds.QuizBills,
+			cur-2, cur, rollcall.DefaultMaxSDFromEnv(), w.d.Log)
+		return err
+	}
 	_, err := rollcall.ComputeCompanyPositions(ctx, w.d.DB, w.d.Seeds.QuizPolitics.Statements,
 		cur-2, cur, rollcall.DefaultMaxSDFromEnv(), w.d.Log)
 	return err
@@ -282,6 +289,43 @@ func (w *featuredChainsWorker) Work(ctx context.Context, job *river.Job[Featured
 		return err
 	}
 	w.d.Log.Info("featured chains rebuilt", "count", len(chains))
+	return nil
+}
+
+type quizGateWorker struct {
+	river.WorkerDefaults[QuizGateArgs]
+	d Deps
+}
+
+func (w *quizGateWorker) Work(ctx context.Context, job *river.Job[QuizGateArgs]) error {
+	if w.d.Seeds == nil {
+		return nil
+	}
+	qcfg, err := quiz.LoadConfig("config/quiz.yaml")
+	if err != nil {
+		qcfg = quiz.DefaultConfig()
+	}
+	checks, err := quiz.CheckCases(ctx, w.d.DB, w.d.Seeds.QuizCases, time.Now().UTC())
+	if err != nil {
+		return err
+	}
+	for _, ch := range checks {
+		if !ch.Active {
+			w.d.Log.Warn("quiz case inactive", "case_id", ch.Case.ID,
+				"issue", ch.Case.IssueCode, "reason", ch.Reason)
+		}
+	}
+	decs, err := quiz.RunGate(ctx, w.d.DB, w.d.Seeds, qcfg, false)
+	if err != nil {
+		return err
+	}
+	avail := 0
+	for _, d := range decs {
+		if d.Available {
+			avail++
+		}
+	}
+	w.d.Log.Info("quiz issue availability gate updated", "available", avail, "total", len(decs))
 	return nil
 }
 

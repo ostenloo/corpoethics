@@ -24,6 +24,7 @@ import (
 	"github.com/ostenloo/corpoethics/internal/config"
 	"github.com/ostenloo/corpoethics/internal/db"
 	"github.com/ostenloo/corpoethics/internal/narrative"
+	"github.com/ostenloo/corpoethics/internal/quiz"
 	"github.com/ostenloo/corpoethics/internal/resolve"
 	"github.com/ostenloo/corpoethics/internal/score"
 	"github.com/ostenloo/corpoethics/internal/seed"
@@ -37,10 +38,14 @@ type Server struct {
 	db        *db.DB
 	cfg       *config.Config
 	scoring   *score.Config
+	quizCfg   *quiz.Config
 	seeds     *seed.Seeds
 	resolver  *resolve.Resolver
 	narrative *narrative.Config
 	log       *slog.Logger
+
+	availMu              sync.RWMutex
+	lastGoodAvailability []db.QuizIssueAvailability
 
 	limiters          *ipLimiter
 	editTokenLimiters *ipLimiter
@@ -52,19 +57,28 @@ type Server struct {
 
 // Options configure a server.
 type Options struct {
-	DB        *db.DB
-	Config    *config.Config
-	Scoring   *score.Config
-	Seeds     *seed.Seeds
-	Narrative *narrative.Config
-	Log       *slog.Logger
-	Enqueue   func(ctx context.Context, sourceName string) error
+	DB         *db.DB
+	Config     *config.Config
+	Scoring    *score.Config
+	QuizConfig *quiz.Config
+	Seeds      *seed.Seeds
+	Narrative  *narrative.Config
+	Log        *slog.Logger
+	Enqueue    func(ctx context.Context, sourceName string) error
 }
 
 // New builds the server and its router.
 func New(o Options) *Server {
+	qcfg := o.QuizConfig
+	if qcfg == nil {
+		if loaded, err := quiz.LoadConfig("config/quiz.yaml"); err == nil {
+			qcfg = loaded
+		} else {
+			qcfg = quiz.DefaultConfig()
+		}
+	}
 	s := &Server{
-		db: o.DB, cfg: o.Config, scoring: o.Scoring, seeds: o.Seeds,
+		db: o.DB, cfg: o.Config, scoring: o.Scoring, quizCfg: qcfg, seeds: o.Seeds,
 		narrative: o.Narrative, log: o.Log,
 		resolver:          &resolve.Resolver{DB: o.DB, Cfg: o.Scoring, Seeds: o.Seeds},
 		limiters:          newIPLimiter(o.Config.RateLimitRPM),

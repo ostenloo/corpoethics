@@ -2,15 +2,17 @@
 INSERT INTO profiles (
   issue_weights, political_prefs,
   mode, length, values_answers, politics_answers, political_position,
-  fit_politics_weight, edit_token_hash
+  fit_politics_weight, edit_token_hash,
+  quiz_version, values_top, values_cases, quiz_seed
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
 RETURNING id, created_at, updated_at;
 
 -- name: GetProfile
 SELECT id, created_at, updated_at, issue_weights, political_prefs,
        mode, length, values_answers, politics_answers, political_position,
-       fit_politics_weight, edit_token_hash
+       fit_politics_weight, edit_token_hash,
+       quiz_version, values_top, values_cases, quiz_seed
 FROM profiles WHERE id = $1;
 
 -- name: UpdateProfile
@@ -23,6 +25,10 @@ UPDATE profiles SET
   politics_answers    = coalesce($7, politics_answers),
   political_position  = coalesce($8, political_position),
   fit_politics_weight = coalesce($9, fit_politics_weight),
+  quiz_version        = coalesce($10, quiz_version),
+  values_top          = coalesce($11, values_top),
+  values_cases        = coalesce($12, values_cases),
+  quiz_seed           = coalesce($13, quiz_seed),
   updated_at          = now()
 WHERE id = $1;
 

@@ -1,0 +1,7 @@
+# Curated, human-verified case pool for the v7 Values quiz (docs/spec-v7.md §3.2).
+# Every case must be verified by a human (verified_by + verified_on within 12 months)
+# and pass `ce quiz cases check` against the live database before it becomes active.
+#
+# Run `ce quiz cases suggest --issue <code>` to find candidates, or review drafted
+# candidates in seed/quiz_cases.draft.yaml.
+cases: []

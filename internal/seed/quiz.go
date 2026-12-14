@@ -77,7 +77,7 @@ func (s *Seeds) loadQuiz(dir string) error {
 			return err
 		}
 	}
-	return nil
+	return s.loadQuizV7(dir)
 }
 
 // validateQuiz enforces the spec v3 loader rules:
@@ -159,7 +159,10 @@ func (s *Seeds) validateQuiz() error {
 		}
 	}
 
-	return ValidatePoliticsBalance(s.QuizPolitics.Statements)
+	if err := ValidatePoliticsBalance(s.QuizPolitics.Statements); err != nil {
+		return err
+	}
+	return s.validateQuizV7()
 }
 
 // ValidatePoliticsBalance checks the spec v3 balance rules across all three lists.
