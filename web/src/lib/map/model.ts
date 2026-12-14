@@ -34,7 +34,7 @@ export interface View {
 	panY: number;
 }
 
-export const MIN_ZOOM = 0.1;
+export const MIN_ZOOM = 0.05;
 export const FIT_VIEW: View = { zoom: 1, panX: 0, panY: 0 };
 
 /**
@@ -42,10 +42,10 @@ export const FIT_VIEW: View = { zoom: 1, panX: 0, panY: 0 };
  *
  * Supersedes a geometric x0.7 step, which read 143%, 204%, 291%, 416% and then a
  * partial clamped step at each end. The buttons snap to the next rung rather than
- * multiplying, so a pinch to 237% still steps to 200% or 300%. 1000% is exactly
+ * multiplying, so a pinch to 237% still steps to 200% or 300%. 2000% is exactly
  * MIN_ZOOM; the widest view is data-dependent and gets a rung of its own.
  */
-export const ZOOM_PCTS = [25, 50, 75, 100, 150, 200, 300, 500, 750, 1000];
+export const ZOOM_PCTS = [25, 50, 75, 100, 150, 200, 300, 500, 750, 1000, 1500, 2000];
 const FULL: Bounds = { x0: -100, x1: 100, y0: -100, y1: 100 };
 
 function percentile(sorted: number[], p: number): number {
