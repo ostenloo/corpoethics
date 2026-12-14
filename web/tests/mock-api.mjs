@@ -750,7 +750,7 @@ const server = http.createServer(async (req, res) => {
 					scope: 'group',
 					window: u.searchParams.get('window') || 'all',
 					sort: u.searchParams.get('sort') || 'newest',
-					incidents: list,
+					incidents: list.filter((i) => !u.searchParams.has('year') || i.announced_on.startsWith(u.searchParams.get('year'))),
 					next_cursor: null,
 					total: list.length,
 					total_all: all.length,

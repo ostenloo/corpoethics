@@ -297,12 +297,10 @@ test.describe('Corpoethics v3 quiz, report, map & redesign', () => {
 		await expect(page.getByText(/Not enough data/i)).toHaveCount(0);
 		await expect(record.getByText(/Animal welfare/i)).toHaveCount(0);
 
-		// Incidents: plain titles, similar rows collapse, year headers
+		// Incidents: plain titles, individual rows, year headers
 		const incidents = page.locator('#incidents');
-		await expect(incidents.getByText('3 of 3 loaded')).toBeVisible();
+		await expect(incidents.getByText('3 incidents', { exact: true })).toBeVisible();
 		await expect(incidents.getByText('Cleanup order at a fuel station')).toBeVisible();
-		await expect(incidents.getByText('Cleanup order at a rail yard')).toHaveCount(0);
-		await incidents.getByRole('button', { name: '+1 similar at Ridgeway Logistics' }).click();
 		await expect(incidents.getByText('Cleanup order at a rail yard')).toBeVisible();
 		await expect(incidents.getByRole('button', { name: /2026/ })).toHaveAttribute('aria-expanded', 'true');
 
@@ -322,7 +320,7 @@ test.describe('Corpoethics v3 quiz, report, map & redesign', () => {
 
 		// Company filter from an incident row's company chip
 		await incidents.getByRole('button', { name: 'Ridgeway Logistics', exact: true }).first().click();
-		await expect(incidents.getByText('2 of 2 loaded · filtered')).toBeVisible();
+		await expect(incidents.getByText('2 incidents · filtered')).toBeVisible();
 		await expect(incidents.getByRole('button', { name: 'Remove filter Ridgeway Logistics' })).toBeVisible();
 		await expect(page).toHaveURL(/company=33333333/);
 
@@ -355,58 +353,53 @@ test.describe('Corpoethics v3 quiz, report, map & redesign', () => {
 		await expect(publicData.getByText('tri total releases lbs, 2025', { exact: true })).toHaveCount(2);
 		await expect(publicData.getByText(/labor rating, 2025$/)).toHaveCount(2);
 		const incidents = page.locator('#incidents');
-		await expect(incidents.getByText('3 of 3 loaded')).toBeVisible();
+		await expect(incidents.getByText('3 incidents', { exact: true })).toBeVisible();
 		await incidents.getByRole('radio', { name: 'Biggest penalty' }).click();
 		await expect(incidents.getByText('Largest penalties first')).toBeVisible();
 		expect(pageErrors).toEqual([]);
 	});
 
-	test('similar incidents load only on scroll or an explicit request', async ({ page }) => {
+	test('incident years open independently and load more only on request', async ({ page }) => {
 		await page.goto('/e/halvard-group');
-		const offsets: number[] = [];
+		const requests: string[] = [];
 		await page.route('**/incidents?*', async (route) => {
 			const params = new URL(route.request().url()).searchParams;
+			const year = params.get('year') ?? '2026';
 			const offset = Number(params.get('cursor') ?? 0);
-			offsets.push(offset);
-			const response = await route.fetch();
-			const data = await response.json();
+			const limit = Number(params.get('limit'));
+			requests.push([year, offset, limit].join('/'));
+			const data = await (await route.fetch()).json();
 			const sample = data.incidents[0];
-			const incidents = Array.from({ length: Math.min(20, 61 - offset) }, (_, i) => {
-				const id = String(offset + i + 1);
-				return { ...sample, id, group_key: offset < 40 ? sample.group_key : id };
-			});
-			await route.fulfill({
-				json: {
-					...data,
-					incidents,
-					total: 61,
-					total_all: 61,
-					year_counts: [{ year: 2026, count: 61 }],
-					next_cursor: offset + 20 < 61 ? String(offset + 20) : null
-				}
-			});
+			const count = year === '2026' ? 256 : 31;
+			const incidents = Array.from({ length: Math.min(limit, count - offset) }, (_, i) => ({
+				...sample, id: year + '-' + (offset + i), announced_on: year + '-03-01'
+			}));
+			await route.fulfill({ json: {
+				...data, incidents, total: 287, total_all: 287,
+				year_counts: [{ year: 2026, count: 256 }, { year: 2025, count: 31 }],
+				next_cursor: offset + limit < count ? String(offset + limit) : null
+			} });
 		});
 
 		const section = page.locator('#incidents');
 		await section.getByRole('radio', { name: 'All years' }).click();
-		const box = section.getByRole('region', { name: 'Incident list, scrolls' });
-		const more = section.getByRole('button', { name: 'Load more incidents' });
-		await expect(section.getByText('20 of 61 loaded')).toBeVisible();
-		await expect(box.locator('.inc-row')).toHaveCount(20);
-		await expect(more).toHaveCount(0);
-		await box.evaluate((el) => el.scrollTop = el.scrollHeight);
-		await expect(section.getByText('40 of 61 loaded')).toBeVisible();
-		await box.getByRole('button', { name: 'Hide similar' }).click();
-		await expect(box.getByRole('button', { name: '+39 similar at Ridgeway Logistics' })).toBeVisible();
-		await expect(more).toBeVisible();
-		expect(offsets).toEqual([0, 20]);
-		await more.click();
-		await expect(section.getByText('60 of 61 loaded')).toBeVisible();
-		await expect(more).toHaveCount(0);
-		await box.evaluate((el) => el.scrollTop = el.scrollHeight);
-		await expect(section.getByText('61 of 61 loaded')).toBeVisible();
-		expect(offsets).toEqual([0, 20, 40, 60]);
-		await expect(more).toHaveCount(0);
+		const newest = section.getByRole('button', { name: /2026.*256 incidents/ });
+		const older = section.getByRole('button', { name: /2025.*31 incidents/ });
+		await expect(newest).toHaveAttribute('aria-expanded', 'true');
+		await expect(older).toHaveAttribute('aria-expanded', 'false');
+		await expect(section.locator('.inc-row')).toHaveCount(10);
+		await older.click();
+		await expect(section.locator('.inc-row')).toHaveCount(20);
+		await newest.click();
+		await section.getByRole('button', { name: 'Show 20 more' }).click();
+		await expect(section.locator('.inc-row')).toHaveCount(30);
+		await section.getByRole('button', { name: 'Show 1 more' }).click();
+		await expect(section.locator('.inc-row')).toHaveCount(31);
+		await older.click();
+		await older.click();
+		await expect(section.locator('.inc-row')).toHaveCount(31);
+		await expect(section.getByRole('button', { name: /Show .* more/ })).toHaveCount(0);
+		expect(requests).toEqual(['2026/0/10', '2025/0/10', '2025/10/20', '2025/30/20']);
 	});
 
 	test('company page links to the public alignment map, not the reader\'s own report', async ({

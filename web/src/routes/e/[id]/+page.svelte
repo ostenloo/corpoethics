@@ -221,37 +221,41 @@
 	let windowSel = $state<'10y' | 'all'>('10y');
 	let sortSel = $state<'newest' | 'penalty'>('newest');
 
-	let incidents = $state<Incident[]>([]);
-	let nextCursor = $state<string | null>(null);
-	let total = $state(0);
-	let totalAll = $state(0);
-	let yearCounts = $state<YearCount[]>([]);
-	let loading = $state(false);
-	// What kind of load is in flight: a filter change replaces the list, a page appends.
-	let loadKind = $state<'reset' | 'more'>('reset');
-	// The busy indicator only appears once a load has run long enough to notice, so a
-	// fast response swaps the rows with no flash at all.
-	let showBusy = $state(false);
-	// The box's height while a filter change is in flight. Pinning it keeps the hidden
-	// empty-state and the outgoing rows from resizing the box before the new rows land.
-	let pinnedHeight = $state<number | null>(null);
-	let loadError = $state('');
-	let shutYears = $state<Record<string, boolean>>({});
-	let openGroups = $state<Record<string, boolean>>({});
-	let openRows = $state<Record<string, boolean>>({});
+	type IncidentList = {
+		year?: number;
+		count: number;
+		rows: Incident[];
+		cursor: string | null;
+		open: boolean;
+		loading: boolean;
+		failed: boolean;
+	};
 
-	let listBox = $state<HTMLDivElement | null>(null);
-	let sentinel = $state<HTMLDivElement | null>(null);
-	let endVisible = $state(false);
-	let previousScrollTop = 0;
+	let lists = $state<IncidentList[]>([]);
+	let total = $state(0);
+	let loading = $state(false);
+	let loadError = $state(false);
+	let openRows = $state<Record<string, boolean>>({});
 	let requestSeq = 0;
 
-	// Keep a full page of similar incidents browsable without fetching more.
-	function initialGroups(rows: Incident[], cursor: string | null): Record<string, boolean> {
-		const key = rows[0]?.group_key;
-		return cursor && key && rows.length > 1 && rows.every((row) => row.group_key === key)
-			? { [key]: true }
-			: {};
+	// The initial newest page may span multiple years. A cursor is reusable
+	// within the first year only when that entire page belongs to it.
+	function setResults(rows: Incident[], cursor: string | null, counts: YearCount[], count: number) {
+		total = count;
+		openRows = {};
+		const initial = { rows, cursor, count, open: true, loading: false, failed: false };
+		if (sortSel === 'penalty') {
+			lists = count ? [initial] : [];
+			return;
+		}
+		lists = counts.map(({ year, count }, index) => {
+			const first = index === 0;
+			return {
+				...initial, year, count, open: first,
+				rows: first ? rows.slice(0, count) : [],
+				cursor: first && count > rows.length ? cursor : null
+			};
+		});
 	}
 
 	function companyName(id: string): string {
@@ -259,32 +263,27 @@
 		return companies.find((c) => c.id === id)?.name || 'this company';
 	}
 
-	// Server data in, client state reset: on first load and on navigation to another
-	// company.
+	function resetIncidents(d: PageData) {
+		issueFilter = d.filters.issue;
+		companyFilter = d.filters.company
+			? { id: d.filters.company, name: companyName(d.filters.company) }
+			: null;
+		windowSel = d.filters.window;
+		sortSel = d.filters.sort;
+		setResults(d.incidents, d.incNextCursor, d.yearCounts, d.incTotal);
+		loadError = false;
+		loading = false;
+		requestSeq++;
+	}
+
+	// Render the first page on the server too, then reset on client navigation.
+	let currentData = untrack(() => data);
+	resetIncidents(currentData);
 	$effect(() => {
-		const d = data;
-		untrack(() => {
-			issueFilter = d.filters.issue;
-			companyFilter = d.filters.company
-				? { id: d.filters.company, name: companyName(d.filters.company) }
-				: null;
-			windowSel = d.filters.window;
-			sortSel = d.filters.sort;
-			incidents = d.incidents;
-			nextCursor = d.incNextCursor;
-			total = d.incTotal;
-			totalAll = d.incTotalAll;
-			yearCounts = d.yearCounts;
-			shutYears = {};
-			openGroups = initialGroups(incidents, nextCursor);
-			previousScrollTop = 0;
-			listBox?.scrollTo({ top: 0 });
-			openRows = {};
-			loadError = '';
-			loading = false;
-			pinnedHeight = null;
-			requestSeq++;
-		});
+		if (data !== currentData) {
+			currentData = data;
+			untrack(() => resetIncidents(currentData));
+		}
 	});
 
 	function syncURL() {
@@ -304,71 +303,61 @@
 		}
 	}
 
-	async function fetchPage(reset: boolean) {
-		if (!reset && (!nextCursor || loading)) return;
-		const seq = reset ? ++requestSeq : requestSeq;
-		if (reset && listBox) pinnedHeight = listBox.offsetHeight;
-		loadKind = reset ? 'reset' : 'more';
-		loading = true;
-		loadError = '';
+	async function fetchPage(list?: IncidentList) {
+		if (list?.loading) return;
+		const seq = list ? requestSeq : ++requestSeq;
+		if (list) {
+			list.loading = true;
+			list.failed = false;
+		} else {
+			loading = true;
+			loadError = false;
+		}
 		try {
-			const api = createBrowserApi();
-			const res = await api.GET('/v1/entities/{id}/incidents', {
+			const res = await createBrowserApi().GET('/v1/entities/{id}/incidents', {
 				params: {
 					path: { id: entity.id },
 					query: {
 						scope: 'group',
 						window: windowSel,
 						sort: sortSel,
-						limit: 20,
+						limit: sortSel === 'newest' && !list?.cursor ? 10 : 20,
 						...(issueFilter ? { issue: issueFilter } : {}),
 						...(companyFilter ? { company: companyFilter.id } : {}),
-						...(!reset && nextCursor ? { cursor: nextCursor } : {})
+						...(list?.year ? { year: list.year } : {}),
+						...(list?.cursor ? { cursor: list.cursor } : {})
 					}
 				}
 			});
-			if (seq !== requestSeq) return; // a newer filter change won
-			if (!res.data) {
-				loadError = 'Could not load incidents. Try again.';
-				return;
-			}
-			const got = res.data.incidents ?? [];
-			if (reset) {
-				incidents = got;
-				shutYears = {};
-				openGroups = initialGroups(got, res.data.next_cursor ?? null);
-				previousScrollTop = 0;
-				listBox?.scrollTo({ top: 0 });
+			if (seq !== requestSeq) return;
+			if (!res.data) throw new Error('Incident request failed');
+			const rows = res.data.incidents ?? [];
+			const cursor = res.data.next_cursor ?? null;
+			if (list) {
+				const seen = new Set(list.rows.map((row) => row.id));
+				list.rows.push(...rows.filter((row) => !seen.has(row.id)));
+				list.cursor = cursor;
 			} else {
-				const seen = new Set(incidents.map((i) => i.id));
-				incidents = [...incidents, ...got.filter((i) => !seen.has(i.id))];
+				setResults(rows, cursor, res.data.year_counts ?? [], res.data.total ?? 0);
 			}
-			nextCursor = res.data.next_cursor ?? null;
-			total = res.data.total ?? total;
-			totalAll = res.data.total_all ?? totalAll;
-			yearCounts = res.data.year_counts ?? yearCounts;
 		} catch {
-			if (seq === requestSeq) loadError = 'Could not load incidents. Try again.';
+			if (seq !== requestSeq) return;
+			if (list) list.failed = true;
+			else loadError = true;
 		} finally {
-			if (seq === requestSeq) {
-				loading = false;
-				pinnedHeight = null;
-			}
+			if (list) list.loading = false;
+			else if (seq === requestSeq) loading = false;
 		}
 	}
 
-	$effect(() => {
-		if (!loading) {
-			showBusy = false;
-			return;
-		}
-		const t = setTimeout(() => (showBusy = true), 250);
-		return () => clearTimeout(t);
-	});
+	function toggleYear(list: IncidentList) {
+		list.open = !list.open;
+		if (list.open && !list.rows.length) fetchPage(list);
+	}
 
 	function applyFilters() {
 		syncURL();
-		fetchPage(true);
+		fetchPage();
 	}
 
 	function pickIssue(code: string) {
@@ -405,66 +394,9 @@
 		tick().then(() => group?.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus());
 	}
 
-	function scrollIncidents(event: Event & { currentTarget: HTMLDivElement }) {
-		const box = event.currentTarget;
-		const down = box.scrollTop > previousScrollTop;
-		previousScrollTop = Math.max(0, box.scrollTop);
-		if (down && !loadError && box.scrollHeight - box.clientHeight - box.scrollTop <= 240) {
-			fetchPage(false);
-		}
-	}
-
-	// A collapsed group can leave no room to scroll. Offer a button at the
-	// end, but never start a request just because the end is visible.
-	$effect(() => {
-		const box = listBox;
-		const end = sentinel;
-		if (!box || !end) return;
-		const io = new IntersectionObserver((entries) => {
-			endVisible = entries[entries.length - 1].isIntersecting;
-		}, { root: box });
-		io.observe(end);
-		return () => io.disconnect();
-	});
-
-	// Rows from the same company, issue and incident type collapse into the first
-	// (newest, or biggest) one, with "+N similar at X" expanding them in place.
-	const grouped = $derived.by(() => {
-		const lead: Record<string, string> = {};
-		const extra: Record<string, number> = {};
-		for (const i of incidents) {
-			const k = i.group_key || i.id;
-			if (!lead[k]) lead[k] = i.id;
-			else extra[k] = (extra[k] ?? 0) + 1;
-		}
-		const visible = incidents.filter((i) => {
-			const k = i.group_key || i.id;
-			return lead[k] === i.id || openGroups[k];
-		});
-		return { lead, extra, visible };
-	});
-
-	const yearCountMap = $derived.by(() => {
-		const m: Record<string, number> = {};
-		for (const y of yearCounts) m[String(y.year)] = y.count;
-		return m;
-	});
-
-	const yearSections = $derived.by(() => {
-		if (sortSel === 'penalty') return [];
-		const out: { year: string; rows: Incident[] }[] = [];
-		for (const i of grouped.visible) {
-			const y = (i.announced_on || '').slice(0, 4);
-			const last = out[out.length - 1];
-			if (last && last.year === y) last.rows.push(i);
-			else out.push({ year: y, rows: [i] });
-		}
-		return out;
-	});
-
 	const filtered = $derived(Boolean(issueFilter || companyFilter));
 	const resultLine = $derived(
-		`${incidents.length.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} loaded${filtered ? ' · filtered' : ''}`
+		`${total.toLocaleString('en-US')} incident${total === 1 ? '' : 's'}${filtered ? ' · filtered' : ''}`
 	);
 
 	function statusChip(status: string): { label: string; cls: string } {
@@ -758,7 +690,7 @@
 	<section id="incidents" class="sec" aria-labelledby="inc-h">
 		<div class="sec-head">
 			<h2 id="inc-h" class="display sec-h2">Incidents</h2>
-			<span class="result-line" aria-live="polite">{resultLine}</span>
+			<span class="result-line" aria-live="polite">{loading || loadError ? '' : resultLine}</span>
 		</div>
 
 		<div id="inc-body" class="inc-body">
@@ -805,13 +737,10 @@
 				</div>
 
 				{#snippet row(i: Incident)}
-					{@const key = i.group_key || i.id}
-					{@const isLead = grouped.lead[key] === i.id}
-					{@const more = isLead ? (grouped.extra[key] ?? 0) : 0}
 					{@const st = statusChip(i.status)}
 					{@const who = i.group_entity}
 					{@const rowOpen = Boolean(openRows[i.id])}
-					<li class="inc-row" class:similar={!isLead}>
+					<li class="inc-row">
 						<span class="inc-month">{formatMonth(i.announced_on, sortSel === 'penalty')}</span>
 						<div class="inc-mid">
 							<div class="inc-title-line">
@@ -838,11 +767,6 @@
 								<button type="button" class="text-btn" aria-expanded={rowOpen} aria-controls="detail-{i.id}" onclick={() => (openRows = { ...openRows, [i.id]: !rowOpen })}>
 									{rowOpen ? 'Less' : 'More'}
 								</button>
-								{#if more > 0}
-									<button type="button" class="similar-btn" aria-expanded={Boolean(openGroups[key])} onclick={() => (openGroups = { ...openGroups, [key]: !openGroups[key] })}>
-										{openGroups[key] ? 'Hide similar' : `+${more} similar at ${who?.name ?? 'this company'}`}
-									</button>
-								{/if}
 							</div>
 						</div>
 						<div class="inc-right">
@@ -852,82 +776,52 @@
 					</li>
 				{/snippet}
 
-				<div class="inc-frame">
-				<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-				<div
-					class="inc-box"
-					class:is-stale={showBusy && loadKind === 'reset'}
-					style:min-height={pinnedHeight ? `${pinnedHeight}px` : null}
-					bind:this={listBox}
-					onscroll={scrollIncidents}
-					tabindex="0"
-					role="region"
-					aria-label="Incident list, scrolls"
-					aria-busy={loading}
-				>
-					{#if sortSel === 'penalty'}
-						{#if grouped.visible.length > 0}
-							<div class="pen-head">Largest penalties first</div>
-							<ul class="inc-list">
-								{#each grouped.visible as i (i.id)}
-									{@render row(i)}
-								{/each}
-							</ul>
-						{/if}
+				<div class="inc-box" aria-busy={loading}>
+					{#if loading}
+						<p class="inc-empty" role="status">Loading incidents…</p>
+					{:else if loadError}
+						<p class="inc-empty" role="alert">Could not load incidents.
+							<button type="button" class="text-btn" onclick={() => fetchPage()}>Retry</button>
+						</p>
 					{:else}
-						{#each yearSections as y (y.year)}
-							{@const shut = Boolean(shutYears[y.year])}
-							{@const n = yearCountMap[y.year] ?? y.rows.length}
+						{#each lists as list (list.year ?? 'penalty')}
 							<div class="year-block">
-								<button type="button" class="year-head" aria-expanded={!shut} onclick={() => (shutYears = { ...shutYears, [y.year]: !shut })}>
-									<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-										<path d={shut ? 'M6 9l6 6 6-6' : 'M6 15l6-6 6 6'} />
-									</svg>
-									<span class="year-num display">{y.year}</span>
-									<span class="year-count">{n} incident{n === 1 ? '' : 's'}</span>
-								</button>
-								{#if !shut}
+								{#if list.year}
+									<button type="button" class="year-head" aria-expanded={list.open} onclick={() => toggleYear(list)}>
+										<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+											<path d={list.open ? 'M6 9l6 6 6-6' : 'M9 6l6 6-6 6'} />
+										</svg>
+										<span class="year-num display">{list.year}</span>
+										<span class="year-count">{list.count.toLocaleString('en-US')} incident{list.count === 1 ? '' : 's'}</span>
+									</button>
+								{:else}
+									<div class="pen-head">Largest penalties first</div>
+								{/if}
+								{#if list.open}
 									<ul class="inc-list">
-										{#each y.rows as i (i.id)}
+										{#each list.rows as i (i.id)}
 											{@render row(i)}
 										{/each}
 									</ul>
+									{#if list.failed}
+										<p class="inc-empty" role="alert">Could not load incidents.
+											<button type="button" class="text-btn" onclick={() => fetchPage(list)}>Retry</button>
+										</p>
+									{:else if list.loading || list.cursor}
+										<div class="inc-more">
+											<button type="button" disabled={list.loading} onclick={() => fetchPage(list)}>
+												{list.loading ? 'Loading…' : `Show ${Math.min(20, list.count - list.rows.length)} more`}
+											</button>
+											<span aria-live="polite">{list.rows.length} of {list.count.toLocaleString('en-US')}</span>
+										</div>
+									{/if}
 								{/if}
 							</div>
+						{:else}
+							<p class="inc-empty">{filtered ? 'No incidents match these filters.' : windowSel === '10y' ? 'No incidents on record in the last 10 years.' : 'No incidents on record.'}</p>
 						{/each}
 					{/if}
-
-					{#if !loading && grouped.visible.length === 0}
-						<p class="inc-empty">
-							{totalAll === 0 && !filtered
-								? windowSel === '10y'
-									? 'No incidents on record in the last 10 years.'
-									: 'No incidents on record.'
-								: 'No incidents match these filters.'}
-						</p>
-					{/if}
-					{#if loadError}
-						<p class="inc-empty">
-							{loadError}
-							<button type="button" class="text-btn" onclick={() => fetchPage(loadKind === 'reset')}>Retry</button>
-						</p>
-					{/if}
-					<div bind:this={sentinel} class="sentinel" aria-hidden="true"></div>
 				</div>
-				<!-- Drawn over the box, not inside its flow, so it never changes the layout:
-				     along the top for a filter change, along the bottom for the next page. -->
-				{#if showBusy}
-					<div class="inc-busy" class:at-bottom={loadKind === 'more'} aria-hidden="true"><span></span></div>
-				{/if}
-				<p class="sr-only" role="status">{loading ? 'Loading incidents…' : ''}</p>
-				</div>
-				{#if nextCursor && endVisible && !loading && !loadError}
-					<p class="inc-more">
-						<button type="button" class="text-btn" onclick={() => fetchPage(false)}>
-							Load more incidents
-						</button>
-					</p>
-				{/if}
 		</div>
 	</section>
 
@@ -1573,16 +1467,18 @@
 		border: 2px solid var(--ink);
 		border-radius: 16px;
 		box-shadow: 4px 4px 0 var(--mustard);
-		max-height: 720px;
-		overflow-y: auto;
-		overscroll-behavior: contain;
-		position: relative;
+		overflow: hidden;
+	}
+
+	.year-head:hover {
+		background: var(--selected-soft);
+	}
+
+	.year-head:focus-visible {
+		outline-offset: -4px;
 	}
 
 	.year-head {
-		position: sticky;
-		top: 0;
-		z-index: 1;
 		width: 100%;
 		display: flex;
 		align-items: center;
@@ -1605,14 +1501,12 @@
 	}
 
 	.year-count {
+		margin-left: auto;
 		font-size: 13px;
 		color: var(--ink-2);
 	}
 
 	.pen-head {
-		position: sticky;
-		top: 0;
-		z-index: 1;
 		padding: 12px 20px;
 		background: var(--fill);
 		font-size: 13px;
@@ -1633,10 +1527,6 @@
 		align-items: start;
 		padding: 14px 20px;
 		border-top: 1px solid var(--fill);
-	}
-
-	.inc-row.similar {
-		background: rgba(247, 227, 181, 0.35);
 	}
 
 	.inc-month {
@@ -1742,21 +1632,6 @@
 		text-decoration: underline;
 	}
 
-	.similar-btn {
-		min-height: 28px;
-		padding: 0 10px;
-		border-radius: 999px;
-		border: 1.5px dashed var(--control);
-		background: transparent;
-		font-size: 12px;
-		font-weight: 600;
-		color: var(--ink);
-	}
-
-	.similar-btn:hover {
-		background: var(--selected-soft);
-	}
-
 	.inc-right {
 		display: flex;
 		flex-direction: column;
@@ -1811,80 +1686,29 @@
 		color: var(--ink-2);
 	}
 
-	.inc-frame {
-		position: relative;
-	}
-
-	/* The outgoing rows fade back while their replacements load, so the wait reads as
-	   "updating" rather than as a list that might be the answer. */
-	.inc-box > :global(*) {
-		transition: opacity 0.2s ease;
-	}
-
-	.inc-box.is-stale > :global(*) {
-		opacity: 0.45;
-	}
-
-	/* A slim track inset from the rounded corners, with a segment in the site's stripe
-	   colours sliding across it. */
-	.inc-busy {
-		position: absolute;
-		top: 6px;
-		left: 18px;
-		right: 18px;
-		height: 4px;
-		border-radius: 999px;
-		background: var(--line-soft);
-		overflow: hidden;
-		pointer-events: none;
-		z-index: 2;
-		animation: inc-busy-in 0.2s ease-out;
-	}
-
-	.inc-busy.at-bottom {
-		top: auto;
-		bottom: 6px;
-	}
-
-	.inc-busy span {
-		position: absolute;
-		inset: 0 auto 0 0;
-		width: 35%;
-		border-radius: inherit;
-		background: linear-gradient(90deg, var(--mustard), var(--orange-2), var(--orange));
-		animation: inc-busy-slide 1.1s ease-in-out infinite;
-	}
-
-	@keyframes inc-busy-in {
-		from {
-			opacity: 0;
-		}
-	}
-
-	@keyframes inc-busy-slide {
-		from {
-			transform: translateX(-100%);
-		}
-		to {
-			transform: translateX(290%);
-		}
-	}
-
-	@media (prefers-reduced-motion: reduce) {
-		.inc-busy span {
-			animation: none;
-			width: 100%;
-			opacity: 0.6;
-		}
-	}
-
-	.sentinel {
-		height: 1px;
-	}
-
 	.inc-more {
+		display: flex;
+		justify-content: center;
+		align-items: center;
+		gap: 14px;
+		border-top: 1px solid var(--line);
+		padding: 14px;
+		color: var(--muted);
 		font-size: 13px;
-		text-align: center;
+	}
+
+	.inc-more button {
+		min-height: 44px;
+		padding: 0 20px;
+		border-radius: 999px;
+		border: 1.5px solid var(--control);
+		background: transparent;
+		color: var(--ink);
+		font-weight: 600;
+	}
+
+	.inc-more button:hover {
+		background: var(--selected-soft);
 	}
 
 	/* Politics and context */

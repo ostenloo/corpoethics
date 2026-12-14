@@ -38,7 +38,7 @@ export const load: PageServerLoad = async ({ params, url, fetch }) => {
 		scope: 'group' as const,
 		window,
 		sort,
-		limit: 20,
+		limit: sort === 'penalty' ? 20 : 10,
 		...(issue ? { issue } : {}),
 		...(company ? { company } : {})
 	};
@@ -64,7 +64,7 @@ export const load: PageServerLoad = async ({ params, url, fetch }) => {
 		const retry = await api.GET('/v1/entities/{id}/incidents', {
 			params: {
 				path: { id: entityId },
-				query: { scope: 'group', window, sort, limit: 20, ...(issue ? { issue } : {}) }
+				query: { scope: 'group', window, sort, limit: sort === 'penalty' ? 20 : 10, ...(issue ? { issue } : {}) }
 			}
 		});
 		incidents = retry.data;
@@ -90,7 +90,6 @@ export const load: PageServerLoad = async ({ params, url, fetch }) => {
 		incidents: incidents?.incidents ?? [],
 		incNextCursor: incidents?.next_cursor ?? null,
 		incTotal: incidents?.total ?? 0,
-		incTotalAll: incidents?.total_all ?? 0,
 		yearCounts: incidents?.year_counts ?? [],
 		ownScores: scoresRes.data?.own_scores ?? [],
 		groupScores: scoresRes.data?.group_scores ?? [],

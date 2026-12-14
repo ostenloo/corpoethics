@@ -1889,8 +1889,8 @@ export interface operations {
                 /**
                  * @description Company explorer (spec v3). `10y` keeps incidents announced since January 1
                  *     of the ninth year before this one; `all` keeps every year. Passing `window`,
-                 *     `sort` or `company` switches to offset paging and adds `total`, `total_all`
-                 *     and `year_counts` to the response.
+                 *     `sort`, `company` or `year` switches to offset paging and adds `total`,
+                 *     `total_all` and `year_counts` to the response.
                  */
                 window?: "10y" | "all";
                 /** @description `newest` (the default) or `penalty`, largest penalty first. */
@@ -1902,6 +1902,13 @@ export interface operations {
                 company?: string;
                 /** @description Alias of `company`. */
                 entity_id?: string;
+                /**
+                 * @description Restrict `incidents` and `next_cursor` to incidents announced in one calendar
+                 *     year (1-9999) using direct offset paging on the explorer path, preserving
+                 *     `window`, `since`, `company`, `issue`, `status` and `sort` filters.
+                 *     `year_counts`, `total` and `total_all` remain across all matching years.
+                 */
+                year?: number;
                 limit?: components["parameters"]["Limit"];
                 /** @description An opaque cursor from a previous response's `next_cursor`. */
                 cursor?: components["parameters"]["Cursor"];
@@ -1934,13 +1941,14 @@ export interface operations {
                         since?: string;
                         /** Format: uuid */
                         company?: string;
+                        year?: number;
                         incidents: components["schemas"]["Incident"][];
                         next_cursor?: string | null;
-                        /** @description Incidents matching every filter (explorer mode). */
+                        /** @description Incidents matching every filter across all matching years (explorer mode). */
                         total?: number;
-                        /** @description Incidents in the same scope and window, ignoring the issue, status and company filters. */
+                        /** @description Incidents in the same scope and window across all matching years, ignoring the issue, status, company and year filters. */
                         total_all?: number;
-                        /** @description Matching incidents per year, newest first. */
+                        /** @description Matching incidents per year across all matching years, newest first (not restricted by `year`). */
                         year_counts?: components["schemas"]["YearCount"][];
                     };
                 };
