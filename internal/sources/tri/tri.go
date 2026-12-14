@@ -146,6 +146,7 @@ func (s *Source) Parse(ctx context.Context, batch sources.RawBatch) iter.Seq2[so
 						continue
 					}
 					parent := getCol(row, col,
+						"standard parent co name",
 						"standardized parent company name",
 						"parent co name",
 						"parent company name",
