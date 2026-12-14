@@ -1,4 +1,14 @@
-<footer class="site-footer">
+<script lang="ts">
+	import { page } from '$app/stores';
+
+	const hideOnMobile = $derived(
+		$page.url.pathname === '/' ||
+			$page.url.pathname === '/quiz' ||
+			$page.url.pathname === '/map'
+	);
+</script>
+
+<footer class="site-footer" class:hide-mobile={hideOnMobile}>
 	<div class="wrap footer-inner">
 		<span class="footer-note">
 			corpoethics is free and non-commercial. Scores come only from public records.
@@ -45,5 +55,15 @@
 		font-size: 14px;
 		font-weight: 500;
 		color: var(--ink);
+	}
+
+	@media (max-width: 899px) {
+		.site-footer.hide-mobile {
+			display: none;
+		}
+
+		.footer-nav {
+			display: none;
+		}
 	}
 </style>

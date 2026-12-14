@@ -124,6 +124,7 @@ const profiles = new Map();
 // companies can be placed).
 export const FIXTURE_PLACED = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa';
 export const FIXTURE_EMPTY = 'bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb';
+export const FIXTURE_CROWDED_YOU = 'cccccccc-3333-4333-8333-cccccccccccc';
 
 profiles.set(FIXTURE_PLACED, {
 	id: FIXTURE_PLACED,
@@ -147,6 +148,19 @@ profiles.set(FIXTURE_EMPTY, {
 	values_answers: {},
 	politics_answers: { corp_tax: -2, min_wage: 2, abortion: -1, guns: 1 },
 	items: [{ id: 'i1', raw_input: 'Lumen X2', entity_id: '55555555-5555-4555-8555-555555555555', usage: 'weekly' }],
+	fit_politics_weight: 0.5,
+	edit_token: 'fixture-token'
+});
+
+profiles.set(FIXTURE_CROWDED_YOU, {
+	id: FIXTURE_CROWDED_YOU,
+	created_at: '2026-12-01T00:00:00Z',
+	updated_at: '2026-12-01T00:00:00Z',
+	mode: 'both',
+	length: 'short',
+	values_answers: {},
+	politics_answers: { corp_tax: -2, min_wage: 2, abortion: -2, guns: 2 },
+	items: [{ id: 'i1', raw_input: 'Morningside Coffee', entity_id: '11111111-1111-4111-8111-111111111111', usage: 'daily' }],
 	fit_politics_weight: 0.5,
 	edit_token: 'fixture-token'
 });
@@ -513,6 +527,48 @@ const server = http.createServer(async (req, res) => {
 			{ entity_id: '44444444-4444-4444-8444-444444444444', slug: 'lumen-devices',
 			  name: 'Lumen Devices', kind: 'company', economy: -30, choices: 25,
 			  economy_sd: 9, choices_sd: 8, recipients: 5, dollars_mapped: 310000,
+			  cycle_from: 2024, cycle_to: 2026 },
+			// 3-dot cluster around (-40, -30) for crowded tap-picker tests
+			{ entity_id: '70000001-0000-4000-8000-000000000001', slug: 'cluster-alpha',
+			  name: 'Cluster Alpha', kind: 'company', economy: -40, choices: -30,
+			  economy_sd: 5, choices_sd: 5, recipients: 4, dollars_mapped: 180000,
+			  cycle_from: 2024, cycle_to: 2026 },
+			{ entity_id: '70000002-0000-4000-8000-000000000002', slug: 'cluster-beta',
+			  name: 'Cluster Beta', kind: 'company', economy: -39, choices: -30,
+			  economy_sd: 5, choices_sd: 5, recipients: 3, dollars_mapped: 150000,
+			  cycle_from: 2024, cycle_to: 2026 },
+			{ entity_id: '70000003-0000-4000-8000-000000000003', slug: 'cluster-gamma',
+			  name: 'Cluster Gamma', kind: 'company', economy: -40, choices: -29,
+			  economy_sd: 5, choices_sd: 5, recipients: 6, dollars_mapped: 210000,
+			  cycle_from: 2024, cycle_to: 2026 },
+			// 7-dot dense cluster around (40, 35) for >6 candidates "Zoom in here" tests
+			{ entity_id: '80000001-0000-4000-8000-000000000001', slug: 'dense-one',
+			  name: 'Dense One', kind: 'company', economy: 40, choices: 35,
+			  economy_sd: 4, choices_sd: 4, recipients: 8, dollars_mapped: 400000,
+			  cycle_from: 2024, cycle_to: 2026 },
+			{ entity_id: '80000002-0000-4000-8000-000000000002', slug: 'dense-two',
+			  name: 'Dense Two', kind: 'company', economy: 40.5, choices: 35,
+			  economy_sd: 4, choices_sd: 4, recipients: 7, dollars_mapped: 360000,
+			  cycle_from: 2024, cycle_to: 2026 },
+			{ entity_id: '80000003-0000-4000-8000-000000000003', slug: 'dense-three',
+			  name: 'Dense Three', kind: 'company', economy: 39.5, choices: 35,
+			  economy_sd: 4, choices_sd: 4, recipients: 6, dollars_mapped: 320000,
+			  cycle_from: 2024, cycle_to: 2026 },
+			{ entity_id: '80000004-0000-4000-8000-000000000004', slug: 'dense-four',
+			  name: 'Dense Four', kind: 'company', economy: 40, choices: 35.5,
+			  economy_sd: 4, choices_sd: 4, recipients: 5, dollars_mapped: 280000,
+			  cycle_from: 2024, cycle_to: 2026 },
+			{ entity_id: '80000005-0000-4000-8000-000000000005', slug: 'dense-five',
+			  name: 'Dense Five', kind: 'company', economy: 40, choices: 34.5,
+			  economy_sd: 4, choices_sd: 4, recipients: 4, dollars_mapped: 240000,
+			  cycle_from: 2024, cycle_to: 2026 },
+			{ entity_id: '80000006-0000-4000-8000-000000000006', slug: 'dense-six',
+			  name: 'Dense Six', kind: 'company', economy: 40.5, choices: 35.5,
+			  economy_sd: 4, choices_sd: 4, recipients: 3, dollars_mapped: 200000,
+			  cycle_from: 2024, cycle_to: 2026 },
+			{ entity_id: '80000007-0000-4000-8000-000000000007', slug: 'dense-seven',
+			  name: 'Dense Seven', kind: 'company', economy: 39.5, choices: 34.5,
+			  economy_sd: 4, choices_sd: 4, recipients: 2, dollars_mapped: 160000,
 			  cycle_from: 2024, cycle_to: 2026 }
 		];
 		return send(res, 200, env({ companies, count: companies.length }));
@@ -764,8 +820,12 @@ const server = http.createServer(async (req, res) => {
 		if (req.method === 'GET' && sub === '/map') {
 			// The fixtures return a hand-written payload so the placed/unplaced split is
 			// exact, rather than depending on how buildReport happens to score things.
-			if (id === FIXTURE_PLACED || id === FIXTURE_EMPTY) {
-				const placed = id === FIXTURE_PLACED;
+			if (id === FIXTURE_PLACED || id === FIXTURE_EMPTY || id === FIXTURE_CROWDED_YOU) {
+				const placed = id === FIXTURE_PLACED || id === FIXTURE_CROWDED_YOU;
+				const youCoord =
+					id === FIXTURE_CROWDED_YOU
+						? { economy: -39.5, choices: -29.5, answered_economy: 2, answered_choices: 2 }
+						: { economy: 8, choices: -6, answered_economy: 2, answered_choices: 2 };
 				return send(
 					res,
 					200,
@@ -773,7 +833,7 @@ const server = http.createServer(async (req, res) => {
 						profile_id: id,
 						mode: 'both',
 						has_political_position: true,
-						you: { economy: 8, choices: -6, answered_economy: 2, answered_choices: 2 },
+						you: youCoord,
 						products: [
 							{
 								id: 'p1',

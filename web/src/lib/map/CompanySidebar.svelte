@@ -13,9 +13,11 @@
 		highlightId = null,
 		marked = new Set(),
 		focusId = null,
+		inSheet = false,
 		onHover,
 		onLocate,
-		onToggleMark
+		onToggleMark,
+		onSelectRow
 	}: {
 		companies: MapCompany[];
 		you?: { economy: number; choices: number } | null;
@@ -23,9 +25,11 @@
 		highlightId?: string | null;
 		marked?: Set<string>;
 		focusId?: string | null;
+		inSheet?: boolean;
 		onHover: (id: string | null) => void;
 		onLocate: (c: MapCompany) => void;
 		onToggleMark: (c: MapCompany) => void;
+		onSelectRow?: (c: MapCompany) => void;
 	} = $props();
 
 	let query = $state('');
@@ -130,11 +134,20 @@
 			listEl?.querySelector(`[data-row-id="${id}"]`)?.scrollIntoView({ block: 'nearest' });
 		});
 	});
+
+	function handleRowClick(e: MouseEvent, c: MapCompany) {
+		if (!inSheet || !onSelectRow) return;
+		const target = e.target as Element | null;
+		if (target?.closest('a, button')) return;
+		onSelectRow(c);
+	}
 </script>
 
-<aside class="side" data-testid="map-company-list">
+<aside class="side" class:in-sheet={inSheet} data-testid="map-company-list">
 	<div class="side-head">
-		<h2 class="display side-h2">Companies</h2>
+		{#if !inSheet}
+			<h2 class="display side-h2">Companies</h2>
+		{/if}
 		<label class="side-search">
 			<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8">
 				<circle cx="7" cy="7" r="5" /><path d="M11 11l4 4" />
@@ -154,100 +167,121 @@
 		</div>
 	</div>
 
-	<ol class="rows" bind:this={listEl}>
-		{#each groups as g (g.key)}
-			{@const shut = collapsed.has(g.key)}
-			{#if g.head}
-				<li class="group-head">
-					<button
-						type="button"
-						class="group-toggle"
-						aria-expanded={!shut}
-						onclick={() => toggleGroup(g.key)}
-					>
-						<svg
-							class="group-chev"
-							class:shut
-							aria-hidden="true"
-							width="12"
-							height="12"
-							viewBox="0 0 12 12"
-							fill="none"
-							stroke="currentColor"
-							stroke-width="1.8"
-							stroke-linecap="round"
-							stroke-linejoin="round"><path d="M3 4.5l3 3 3-3" /></svg
+	<div class="rows-scroll">
+		<ol class="rows" bind:this={listEl}>
+			{#each groups as g (g.key)}
+				{@const shut = collapsed.has(g.key)}
+				{#if g.head}
+					<li class="group-head">
+						<button
+							type="button"
+							class="group-toggle"
+							aria-expanded={!shut}
+							onclick={() => toggleGroup(g.key)}
 						>
-						<span>{g.head}</span>
-						<!-- The count is what makes a shut group legible: without it, collapsing
-						     "All companies" leaves a head above nothing. -->
-						<span class="group-count">{g.items.length}</span>
-					</button>
-				</li>
-			{/if}
-			{#each shut ? [] : g.items as c (c.entity_id)}
-				{@const isMine = mine.has(c.entity_id)}
-				{@const isPin = highlightId === c.entity_id}
-				{@const isMarked = marked.has(c.entity_id)}
-				<li
-					class="row"
-					class:is-mine={isMine}
-					class:is-pin={isPin}
-					class:is-focus={focusId === c.entity_id}
-					data-row-id={c.entity_id}
-					onmouseenter={() => onHover(c.entity_id)}
-					onmouseleave={() => onHover(null)}
-				>
-					{#if isMine}
-						<span class="row-mark mine" aria-hidden="true"></span>
-					{:else if isPin}
-						<span class="row-mark pin" aria-hidden="true"></span>
-					{:else}
-						<span class="display row-rank" aria-hidden="true">{ranks.get(c.entity_id)}</span>
-					{/if}
-
-					<div class="row-main">
-						<a href="/e/{c.slug}" title={c.name}>{displayName(c.name)}</a>
-						{#if isMine}
-							<div class="row-meta mine-line">Makes your {mine.get(c.entity_id)?.join(', ')}</div>
-						{/if}
-						<div class="row-meta">
-							Economy {signed(c.economy)} · choices {signed(c.choices)}
-						</div>
-						<div class="row-meta">
-							{money(c.dollars_mapped ?? 0)} to {c.recipients ?? 0} lawmakers
-						</div>
-					</div>
-
-					{#if you}
-						<span class="dist-pill" title="Distance from you on the full −100…100 scale">
-							{Math.round(distance(c, you))} pts
-						</span>
-					{/if}
-
-					<button
-						type="button"
-						class="row-locate"
-						class:on={isMarked}
-						aria-label="Mark {displayName(c.name)} on the map"
-						aria-pressed={isMarked}
-						onclick={() => {
-							onToggleMark(c);
-							onLocate(c);
-						}}
+							<svg
+								class="group-chev"
+								class:shut
+								aria-hidden="true"
+								width="12"
+								height="12"
+								viewBox="0 0 12 12"
+								fill="none"
+								stroke="currentColor"
+								stroke-width="1.8"
+								stroke-linecap="round"
+								stroke-linejoin="round"><path d="M3 4.5l3 3 3-3" /></svg
+							>
+							<span>{g.head}</span>
+							<!-- The count is what makes a shut group legible: without it, collapsing
+							     "All companies" leaves a head above nothing. -->
+							<span class="group-count">{g.items.length}</span>
+						</button>
+					</li>
+				{/if}
+				{#each shut ? [] : g.items as c (c.entity_id)}
+					{@const isMine = mine.has(c.entity_id)}
+					{@const isPin = highlightId === c.entity_id}
+					{@const isMarked = marked.has(c.entity_id)}
+					<!-- svelte-ignore a11y_click_events_have_key_events -->
+					<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+					<li
+						class="row"
+						class:is-mine={isMine}
+						class:is-pin={isPin}
+						class:is-focus={focusId === c.entity_id}
+						class:row-tappable={inSheet}
+						data-row-id={c.entity_id}
+						onmouseenter={() => !inSheet && onHover(c.entity_id)}
+						onmouseleave={() => !inSheet && onHover(null)}
+						onclick={(e) => handleRowClick(e, c)}
 					>
-						<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8">
-							<circle cx="8" cy="8" r="6" /><circle cx="8" cy="8" r="2.5" fill="currentColor" />
-						</svg>
-					</button>
-				</li>
-			{/each}
-		{/each}
+						{#if inSheet}
+							<span class="display row-rank" class:mine-rank={isMine} aria-hidden="true"
+								>{ranks.get(c.entity_id)}</span
+							>
+						{:else if isMine}
+							<span class="row-mark mine" aria-hidden="true"></span>
+						{:else if isPin}
+							<span class="row-mark pin" aria-hidden="true"></span>
+						{:else}
+							<span class="display row-rank" aria-hidden="true">{ranks.get(c.entity_id)}</span>
+						{/if}
 
-		{#if visible.length === 0}
-			<li class="row-empty">No company matches “{query}”.</li>
+						<div class="row-main">
+							<a href="/e/{c.slug}" title={c.name}>{displayName(c.name)}</a>
+							{#if isMine}
+								<div class="row-meta mine-line">Makes your {mine.get(c.entity_id)?.join(', ')}</div>
+							{/if}
+							<div class="row-meta">
+								Economy {signed(c.economy)} · choices {signed(c.choices)}
+							</div>
+							<div class="row-meta">
+								{money(c.dollars_mapped ?? 0)} to {c.recipients ?? 0} lawmakers
+							</div>
+						</div>
+
+						{#if you}
+							<span class="dist-pill" title="Distance from you on the full −100…100 scale">
+								{Math.round(distance(c, you))} pts
+							</span>
+						{/if}
+
+						<button
+							type="button"
+							class="row-locate"
+							class:on={isMarked}
+							aria-label="Mark {displayName(c.name)} on the map"
+							aria-pressed={isMarked}
+							onclick={(e) => {
+								e.stopPropagation();
+								onToggleMark(c);
+								if (!inSheet) onLocate(c);
+							}}
+						>
+							<span class="row-locate-face">
+								<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8">
+									<circle cx="8" cy="8" r="6" /><circle cx="8" cy="8" r="2.5" fill="currentColor" />
+								</svg>
+							</span>
+						</button>
+					</li>
+				{/each}
+			{/each}
+
+			{#if visible.length === 0}
+				<li class="row-empty">No company matches “{query}”.</li>
+			{/if}
+		</ol>
+
+		{#if inSheet}
+			<p class="sheet-footnote">
+				Only companies with a registered federal corporate PAC can appear here. Foreign-owned
+				companies are barred by law from having one, and most private companies never form one, so
+				absence from this map is not a statement about a company's politics.
+			</p>
 		{/if}
-	</ol>
+	</div>
 </aside>
 
 <style>
@@ -261,12 +295,26 @@
 		background: var(--paper);
 	}
 
+	.side.in-sheet {
+		flex: 1;
+		max-width: none;
+		border-left: 0;
+		background: var(--card);
+		min-height: 0;
+	}
+
 	.side-head {
 		padding: 16px;
 		border-bottom: 1.5px solid var(--line);
 		display: flex;
 		flex-direction: column;
 		gap: 10px;
+	}
+
+	.side.in-sheet .side-head {
+		flex: none;
+		padding: 0 20px 10px;
+		border-bottom: 1.5px solid var(--line-soft);
 	}
 
 	.side-h2 {
@@ -285,6 +333,13 @@
 		color: var(--muted);
 	}
 
+	.side.in-sheet .side-search {
+		min-height: 50px;
+		border-radius: 14px;
+		padding: 0 14px;
+		gap: 10px;
+	}
+
 	.side-search input {
 		flex: 1;
 		min-width: 0;
@@ -294,6 +349,11 @@
 		font: inherit;
 		font-size: 14px;
 		color: var(--ink);
+	}
+
+	.side.in-sheet .side-search input {
+		font-size: 16px;
+		min-height: 44px;
 	}
 
 	.side-search input:focus {
@@ -313,6 +373,18 @@
 		white-space: nowrap;
 	}
 
+	.rows-scroll {
+		display: contents;
+	}
+
+	.side.in-sheet .rows-scroll {
+		display: block;
+		flex: 1;
+		min-height: 0;
+		overflow-y: auto;
+		overscroll-behavior: contain;
+	}
+
 	.rows {
 		list-style: none;
 		margin: 0;
@@ -322,6 +394,11 @@
 		   column with it. */
 		max-height: 640px;
 		overflow-y: auto;
+	}
+
+	.side.in-sheet .rows {
+		max-height: none;
+		overflow-y: visible;
 	}
 
 	.group-head {
@@ -348,6 +425,11 @@
 		color: var(--muted);
 		text-align: left;
 		cursor: pointer;
+	}
+
+	.side.in-sheet .group-toggle {
+		min-height: 44px;
+		padding: 6px 20px;
 	}
 
 	.group-toggle:hover {
@@ -394,6 +476,12 @@
 		scroll-margin-top: 30px;
 	}
 
+	.side.in-sheet .row {
+		padding: 12px 8px 12px 16px;
+		border-bottom: 1.5px solid var(--line-soft);
+		cursor: pointer;
+	}
+
 	/* The picked row flashes rather than keeping a colour: is-mine and is-pin already
 	   say what a row is, and a third standing tint would compete with both. */
 	.row.is-focus {
@@ -420,6 +508,10 @@
 		background: var(--orange-soft);
 	}
 
+	.side.in-sheet .row.is-mine {
+		background: var(--selected-soft);
+	}
+
 	.row.is-pin {
 		background: var(--selected-soft);
 	}
@@ -431,6 +523,17 @@
 		font-size: 14px;
 		color: var(--control);
 		font-variant-numeric: tabular-nums;
+	}
+
+	.side.in-sheet .row-rank {
+		width: 20px;
+		padding-top: 1px;
+		font-size: 15px;
+		text-align: left;
+	}
+
+	.side.in-sheet .row-rank.mine-rank {
+		color: var(--orange);
 	}
 
 	.row-mark {
@@ -459,16 +562,35 @@
 		min-width: 0;
 	}
 
+	.side.in-sheet .row-main {
+		display: flex;
+		flex-direction: column;
+	}
+
 	.row-main a {
 		font-weight: 700;
 		font-size: 14px;
 		color: var(--ink);
 	}
 
+	.side.in-sheet .row-main a {
+		align-self: flex-start;
+		font-size: 16px;
+		font-weight: 600;
+		min-height: 44px;
+		display: inline-flex;
+		align-items: center;
+		margin: -10px 0;
+	}
+
 	.row-meta {
 		font-size: 12px;
 		color: var(--muted);
 		font-variant-numeric: tabular-nums;
+	}
+
+	.side.in-sheet .row-meta {
+		font-size: 13px;
 	}
 
 	.mine-line {
@@ -489,11 +611,17 @@
 		white-space: nowrap;
 	}
 
+	.side.in-sheet .dist-pill {
+		padding: 2px 9px;
+		font-size: 12.5px;
+	}
+
 	.row-locate {
 		flex: none;
 		align-self: center;
 		width: 30px;
 		height: 30px;
+		padding: 0;
 		border-radius: 50%;
 		border: 1.5px solid var(--control);
 		background: var(--card);
@@ -502,6 +630,15 @@
 		align-items: center;
 		justify-content: center;
 		cursor: pointer;
+	}
+
+	.row-locate-face {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 100%;
+		height: 100%;
+		border-radius: 50%;
 	}
 
 	.row-locate:hover {
@@ -515,10 +652,43 @@
 		color: var(--orange-ink);
 	}
 
+	.side.in-sheet .row-locate {
+		width: 44px;
+		height: 44px;
+		border: 0;
+		background: transparent;
+	}
+
+	.side.in-sheet .row-locate:hover,
+	.side.in-sheet .row-locate.on {
+		background: transparent;
+		border-color: transparent;
+	}
+
+	.side.in-sheet .row-locate-face {
+		width: 32px;
+		height: 32px;
+		background: var(--fill);
+		color: var(--ink-2);
+	}
+
+	.side.in-sheet .row-locate.on .row-locate-face {
+		background: var(--orange);
+		color: var(--orange-ink);
+	}
+
 	.row-empty {
 		padding: 16px;
 		font-size: 13px;
 		color: var(--muted);
+	}
+
+	.sheet-footnote {
+		margin: 0;
+		padding: 16px 20px calc(24px + env(safe-area-inset-bottom, 0px));
+		font-size: 13px;
+		line-height: 1.5;
+		color: var(--ink-2);
 	}
 
 	.sr-only {
@@ -534,7 +704,7 @@
 	}
 
 	@media (max-width: 880px) {
-		.side {
+		.side:not(.in-sheet) {
 			max-width: none;
 			border-left: 0;
 			border-top: 2px solid var(--ink);

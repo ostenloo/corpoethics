@@ -351,4 +351,11 @@
 		flex: none;
 		color: var(--orange);
 	}
+
+	@media (max-width: 899px) {
+		.sel-pill .sel-trigger {
+			min-height: 44px;
+			font-size: 14px;
+		}
+	}
 </style>

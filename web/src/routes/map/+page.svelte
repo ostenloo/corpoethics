@@ -1,9 +1,12 @@
 <script lang="ts">
+	import { onMount, tick } from 'svelte';
 	import type { PageData } from './$types';
 	import PlotFrame from '$lib/map/PlotFrame.svelte';
 	import CompanySidebar from '$lib/map/CompanySidebar.svelte';
 	import ReportBanner from '$lib/map/ReportBanner.svelte';
 	import { attachGestures } from '$lib/map/gestures';
+	import { buildHitGrid, queryHitGrid, type HitItem } from '$lib/map/hitGrid';
+	import { lockBodyScroll, trapFocus } from '$lib/focusTrap';
 	import type { MapCompany, View } from '$lib/map/model';
 	import {
 		FIT_VIEW,
@@ -28,10 +31,13 @@
 
 	let { data }: { data: PageData } = $props();
 
-	// The plot is one SVG in these units rather than ~455 positioned nodes, so a pan
-	// moves one viewBox instead of rewriting 455 inline styles each frame.
+	// Desktop SVG coordinate space. On mobile we match the plot box 1:1 in CSS px
+	// so circles stay round and touch dot minimums (6px) are exact CSS pixels.
 	const VW = 900;
 	const VH = 600;
+
+	let isMobile = $state(false);
+	let isTouch = $state(false);
 
 	const companies = $derived(data.companies ?? []);
 	const report = $derived(data.report);
@@ -73,9 +79,80 @@
 	let dragging = $state(false);
 	let activeId = $state<string | null>(null);
 	// The company the reader last picked on the plot, so the sidebar can bring its row
-	// — and the link to its company page — into view. Touch has no hover card, so this
-	// is the only route from a dot to /e/{slug} on a phone.
+	// — and the link to its company page — into view.
 	let focusId = $state<string | null>(null);
+
+	// ── mobile transient axis labels (spec-v5) ──────────────────────────────
+	let axisLabelsVisible = $state(false);
+	let axisHideTimer: ReturnType<typeof setTimeout> | null = null;
+
+	function showAxisLabels(keepOpen = false) {
+		if (axisHideTimer) {
+			clearTimeout(axisHideTimer);
+			axisHideTimer = null;
+		}
+		axisLabelsVisible = true;
+		if (!keepOpen) {
+			axisHideTimer = setTimeout(() => {
+				axisLabelsVisible = false;
+				axisHideTimer = null;
+			}, 1500);
+		}
+	}
+
+	function scheduleHideAxisLabels() {
+		if (axisHideTimer) {
+			clearTimeout(axisHideTimer);
+		}
+		axisHideTimer = setTimeout(() => {
+			axisLabelsVisible = false;
+			axisHideTimer = null;
+		}, 1500);
+	}
+
+	// ── touch selection, tap picker & live announcements (spec-v5) ──────────
+	type SelectedTarget = { kind: 'company'; id: string } | { kind: 'you' };
+	let selected = $state<SelectedTarget | null>(null);
+	let picker = $state<{ x: number; y: number; items: HitItem[]; total: number } | null>(null);
+	let liveAnnouncement = $state('');
+	let lastTouchTapAt = -Infinity;
+
+	// ── mobile company-list bottom sheet (spec-v5) ──────────────────────────
+	let sheetExpanded = $state(false);
+	let sheetEl = $state<HTMLElement | null>(null);
+	let showListBtn = $state<HTMLButtonElement | null>(null);
+	let mapPillBtn = $state<HTMLButtonElement | null>(null);
+	let sheetDragStartY = 0;
+	let sheetDragY = $state(0);
+	let sheetDragging = $state(false);
+
+	async function expandSheet() {
+		picker = null;
+		sheetDragY = 0;
+		sheetExpanded = true;
+		await tick();
+		mapPillBtn?.focus();
+	}
+
+	function collapseSheet(returnFocus = true) {
+		if (!sheetExpanded) return;
+		sheetExpanded = false;
+		sheetDragY = 0;
+		sheetDragging = false;
+		if (returnFocus) {
+			tick().then(() => showListBtn?.focus());
+		}
+	}
+
+	$effect(() => {
+		if (!sheetExpanded || !sheetEl) return;
+		const untrap = trapFocus(sheetEl);
+		const unlock = lockBodyScroll();
+		return () => {
+			untrap();
+			unlock();
+		};
+	});
 
 	// ── marks (spec-v4 D11): per report, only what the reader clicked ───────
 	const markKey = $derived(report ? `corpoethics.map.marked.v1:${report.profileId}` : null);
@@ -112,16 +189,25 @@
 	}
 
 	// ── projection ──────────────────────────────────────────────────────────
+	const svgW = $derived(isMobile && plotW > 0 ? plotW : VW);
+	const svgH = $derived(isMobile && plotH > 0 ? plotH : VH);
+
 	function sx(x: number): number {
-		return ((x - bounds.x0) / (bounds.x1 - bounds.x0)) * VW;
+		return ((x - bounds.x0) / (bounds.x1 - bounds.x0)) * svgW;
 	}
 	function sy(y: number): number {
-		return ((bounds.y1 - y) / (bounds.y1 - bounds.y0)) * VH;
+		return ((bounds.y1 - y) / (bounds.y1 - bounds.y0)) * svgH;
 	}
-	const clampX = (v: number) => Math.max(6, Math.min(VW - 6, v));
-	const clampY = (v: number) => Math.max(6, Math.min(VH - 6, v));
+	const clampX = (v: number) => Math.max(6, Math.min(svgW - 6, v));
+	const clampY = (v: number) => Math.max(6, Math.min(svgH - 6, v));
 
 	const maxDollars = $derived(Math.max(1, ...companies.map((c) => c.dollars_mapped ?? 0)));
+
+	function dotRadius(dollars: number): number {
+		const base = dotDiameter(dollars, maxDollars);
+		const diam = isMobile && isTouch ? Math.max(6, base) : base;
+		return diam / 2;
+	}
 
 	interface Mark {
 		c: MapCompany;
@@ -145,10 +231,10 @@
 				c,
 				x: clampX(rawX),
 				y: clampY(rawY),
-				r: dotDiameter(c.dollars_mapped ?? 0, maxDollars) / 2,
-				outside: rawX < 0 || rawX > VW || rawY < 0 || rawY > VH,
-				offX: rawX < 0 ? -1 : rawX > VW ? 1 : 0,
-				offY: rawY < 0 ? -1 : rawY > VH ? 1 : 0,
+				r: dotRadius(c.dollars_mapped ?? 0),
+				outside: rawX < 0 || rawX > svgW || rawY < 0 || rawY > svgH,
+				offX: rawX < 0 ? -1 : rawX > svgW ? 1 : 0,
+				offY: rawY < 0 ? -1 : rawY > svgH ? 1 : 0,
 				isMine: mine.has(c.entity_id),
 				isPin: highlighted?.entity_id === c.entity_id
 			};
@@ -169,9 +255,59 @@
 		return {
 			x: clampX(rawX),
 			y: clampY(rawY),
-			outside: rawX < 0 || rawX > VW || rawY < 0 || rawY > VH
+			outside: rawX < 0 || rawX > svgW || rawY < 0 || rawY > svgH
 		};
 	});
+
+	// Spatial grid index of dot positions in CSS px relative to the plot box,
+	// rebuilt whenever the view or plot dimensions change (spec-v5).
+	const hitGrid = $derived.by(() => {
+		const w = plotW || svgW;
+		const h = plotH || svgH;
+		const scaleX = w / svgW;
+		const scaleY = h / svgH;
+		const avgScale = (scaleX + scaleY) / 2;
+		const items: HitItem[] = marks.map((m) => {
+			const visualR = m.isPin ? 15 : m.isMine ? 10 : Math.max(m.outside ? 3 : 0, m.r);
+			return {
+				kind: 'company',
+				id: m.c.entity_id,
+				company: m.c,
+				x: m.x * scaleX,
+				y: m.y * scaleY,
+				r: visualR * avgScale,
+				outside: m.outside
+			};
+		});
+		if (youPt) {
+			items.push({
+				kind: 'you',
+				id: 'you',
+				x: youPt.x * scaleX,
+				y: youPt.y * scaleY,
+				r: 13 * avgScale,
+				outside: youPt.outside
+			});
+		}
+		return buildHitGrid(items);
+	});
+
+	const selectedCompany = $derived.by(() => {
+		const s = selected;
+		if (!s || s.kind !== 'company') return null;
+		return companies.find((c) => c.entity_id === s.id) ?? null;
+	});
+	const selectedMark = $derived.by(() => {
+		const s = selected;
+		if (!s || s.kind !== 'company') return null;
+		return marks.find((m) => m.c.entity_id === s.id) ?? null;
+	});
+	const pickerMarks = $derived.by(() => {
+		if (!picker) return [];
+		const ids = new Set(picker.items.filter((i) => i.kind === 'company').map((i) => i.id));
+		return marks.filter((m) => ids.has(m.c.entity_id));
+	});
+	const pickerHasYou = $derived(!!picker && picker.items.some((i) => i.kind === 'you'));
 
 	const xTicks = $derived(ticks(bounds.x0, bounds.x1));
 	const yTicks = $derived(ticks(bounds.y0, bounds.y1));
@@ -206,7 +342,7 @@
 		if (dragging) return [];
 		// Re-run when the view settles, not on every intermediate view.
 		settled;
-		const selected = marks
+		const selectedForLabels = marks
 			.filter((m) => marked.has(m.c.entity_id) || m.isPin)
 			.map((m) => ({
 				id: m.c.entity_id,
@@ -220,7 +356,7 @@
 		const protect: { x: number; y: number; r: number }[] = [];
 		if (youPt) protect.push({ x: youPt.x, y: youPt.y, r: 22 });
 		if (pinMark) protect.push({ x: pinMark.x, y: pinMark.y, r: pinMark.r + 8 });
-		return placeLabels(selected, protect, VW, VH, selected.length);
+		return placeLabels(selectedForLabels, protect, svgW, svgH, selectedForLabels.length);
 	});
 
 	const active = $derived(
@@ -231,15 +367,22 @@
 	);
 
 	// The card hangs above-right of its dot by default, and flips on whichever axis has
-	// no room. Flipping left was already here on a fixed 0.6 threshold; flipping down
-	// was specified (§6.10, "flips left or up") but never built, so a dot in the top of
-	// the plot had its card cut off by the frame.
+	// no room.
 	const tipFlipX = $derived(
-		!!activeMark && plotW > 0 && (activeMark.x / VW) * plotW + tipW + 12 > plotW
+		!!activeMark && plotW > 0 && (activeMark.x / svgW) * plotW + tipW + 12 > plotW
 	);
 	const tipFlipY = $derived(
-		!!activeMark && plotH > 0 && (activeMark.y / VH) * plotH < tipH + 12
+		!!activeMark && plotH > 0 && (activeMark.y / svgH) * plotH < tipH + 12
 	);
+
+	// Tap picker anchoring: above touch point, flipped below near top edge, clamped horizontally.
+	const pickerFlipBelow = $derived(!!picker && picker.y < 180);
+	const pickerLeft = $derived.by(() => {
+		if (!picker) return 4;
+		const w = Math.min(280, Math.max(200, (plotW || 314) - 8));
+		const ideal = picker.x - w / 2;
+		return Math.max(4, Math.min((plotW || 314) - w - 4, ideal));
+	});
 
 	// ── controls ────────────────────────────────────────────────────────────
 	function setView(v: View) {
@@ -251,17 +394,80 @@
 	function zoomStep(dir: 1 | -1) {
 		const target = nextZoom(view.zoom, dir, maxZoom);
 		setView(zoomAt(fit, view, target / view.zoom, 0.5, 0.5, maxZoom));
+		showAxisLabels(false);
 	}
 	function doFit() {
 		view = { ...FIT_VIEW };
+		showAxisLabels(false);
 	}
 	function locate(c: MapCompany) {
 		activeId = c.entity_id;
 		focusId = c.entity_id;
-		// reveal() decides for itself whether to pan or to widen: at fit there is no pan
-		// slack to spend, so centring alone was a no-op for exactly the companies this
-		// button exists to find.
 		setView(reveal(fit, view, c.economy, c.choices, maxZoom));
+	}
+
+	function selectHit(hit: HitItem) {
+		picker = null;
+		if (hit.kind === 'you' && you) {
+			selected = { kind: 'you' };
+			liveAnnouncement = `Selected You. Economy ${signed(you.economy)}, personal choices ${signed(you.choices)}.`;
+			return;
+		}
+		if (hit.kind === 'company') {
+			selected = { kind: 'company', id: hit.company.entity_id };
+			focusId = hit.company.entity_id;
+			liveAnnouncement = `Selected ${displayName(hit.company.name)}. Economy ${signed(hit.company.economy)}, personal choices ${signed(hit.company.choices)}.`;
+		}
+	}
+
+	function selectCompanyFromSheet(c: MapCompany) {
+		collapseSheet(false);
+		selected = { kind: 'company', id: c.entity_id };
+		focusId = c.entity_id;
+		setView(reveal(fit, view, c.economy, c.choices, maxZoom));
+		liveAnnouncement = `Selected ${displayName(c.name)}. Economy ${signed(c.economy)}, personal choices ${signed(c.choices)}.`;
+	}
+
+	function showSelectedOnMap() {
+		if (!selectedCompany) return;
+		setView(reveal(fit, view, selectedCompany.economy, selectedCompany.choices, maxZoom));
+		showAxisLabels(false);
+	}
+
+	function zoomInFromPicker() {
+		if (!picker) return;
+		const fx = plotW > 0 ? picker.x / plotW : 0.5;
+		const fy = plotH > 0 ? picker.y / plotH : 0.5;
+		// Zoom x2.5 about the touch point (smaller zoom multiple = higher magnification).
+		setView(zoomAt(fit, view, 1 / 2.5, fx, fy, maxZoom));
+		picker = null;
+		showAxisLabels(false);
+	}
+
+	function handleTouchTap(x: number, y: number) {
+		lastTouchTapAt = performance.now();
+		activeId = null;
+		if (picker) {
+			picker = null;
+			return;
+		}
+		const hits = queryHitGrid(hitGrid, x, y, 22);
+		if (hits.length === 0) {
+			selected = null;
+			picker = null;
+			liveAnnouncement = 'Selection cleared.';
+			return;
+		}
+		if (hits.length === 1) {
+			selectHit(hits[0]);
+			return;
+		}
+		picker = {
+			x,
+			y,
+			items: hits.slice(0, 6),
+			total: hits.length
+		};
 	}
 
 	$effect(() => {
@@ -276,14 +482,14 @@
 			zoomAt: (f, fx, fy) => setView(zoomAt(fit, view, f, fx, fy, maxZoom)),
 			zoomStep,
 			fit: doFit,
-			onDragChange: (d) => (dragging = d)
+			onDragChange: (d) => (dragging = d),
+			onInteract: () => showAxisLabels(true),
+			onInteractEnd: () => scheduleHideAxisLabels(),
+			onTouchTap: handleTouchTap
 		});
 	});
 
-	// Clearing the hover is delayed; setting it is not. The card is anchored just above
-	// its dot, so the pointer crosses a sliver of bare plot to reach it, and clearing on
-	// the way destroyed the card the reader was heading for. The same grace stops it
-	// flickering as the pointer crosses the gaps between dots in the dense centre.
+	// Clearing the hover is delayed; setting it is not.
 	let clearTimer: ReturnType<typeof setTimeout> | null = null;
 
 	function setActive(id: string | null) {
@@ -303,38 +509,115 @@
 
 	$effect(() => () => {
 		if (clearTimer) clearTimeout(clearTimer);
+		if (axisHideTimer) clearTimeout(axisHideTimer);
 	});
 
-	function onPlotHover(e: MouseEvent | FocusEvent) {
-		if (dragging) return;
+	function onPlotHover(e: PointerEvent | FocusEvent) {
+		if (dragging || (e instanceof PointerEvent && e.pointerType === 'touch')) return;
+		if (performance.now() - lastTouchTapAt < 500) return;
 		const el = (e.target as Element | null)?.closest('[data-id]');
 		setActive(el instanceof SVGElement || el instanceof HTMLElement ? (el.dataset.id ?? null) : null);
 	}
 
-	// Clicking a dot selects it, as in mockups4, so the plot and the sidebar's mark
-	// button drive the same state. A pan also ends in a click, so the press has to
-	// have stayed put for it to count as a click on a dot.
+	// Clicking a dot selects it on desktop mouse. Touch taps are handled by onTouchTap.
 	let pressAt: { x: number; y: number } | null = null;
 
 	function onPlotClick(e: MouseEvent) {
+		if (performance.now() - lastTouchTapAt < 500) return;
 		const start = pressAt;
 		pressAt = null;
 		if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 5) return;
-		// The hover card is itself a link to the company page, and it carries a data-id
-		// so that hovering it keeps itself alive. Let that navigation happen.
 		if ((e.target as Element | null)?.closest('.tip')) return;
 		const el = (e.target as Element | null)?.closest('[data-id]');
 		const id = el instanceof SVGElement || el instanceof HTMLElement ? el.dataset.id : null;
 		if (!id) return;
 		const c = companies.find((x) => x.entity_id === id);
-		// Picking a dot always points the sidebar at it, even when there is no mark to
-		// toggle: the row is where the link and the full numbers are.
 		focusId = id;
-		// Your own companies and the ?company highlight already carry a mark of their
-		// own, so selecting them would say nothing.
 		if (!c || mine.has(id) || highlighted?.entity_id === id) return;
 		toggleMark(c);
 	}
+
+	// Touch drag handlers for mobile company-list bottom sheet.
+	function onCollapsedTouchStart(e: TouchEvent) {
+		if (e.touches.length !== 1) return;
+		sheetDragStartY = e.touches[0].clientY;
+	}
+
+	function onCollapsedTouchEnd(e: TouchEvent) {
+		const ct = e.changedTouches[0];
+		if (!ct) return;
+		if (sheetDragStartY - ct.clientY > 40) {
+			expandSheet();
+		}
+	}
+
+	function onExpandedDragStart(e: TouchEvent) {
+		if (e.touches.length !== 1) return;
+		sheetDragStartY = e.touches[0].clientY;
+		sheetDragY = 0;
+		sheetDragging = true;
+	}
+
+	function onExpandedDragMove(e: TouchEvent) {
+		if (!sheetDragging || e.touches.length !== 1) return;
+		const dy = e.touches[0].clientY - sheetDragStartY;
+		sheetDragY = dy > 0 ? dy : 0;
+	}
+
+	function onExpandedDragEnd() {
+		if (!sheetDragging) return;
+		sheetDragging = false;
+		if (sheetDragY > 60) {
+			collapseSheet(true);
+		} else {
+			sheetDragY = 0;
+		}
+	}
+
+	onMount(() => {
+		const mql = window.matchMedia('(max-width: 899px)');
+		const touchMql = window.matchMedia('(pointer: coarse)');
+		isMobile = mql.matches;
+		isTouch = touchMql.matches || navigator.maxTouchPoints > 0;
+
+		const onMql = (e: MediaQueryListEvent) => {
+			isMobile = e.matches;
+			if (!e.matches) {
+				sheetExpanded = false;
+			}
+		};
+		const onTouchMql = (e: MediaQueryListEvent) => {
+			isTouch = e.matches || navigator.maxTouchPoints > 0;
+		};
+		const onKeyDown = (e: KeyboardEvent) => {
+			if (e.key !== 'Escape') return;
+			if (sheetExpanded) {
+				e.preventDefault();
+				collapseSheet(true);
+			} else if (picker) {
+				e.preventDefault();
+				picker = null;
+			}
+		};
+		const onDocPointerDown = (e: PointerEvent) => {
+			if (!picker) return;
+			const target = e.target as Element | null;
+			if (target?.closest('[data-testid="map-tap-picker"]')) return;
+			if (plotEl && plotEl.contains(target as Node)) return;
+			picker = null;
+		};
+
+		mql.addEventListener('change', onMql);
+		touchMql.addEventListener('change', onTouchMql);
+		document.addEventListener('keydown', onKeyDown);
+		document.addEventListener('pointerdown', onDocPointerDown);
+		return () => {
+			mql.removeEventListener('change', onMql);
+			touchMql.removeEventListener('change', onTouchMql);
+			document.removeEventListener('keydown', onKeyDown);
+			document.removeEventListener('pointerdown', onDocPointerDown);
+		};
+	});
 </script>
 
 <svelte:head>
@@ -349,7 +632,7 @@
 	{/if}
 </svelte:head>
 
-<main class="wrap" id="main-content">
+<main class="wrap map-page-main" id="main-content">
 	<div class="page-head">
 		<div class="eyebrow">Alignment map · {data.count} companies</div>
 		{#if data.reportStatus === 'ok' && report}
@@ -357,6 +640,8 @@
 			<a class="back-link" href="/r/{report.profileId}" data-testid="map-report"
 				>← Back to your report</a
 			>
+		{:else if data.reportStatus === 'none'}
+			<a class="mobile-quiz-link" href="/quiz">Take the quiz to add your dot →</a>
 		{/if}
 	</div>
 
@@ -402,211 +687,403 @@
 				onFit={doFit}
 			>
 				{#snippet plot()}
-					<!-- The plot is a focusable map widget: role=application with tabindex is
-					     the intended pattern for arrow-key panning, and the sidebar remains
-					     the full keyboard route to every company. -->
-					<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-					<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-					<!-- Selecting by click is a shortcut, not the only route: the plot's own
-					     keydown handlers come from attachGestures, and every company can be
-					     selected from the sidebar's Mark button. -->
-					<!-- svelte-ignore a11y_click_events_have_key_events -->
-					<div
-						class="plot-box"
-						class:pannable={canPan}
-						class:dragging
-						bind:this={plotEl}
-						bind:clientWidth={plotW}
-						bind:clientHeight={plotH}
-						data-testid="public-alignment-plot"
-						data-x0={bounds.x0.toFixed(2)}
-						data-x1={bounds.x1.toFixed(2)}
-						tabindex="0"
-						role="application"
-						aria-roledescription="map"
-						aria-label="Alignment map of {data.count} companies. Arrow keys pan when zoomed in, plus and minus zoom, 0 fits. The company list beside the plot names every one."
-						onmouseover={onPlotHover}
-						onmouseout={() => setActive(null)}
-						onpointerdown={(e) => (pressAt = { x: e.clientX, y: e.clientY })}
-						onclick={onPlotClick}
-						onfocusin={onPlotHover}
-						onfocusout={() => setActive(null)}
-					>
-						<svg viewBox="0 0 {VW} {VH}" preserveAspectRatio="none" aria-hidden="true">
-							<g stroke="var(--line-soft)" stroke-width="1" vector-effect="non-scaling-stroke">
-								{#each xTicks as t (t.v)}
-									{#if !t.zero}<line x1={sx(t.v)} y1="0" x2={sx(t.v)} y2={VH} />{/if}
-								{/each}
-								{#each yTicks as t (t.v)}
-									{#if !t.zero}<line x1="0" y1={sy(t.v)} x2={VW} y2={sy(t.v)} />{/if}
-								{/each}
-							</g>
-
-							<!-- True zero, drawn at exactly 0 rather than at whichever tick is nearest. -->
-							<g stroke="var(--control)" stroke-width="2" vector-effect="non-scaling-stroke">
-								{#if zeroX !== null}
-									<line x1={(zeroX / 100) * VW} y1="0" x2={(zeroX / 100) * VW} y2={VH} />
-								{/if}
-								{#if zeroY !== null}
-									<line x1="0" y1={VH - (zeroY / 100) * VH} x2={VW} y2={VH - (zeroY / 100) * VH} />
-								{/if}
-							</g>
-
-							<!-- Field dots at 0.45 so overlapping companies darken where they pile up. -->
-							<g fill="var(--ink-2)" fill-opacity="0.45">
-								{#each fieldMarks as m (m.c.entity_id)}
-									{#if !m.outside}
-										<circle
-											cx={m.x}
-											cy={m.y}
-											r={m.r}
-											data-id={m.c.entity_id}
-											data-testid="map-dot-{m.c.entity_id}"
-											class="dot"
-											class:active={activeId === m.c.entity_id}
-											class:marked={marked.has(m.c.entity_id)}
-										/>
-									{/if}
-								{/each}
-							</g>
-
-							<!-- Outside the window: hollow, pinned to the edge rather than dropped. -->
-							<g fill="none" stroke="var(--control)" stroke-width="1.5" vector-effect="non-scaling-stroke">
-								{#each fieldMarks as m (m.c.entity_id + '-o')}
-									{#if m.outside}
-										<circle
-											cx={m.x}
-											cy={m.y}
-											r={Math.max(3, m.r)}
-											data-id={m.c.entity_id}
-											data-testid="map-dot-{m.c.entity_id}"
-										/>
-									{/if}
-								{/each}
-							</g>
-
-							{#each markedMarks as m (m.c.entity_id + '-mk')}
-								<circle
-									cx={m.x}
-									cy={m.y}
-									r={m.r + 5}
-									fill="none"
-									stroke="var(--orange)"
-									stroke-width="2.5"
-									vector-effect="non-scaling-stroke"
-								/>
-							{/each}
-
-							<!-- The reader's companies: the same target as "you", in orange. -->
-							{#each mineMarks as m (m.c.entity_id)}
-								<g class="mine" data-id={m.c.entity_id} data-testid="map-dot-{m.c.entity_id}">
-									<circle cx={m.x} cy={m.y} r="10" fill="none" stroke="var(--orange)" stroke-width="2.5" vector-effect="non-scaling-stroke" />
-									<circle cx={m.x} cy={m.y} r="5.5" fill={m.outside ? 'var(--orange-soft)' : 'var(--orange)'} />
+					<div class="plot-wrap">
+						<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+						<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+						<!-- svelte-ignore a11y_click_events_have_key_events -->
+						<div
+							class="plot-box"
+							class:pannable={canPan}
+							class:dragging
+							bind:this={plotEl}
+							bind:clientWidth={plotW}
+							bind:clientHeight={plotH}
+							data-testid="public-alignment-plot"
+							data-x0={bounds.x0.toFixed(2)}
+							data-x1={bounds.x1.toFixed(2)}
+							tabindex="0"
+							role="application"
+							aria-roledescription="map"
+							aria-label="Alignment map of {data.count} companies by economy (less to more government, left to right) and personal choices (less to more government, bottom to top). Arrow keys pan when zoomed in, plus and minus zoom, 0 fits. The company list names every company."
+							onpointerover={onPlotHover}
+							onmouseout={() => setActive(null)}
+							onpointerdown={(e) => (pressAt = { x: e.clientX, y: e.clientY })}
+							onclick={onPlotClick}
+							onfocusin={onPlotHover}
+							onfocusout={() => setActive(null)}
+						>
+							<svg viewBox="0 0 {svgW} {svgH}" preserveAspectRatio="none" aria-hidden="true">
+								<g stroke="var(--line-soft)" stroke-width="1" vector-effect="non-scaling-stroke">
+									{#each xTicks as t (t.v)}
+										{#if !t.zero}<line x1={sx(t.v)} y1="0" x2={sx(t.v)} y2={svgH} />{/if}
+									{/each}
+									{#each yTicks as t (t.v)}
+										{#if !t.zero}<line x1="0" y1={sy(t.v)} x2={svgW} y2={sy(t.v)} />{/if}
+									{/each}
 								</g>
-							{/each}
 
-							{#if pinMark}
-								<circle class="pin-ring" cx={pinMark.x} cy={pinMark.y} r="15" fill="none" stroke="var(--orange-2)" stroke-width="3" vector-effect="non-scaling-stroke" />
-								<circle
-									class="pin-core"
-									cx={pinMark.x}
-									cy={pinMark.y}
-									r="5"
-									fill="var(--orange-2)"
-									data-id={pinMark.c.entity_id}
-									data-testid="map-dot-{pinMark.c.entity_id}"
-								/>
-							{/if}
+								<!-- True zero, drawn at exactly 0 rather than at whichever tick is nearest. -->
+								<g stroke="var(--control)" stroke-width="2" vector-effect="non-scaling-stroke">
+									{#if zeroX !== null}
+										<line x1={(zeroX / 100) * svgW} y1="0" x2={(zeroX / 100) * svgW} y2={svgH} />
+									{/if}
+									{#if zeroY !== null}
+										<line x1="0" y1={svgH - (zeroY / 100) * svgH} x2={svgW} y2={svgH - (zeroY / 100) * svgH} />
+									{/if}
+								</g>
 
-							{#each labels as l (l.id)}
-								{#if l.leader}
-									<line
-										class="lbl-leader"
-										x1={l.leader.x1}
-										y1={l.leader.y1}
-										x2={l.leader.x2}
-										y2={l.leader.y2}
+								<!-- Field dots at 0.45 so overlapping companies darken where they pile up. -->
+								<g fill="var(--ink-2)" fill-opacity="0.45">
+									{#each fieldMarks as m (m.c.entity_id)}
+										{#if !m.outside}
+											<circle
+												cx={m.x}
+												cy={m.y}
+												r={m.r}
+												data-id={m.c.entity_id}
+												data-testid="map-dot-{m.c.entity_id}"
+												class="dot"
+												class:active={activeId === m.c.entity_id}
+												class:marked={marked.has(m.c.entity_id)}
+											/>
+										{/if}
+									{/each}
+								</g>
+
+								<!-- Outside the window: hollow, pinned to the edge rather than dropped. -->
+								<g fill="none" stroke="var(--control)" stroke-width="1.5" vector-effect="non-scaling-stroke">
+									{#each fieldMarks as m (m.c.entity_id + '-o')}
+										{#if m.outside}
+											<circle
+												cx={m.x}
+												cy={m.y}
+												r={Math.max(3, m.r)}
+												data-id={m.c.entity_id}
+												data-testid="map-dot-{m.c.entity_id}"
+											/>
+										{/if}
+									{/each}
+								</g>
+
+								{#each markedMarks as m (m.c.entity_id + '-mk')}
+									<circle
+										cx={m.x}
+										cy={m.y}
+										r={m.r + 5}
+										fill="none"
+										stroke="var(--orange)"
+										stroke-width="2.5"
+										vector-effect="non-scaling-stroke"
+									/>
+								{/each}
+
+								<!-- The reader's companies: the same target as "you", in orange. -->
+								{#each mineMarks as m (m.c.entity_id)}
+									<g class="mine" data-id={m.c.entity_id} data-testid="map-dot-{m.c.entity_id}">
+										<circle cx={m.x} cy={m.y} r="10" fill="none" stroke="var(--orange)" stroke-width="2.5" vector-effect="non-scaling-stroke" />
+										<circle cx={m.x} cy={m.y} r="5.5" fill={m.outside ? 'var(--orange-soft)' : 'var(--orange)'} />
+									</g>
+								{/each}
+
+								{#if pinMark}
+									<circle class="pin-ring" cx={pinMark.x} cy={pinMark.y} r="15" fill="none" stroke="var(--orange-2)" stroke-width="3" vector-effect="non-scaling-stroke" />
+									<circle
+										class="pin-core"
+										cx={pinMark.x}
+										cy={pinMark.y}
+										r="5"
+										fill="var(--orange-2)"
+										data-id={pinMark.c.entity_id}
+										data-testid="map-dot-{pinMark.c.entity_id}"
 									/>
 								{/if}
-								<text class="lbl" class:mine={l.mine} x={l.x} y={l.y} text-anchor={l.anchor}>{l.text}</text>
-							{/each}
 
-							{#if youPt}
-								<g class="you" data-testid="map-dot-you">
-									<circle cx={youPt.x} cy={youPt.y} r="13" fill="none" stroke="var(--olive)" stroke-width="2.5" vector-effect="non-scaling-stroke" opacity={youPt.outside ? 0.7 : 1} />
-									<circle cx={youPt.x} cy={youPt.y} r="7" fill="var(--olive)" opacity={youPt.outside ? 0.7 : 1} />
-									<rect x={youPt.x + 18} y={youPt.y - 11} width="42" height="22" rx="11" fill="var(--olive)" />
-									<text x={youPt.x + 27} y={youPt.y + 5} class="you-text">You</text>
-								</g>
-							{/if}
-						</svg>
+								{#each labels as l (l.id)}
+									{#if l.leader}
+										<line
+											class="lbl-leader"
+											x1={l.leader.x1}
+											y1={l.leader.y1}
+											x2={l.leader.x2}
+											y2={l.leader.y2}
+										/>
+									{/if}
+									<text class="lbl" class:mine={l.mine} x={l.x} y={l.y} text-anchor={l.anchor}>{l.text}</text>
+								{/each}
 
-						{#if pinMark}
-							<span
-								class="pin-mono"
-								aria-hidden="true"
-								style="left: {(pinMark.x / VW) * 100}%; top: {(pinMark.y / VH) *
-									100}%; transform: translate({pinMark.x > VW * 0.78
-									? '-100%'
-									: '0'}, -50%) translateX({pinMark.x > VW * 0.78 ? -20 : 20}px)">{monogram(pinMark.c.name)}</span
-							>
-						{/if}
+								<!-- Candidate highlight rings while tap picker is open (spec-v5). -->
+								{#each pickerMarks as m (m.c.entity_id + '-pk')}
+									<circle
+										cx={m.x}
+										cy={m.y}
+										r={(m.isPin ? 15 : m.isMine ? 10 : Math.max(3, m.r)) + 4}
+										fill="none"
+										stroke="var(--ink)"
+										stroke-width="2"
+										vector-effect="non-scaling-stroke"
+									/>
+								{/each}
 
-						{#if active && activeMark}
-							<!-- Only the "open" row takes the pointer; the rest of the card is see-
-							     through, so the dots underneath stay clickable. The whole card used to
-							     be the link, which made it a 165x100 shield following the cursor: it
-							     swallowed 41 dots at a time and, worse, a click aimed at one of them
-							     opened the card's company instead. The row sits on the dot's side of
-							     the card (see .tip.below), so reaching it never crosses the body. -->
+								{#if youPt}
+									{@const flipYouPill = youPt.x + 62 > svgW}
+									<g class="you" data-testid="map-dot-you">
+										{#if pickerHasYou}
+											<circle cx={youPt.x} cy={youPt.y} r="17" fill="none" stroke="var(--ink)" stroke-width="2" vector-effect="non-scaling-stroke" />
+										{/if}
+										{#if selected?.kind === 'you'}
+											<circle cx={youPt.x} cy={youPt.y} r="17" fill="none" stroke="var(--ink)" stroke-width="2.5" vector-effect="non-scaling-stroke" />
+										{/if}
+										<circle cx={youPt.x} cy={youPt.y} r="13" fill="none" stroke="var(--olive)" stroke-width="2.5" vector-effect="non-scaling-stroke" opacity={youPt.outside ? 0.7 : 1} />
+										<circle cx={youPt.x} cy={youPt.y} r="7" fill="var(--olive)" opacity={youPt.outside ? 0.7 : 1} />
+										<rect x={flipYouPill ? youPt.x - 60 : youPt.x + 18} y={youPt.y - 11} width="42" height="22" rx="11" fill="var(--olive)" />
+										<text x={flipYouPill ? youPt.x - 51 : youPt.x + 27} y={youPt.y + 5} class="you-text">You</text>
+									</g>
+								{/if}
+
+								<!-- Selected company dot redrawn on top with a 2.5px ink ring (spec-v5). -->
+								{#if selectedMark}
+									{@const sm = selectedMark}
+									{@const baseR = sm.isPin ? 15 : sm.isMine ? 10 : Math.max(3, sm.r)}
+									<g class="selected-top" pointer-events="none">
+										{#if !sm.isMine && !sm.isPin}
+											{#if sm.outside}
+												<circle cx={sm.x} cy={sm.y} r={baseR} fill="var(--card)" stroke="var(--control)" stroke-width="1.5" vector-effect="non-scaling-stroke" />
+											{:else}
+												<circle cx={sm.x} cy={sm.y} r={baseR} fill={marked.has(sm.c.entity_id) ? 'var(--orange)' : 'var(--ink-2)'} />
+											{/if}
+										{/if}
+										<circle
+											cx={sm.x}
+											cy={sm.y}
+											r={baseR + 4}
+											fill="none"
+											stroke="var(--ink)"
+											stroke-width="2.5"
+											vector-effect="non-scaling-stroke"
+										/>
+									</g>
+								{/if}
+							</svg>
+
+							<!-- Mobile transient axis labels: hidden at rest, shown while interacting (spec-v5). -->
 							<div
-								class="tip"
-								class:below={tipFlipY}
-								data-testid="map-tooltip"
-								data-id={active.entity_id}
-								bind:clientWidth={tipW}
-								bind:clientHeight={tipH}
-								style="left: {(activeMark.x / VW) * 100}%; top: {(activeMark.y / VH) *
-									100}%; transform: translate({tipFlipX ? '-100%' : '0'}, {tipFlipY
-									? '15%'
-									: '-115%'})"
+								class="mobile-axis-labels"
+								class:visible={axisLabelsVisible}
+								aria-hidden="true"
+								data-testid="map-axis-labels"
 							>
-								<strong class="tip-name">{displayName(active.name)}</strong>
-								{#if mine.has(active.entity_id)}
-									<span class="tip-mine">Makes your {mine.get(active.entity_id)?.join(', ')}</span>
-								{/if}
-								<span>Economy {signed(active.economy)} · choices {signed(active.choices)}</span>
-								<span>{money(active.dollars_mapped ?? 0)} to {active.recipients ?? 0} lawmakers</span>
-								{#if you}
-									<span>{Math.round(distance(active, you))} points from you</span>
-								{/if}
-								<!-- The press is stopped here, not on the card: a press that reaches the
-								     plot starts a pan, and this row is now the only part of the card the
-								     pointer can land on. -->
-								<a
-									class="tip-go"
-									href="/e/{active.slug}"
-									data-testid="map-tooltip-link"
-									onpointerdown={(e) => e.stopPropagation()}>Open company page →</a
+								<span class="axis-chip axis-top" data-testid="map-axis-top"
+									>↑ More government in personal choices</span
 								>
+								<span class="axis-chip axis-bottom" data-testid="map-axis-bottom"
+									>↓ Less government in personal choices</span
+								>
+								<span class="axis-chip axis-left" data-testid="map-axis-left">
+									<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+										<path d="M4 12h16M14 6l6 6-6 6" />
+									</svg>
+									<span>Less government in the economy</span>
+								</span>
+								<span class="axis-chip axis-right" data-testid="map-axis-right">
+									<span>More government in the economy</span>
+									<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+										<path d="M4 12h16M14 6l6 6-6 6" />
+									</svg>
+								</span>
+							</div>
+
+							{#if pinMark}
+								<span
+									class="pin-mono"
+									aria-hidden="true"
+									style="left: {(pinMark.x / svgW) * 100}%; top: {(pinMark.y / svgH) *
+										100}%; transform: translate({pinMark.x > svgW * 0.78
+										? '-100%'
+										: '0'}, -50%) translateX({pinMark.x > svgW * 0.78 ? -20 : 20}px)">{monogram(pinMark.c.name)}</span
+								>
+							{/if}
+
+							{#if active && activeMark}
+								<div
+									class="tip"
+									class:below={tipFlipY}
+									data-testid="map-tooltip"
+									data-id={active.entity_id}
+									bind:clientWidth={tipW}
+									bind:clientHeight={tipH}
+									style="left: {(activeMark.x / svgW) * 100}%; top: {(activeMark.y / svgH) *
+										100}%; transform: translate({tipFlipX ? '-100%' : '0'}, {tipFlipY
+										? '15%'
+										: '-115%'})"
+								>
+									<strong class="tip-name">{displayName(active.name)}</strong>
+									{#if mine.has(active.entity_id)}
+										<span class="tip-mine">Makes your {mine.get(active.entity_id)?.join(', ')}</span>
+									{/if}
+									<span>Economy {signed(active.economy)} · choices {signed(active.choices)}</span>
+									<span>{money(active.dollars_mapped ?? 0)} to {active.recipients ?? 0} lawmakers</span>
+									{#if you}
+										<span>{Math.round(distance(active, you))} points from you</span>
+									{/if}
+									<a
+										class="tip-go"
+										href="/e/{active.slug}"
+										data-testid="map-tooltip-link"
+										onpointerdown={(e) => e.stopPropagation()}>Open company page →</a
+									>
+								</div>
+							{/if}
+						</div>
+
+						{#if picker}
+							<div
+								class="tap-picker"
+								class:below={pickerFlipBelow}
+								data-testid="map-tap-picker"
+								role="region"
+								aria-label="Choose a company"
+								style="left: {pickerLeft}px; {pickerFlipBelow
+									? `top: ${Math.min((plotH || 330) - 20, picker.y + 12)}px;`
+									: `bottom: ${Math.min((plotH || 330) - 20, (plotH || 330) - picker.y + 12)}px;`}"
+							>
+								<ul class="picker-list">
+									{#each picker.items as item (item.id)}
+										<li>
+											<button
+												type="button"
+												class="picker-row"
+												onclick={() => selectHit(item)}
+											>
+												{#if item.kind === 'you' && you}
+													<span class="picker-main">
+														<span class="picker-title-row">
+															<span class="picker-you-dot" aria-hidden="true"></span>
+															<span class="picker-name">You</span>
+														</span>
+														<span class="picker-sub">
+															Economy {signed(you.economy)} · choices {signed(you.choices)}
+														</span>
+													</span>
+												{:else if item.kind === 'company'}
+													<span class="picker-main">
+														<span class="picker-name">{displayName(item.company.name)}</span>
+														<span class="picker-sub">
+															Economy {signed(item.company.economy)} · choices {signed(item.company.choices)}
+														</span>
+													</span>
+													<span class="picker-money">{money(item.company.dollars_mapped ?? 0)}</span>
+												{/if}
+											</button>
+										</li>
+									{/each}
+								</ul>
+								{#if picker.total > 6}
+									<button type="button" class="picker-zoom-btn" onclick={zoomInFromPicker}>
+										Zoom in here to see all {picker.total}
+									</button>
+								{/if}
 							</div>
 						{/if}
 					</div>
 				{/snippet}
 			</PlotFrame>
+
+			<div class="sr-only" aria-live="polite">{liveAnnouncement}</div>
+
+			<!-- Docked selected company / You card (spec-v5) -->
+			{#if selected?.kind === 'company' && selectedCompany}
+				{@const c = selectedCompany}
+				{@const isMarked = marked.has(c.entity_id)}
+				<div class="sel-card" data-testid="map-company-card">
+					<div class="sel-head">
+						<div class="sel-title-wrap">
+							<a href="/e/{c.slug}" class="sel-name">{displayName(c.name)}</a>
+							{#if mine.has(c.entity_id)}
+								<span class="sel-mine">Makes your {mine.get(c.entity_id)?.join(', ')}</span>
+							{/if}
+						</div>
+						<button
+							type="button"
+							class="sel-close"
+							aria-label="Close selection"
+							onclick={() => (selected = null)}
+						>
+							<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true">
+								<path d="M6 6l12 12M18 6L6 18" />
+							</svg>
+						</button>
+					</div>
+					<div class="sel-meta">
+						<span>Economy {signed(c.economy)} · choices {signed(c.choices)}</span>
+						<span>{money(c.dollars_mapped ?? 0)} to {c.recipients ?? 0} lawmakers</span>
+						{#if you}
+							<span>{Math.round(distance(c, you))} points from you</span>
+						{/if}
+					</div>
+					<div class="sel-actions">
+						<button
+							type="button"
+							class="sel-mark-btn"
+							class:on={isMarked}
+							aria-pressed={isMarked}
+							onclick={() => toggleMark(c)}
+						>
+							<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8">
+								<circle cx="8" cy="8" r="6" /><circle cx="8" cy="8" r="2.5" fill="currentColor" />
+							</svg>
+							{isMarked ? 'Marked' : 'Mark'}
+						</button>
+						{#if selectedMark?.outside}
+							<button type="button" class="sel-show-btn" onclick={showSelectedOnMap}>
+								Show on map
+							</button>
+						{/if}
+						<a href="/e/{c.slug}" class="sel-open-link">Open company →</a>
+					</div>
+				</div>
+			{:else if selected?.kind === 'you' && you}
+				<div class="sel-card sel-you-card" data-testid="map-you-card">
+					<div class="sel-head">
+						<div class="sel-you-title">
+							<span class="picker-you-dot" aria-hidden="true"></span>
+							<strong class="sel-name-text">You</strong>
+						</div>
+						<button
+							type="button"
+							class="sel-close"
+							aria-label="Close selection"
+							onclick={() => (selected = null)}
+						>
+							<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true">
+								<path d="M6 6l12 12M18 6L6 18" />
+							</svg>
+						</button>
+					</div>
+					<div class="sel-meta">
+						<span>Economy {signed(you.economy)} · choices {signed(you.choices)}</span>
+					</div>
+					{#if report}
+						<div class="sel-actions">
+							<a href="/r/{report.profileId}" class="sel-open-link">Back to your report</a>
+						</div>
+					{/if}
+				</div>
+			{/if}
 		</section>
 
-		<CompanySidebar
-			{companies}
-			{you}
-			{mine}
-			{marked}
-			{focusId}
-			highlightId={highlighted?.entity_id ?? null}
-			onHover={setActive}
-			onLocate={locate}
-			onToggleMark={toggleMark}
-		/>
+		{#if !isMobile}
+			<CompanySidebar
+				{companies}
+				{you}
+				{mine}
+				{marked}
+				{focusId}
+				highlightId={highlighted?.entity_id ?? null}
+				onHover={setActive}
+				onLocate={locate}
+				onToggleMark={toggleMark}
+			/>
+		{/if}
 	</div>
 
 	<p class="footnote">
@@ -615,6 +1092,97 @@
 		this map is not a statement about a company's politics.
 	</p>
 </main>
+
+{#if isMobile}
+	{#if !sheetExpanded}
+		<!-- Collapsed mobile Companies bottom sheet -->
+		<section
+			class="map-sheet-collapsed"
+			aria-label="Companies"
+			data-testid="map-sheet-collapsed"
+			ontouchstart={onCollapsedTouchStart}
+			ontouchend={onCollapsedTouchEnd}
+		>
+			<span class="sheet-handle" aria-hidden="true"></span>
+			<div class="sheet-collapsed-row">
+				<div class="sheet-collapsed-copy">
+					<span class="display sheet-collapsed-title">Companies</span>
+					<span class="sheet-collapsed-sub">
+						{data.count} companies{mineMarks.length > 0 ? ` · ${mineMarks.length} of yours` : ''}
+					</span>
+				</div>
+				<button
+					type="button"
+					class="sheet-pill-toggle"
+					bind:this={showListBtn}
+					onclick={expandSheet}
+				>
+					Show list
+					<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+						<path d="M6 15l6-6 6 6" />
+					</svg>
+				</button>
+			</div>
+		</section>
+	{:else}
+		<!-- Expanded mobile Companies bottom sheet -->
+		<!-- svelte-ignore a11y_click_events_have_key_events -->
+		<!-- svelte-ignore a11y_no_static_element_interactions -->
+		<div class="map-sheet-scrim" aria-hidden="true" onclick={() => collapseSheet(true)}></div>
+		<div
+			class="map-sheet-expanded"
+			role="dialog"
+			aria-modal="true"
+			aria-label="Companies"
+			data-testid="map-sheet-expanded"
+			bind:this={sheetEl}
+			style={sheetDragY > 0 ? `transform: translateY(${sheetDragY}px)` : undefined}
+		>
+			<!-- svelte-ignore a11y_no_static_element_interactions -->
+			<div
+				class="sheet-drag-header"
+				ontouchstart={onExpandedDragStart}
+				ontouchmove={onExpandedDragMove}
+				ontouchend={onExpandedDragEnd}
+				ontouchcancel={onExpandedDragEnd}
+			>
+				<span class="sheet-handle" aria-hidden="true"></span>
+				<div class="sheet-expanded-head">
+					<div class="sheet-collapsed-copy">
+						<span class="display sheet-expanded-title">Companies</span>
+						<span class="sheet-collapsed-sub">Tap the target to mark one on the map</span>
+					</div>
+					<button
+						type="button"
+						class="sheet-pill-toggle"
+						bind:this={mapPillBtn}
+						aria-label="Map"
+						onclick={() => collapseSheet(true)}
+					>
+						Map
+						<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+							<path d="M6 9l6 6 6-6" />
+						</svg>
+					</button>
+				</div>
+			</div>
+
+			<CompanySidebar
+				{companies}
+				{you}
+				{mine}
+				{marked}
+				{focusId}
+				inSheet={true}
+				highlightId={highlighted?.entity_id ?? null}
+				onHover={() => {}}
+				onLocate={locate}
+				onToggleMark={toggleMark}
+				onSelectRow={selectCompanyFromSheet}
+			/>
+		</div>
+	{/if}
+{/if}
 
 <style>
 	.wrap {
@@ -645,6 +1213,10 @@
 		font-size: 13px;
 		font-weight: 700;
 		white-space: nowrap;
+	}
+
+	.mobile-quiz-link {
+		display: none;
 	}
 
 	.highlight-note {
@@ -692,6 +1264,11 @@
 		flex: 999 1 640px;
 		min-width: 0;
 		padding: 20px;
+	}
+
+	.plot-wrap {
+		position: relative;
+		min-width: 0;
 	}
 
 	.plot-box {
@@ -842,15 +1419,493 @@
 		padding-top: 12px;
 	}
 
+	/* Mobile transient axis labels (hidden on desktop >= 900px) */
+	.mobile-axis-labels {
+		display: none;
+	}
+
+	/* Tap picker & docked selection card */
+	.tap-picker {
+		position: absolute;
+		z-index: 25;
+		width: min(280px, calc(100% - 8px));
+		background: var(--card);
+		border: 2px solid var(--ink);
+		border-radius: 14px;
+		box-shadow: 4px 4px 0 var(--mustard);
+		overflow: hidden;
+	}
+
+	.picker-list {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		max-height: 288px;
+		overflow-y: auto;
+	}
+
+	.picker-list li + li {
+		border-top: 1px solid var(--line-soft);
+	}
+
+	.picker-row {
+		width: 100%;
+		min-height: 48px;
+		padding: 8px 12px;
+		border: 0;
+		background: transparent;
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 10px;
+		text-align: left;
+		color: var(--ink);
+	}
+
+	.picker-row:hover,
+	.picker-row:active {
+		background: var(--selected-soft);
+	}
+
+	.picker-main {
+		flex: 1;
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 1px;
+	}
+
+	.picker-title-row {
+		display: inline-flex;
+		align-items: center;
+		gap: 7px;
+	}
+
+	.picker-you-dot {
+		width: 10px;
+		height: 10px;
+		border-radius: 50%;
+		background: var(--olive);
+		box-shadow:
+			0 0 0 2px var(--card),
+			0 0 0 4px var(--olive);
+		flex: none;
+	}
+
+	.picker-name {
+		font-size: 14px;
+		font-weight: 700;
+		color: var(--ink);
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	.picker-sub {
+		font-size: 12px;
+		color: var(--muted);
+		font-variant-numeric: tabular-nums;
+	}
+
+	.picker-money {
+		flex: none;
+		font-size: 12.5px;
+		font-weight: 700;
+		color: var(--ink-2);
+		font-variant-numeric: tabular-nums;
+	}
+
+	.picker-zoom-btn {
+		width: 100%;
+		min-height: 44px;
+		padding: 0 12px;
+		border: 0;
+		border-top: 1.5px solid var(--line);
+		background: var(--fill);
+		color: var(--ink);
+		font-size: 13.5px;
+		font-weight: 700;
+		text-align: center;
+	}
+
+	/* Docked selected company / You card */
+	.sel-card {
+		margin-top: 12px;
+		padding: 12px 14px;
+		border-radius: 14px;
+		border: 1.5px solid var(--ink);
+		background: var(--paper);
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+	}
+
+	.sel-head {
+		display: flex;
+		align-items: flex-start;
+		justify-content: space-between;
+		gap: 8px;
+	}
+
+	.sel-title-wrap {
+		flex: 1;
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+	}
+
+	.sel-you-title {
+		display: inline-flex;
+		align-items: center;
+		gap: 10px;
+		min-height: 44px;
+	}
+
+	.sel-name {
+		display: inline-flex;
+		align-items: center;
+		min-height: 44px;
+		margin: -8px 0;
+		font-size: 16px;
+		font-weight: 700;
+		color: var(--ink);
+		align-self: flex-start;
+	}
+
+	.sel-name-text {
+		font-size: 16px;
+		font-weight: 700;
+		color: var(--ink);
+	}
+
+	.sel-mine {
+		font-size: 13px;
+		font-weight: 600;
+		color: var(--orange);
+	}
+
+	.sel-close {
+		flex: none;
+		width: 44px;
+		height: 44px;
+		margin: -8px -8px 0 0;
+		border: 0;
+		border-radius: 999px;
+		background: transparent;
+		color: var(--ink-2);
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		padding: 0;
+	}
+
+	.sel-meta {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		font-size: 13px;
+		color: var(--ink-2);
+		font-variant-numeric: tabular-nums;
+	}
+
+	.sel-actions {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px;
+		margin-top: 2px;
+	}
+
+	.sel-mark-btn,
+	.sel-show-btn {
+		min-height: 44px;
+		padding: 0 14px;
+		border-radius: 999px;
+		border: 1.5px solid var(--control);
+		background: var(--card);
+		color: var(--ink);
+		font-size: 14px;
+		font-weight: 600;
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+	}
+
+	.sel-mark-btn.on {
+		background: var(--orange);
+		border-color: var(--ink);
+		color: var(--orange-ink);
+	}
+
+	.sel-open-link {
+		display: inline-flex;
+		align-items: center;
+		min-height: 44px;
+		padding: 0 6px;
+		font-size: 14px;
+		font-weight: 700;
+		color: var(--orange);
+		margin-left: auto;
+	}
+
+	/* Mobile company-list bottom sheet */
+	.map-sheet-collapsed {
+		position: fixed;
+		left: 0;
+		right: 0;
+		bottom: 0;
+		z-index: 35;
+		background: var(--card);
+		border-top: 2px solid var(--ink);
+		border-radius: 22px 22px 0 0;
+		box-shadow: 0 -4px 0 var(--mustard);
+		padding: 8px 0 calc(20px + env(safe-area-inset-bottom, 0px));
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+	}
+
+	.sheet-handle {
+		align-self: center;
+		width: 40px;
+		height: 5px;
+		border-radius: 3px;
+		background: var(--line);
+	}
+
+	.sheet-collapsed-row {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 12px;
+		padding: 4px 20px 0;
+	}
+
+	.sheet-collapsed-copy {
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+	}
+
+	.sheet-collapsed-title {
+		font-size: 22px;
+		letter-spacing: -0.5px;
+		line-height: 1.2;
+	}
+
+	.sheet-expanded-title {
+		font-size: 24px;
+		letter-spacing: -0.5px;
+		line-height: 1.2;
+	}
+
+	.sheet-collapsed-sub {
+		font-size: 13px;
+		color: var(--muted);
+	}
+
+	.sheet-pill-toggle {
+		flex: none;
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		min-height: 44px;
+		padding: 0 14px;
+		border: 0;
+		border-radius: 999px;
+		background: var(--fill);
+		color: var(--ink);
+		font-size: 14px;
+		font-weight: 600;
+		white-space: nowrap;
+	}
+
+	.map-sheet-scrim {
+		position: fixed;
+		inset: 0;
+		z-index: 105;
+		background: rgba(59, 42, 30, 0.25);
+	}
+
+	.map-sheet-expanded {
+		position: fixed;
+		left: 0;
+		right: 0;
+		top: 150px;
+		bottom: 0;
+		z-index: 110;
+		background: var(--card);
+		border-top: 2px solid var(--ink);
+		border-radius: 22px 22px 0 0;
+		box-shadow: 0 -4px 0 var(--mustard);
+		padding-top: 8px;
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+		overflow: hidden;
+	}
+
+	.sheet-drag-header {
+		flex: none;
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+		touch-action: none;
+	}
+
+	.sheet-expanded-head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 12px;
+		padding: 2px 12px 0 20px;
+	}
+
 	@media (min-width: 1100px) {
 		.plot-box {
 			aspect-ratio: 3 / 2;
 		}
 	}
 
-	@media (max-width: 640px) {
-		.lbl:not(.mine) {
+	@media (max-width: 899px) {
+		.map-page-main {
+			padding: 0 0 calc(130px + env(safe-area-inset-bottom, 0px));
+		}
+
+		.page-head {
+			padding: 14px 20px 0;
+			margin-bottom: 14px;
+			flex-direction: column;
+			gap: 6px;
+		}
+
+		.eyebrow {
+			font-size: 13px;
+			font-weight: 600;
+			letter-spacing: 1.2px;
+		}
+
+		.back-link,
+		.mobile-quiz-link {
+			display: inline-flex;
+			align-items: center;
+			min-height: 44px;
+			font-size: 16px;
+			font-weight: 700;
+			color: var(--ink);
+			text-decoration: underline;
+			text-decoration-thickness: 2px;
+			text-underline-offset: 4px;
+		}
+
+		.highlight-note {
+			margin: 0 12px 12px;
+		}
+
+		.map-card {
+			margin: 0 12px;
+			border-width: 2px;
+			border-radius: 20px;
+			box-shadow: 4px 4px 0 var(--mustard);
+			overflow: visible;
+		}
+
+		.plot-col {
+			flex: 1 1 100%;
+			padding: 14px 12px;
+		}
+
+		.plot-box {
+			aspect-ratio: auto;
+			height: 330px;
+			border-color: var(--line);
+			border-radius: 10px;
+		}
+
+		.footnote {
 			display: none;
+		}
+
+		/* Transient axis labels inside the plot box on mobile */
+		.mobile-axis-labels {
+			display: block;
+			position: absolute;
+			inset: 0;
+			pointer-events: none;
+			z-index: 2;
+			opacity: 0;
+			visibility: hidden;
+			transition:
+				opacity 150ms ease,
+				visibility 0ms linear 150ms;
+		}
+
+		.mobile-axis-labels.visible {
+			opacity: 1;
+			visibility: visible;
+			transition:
+				opacity 150ms ease,
+				visibility 0ms;
+		}
+
+		.axis-chip {
+			position: absolute;
+			padding: 2px 8px;
+			border-radius: 999px;
+			background: rgba(251, 244, 228, 0.94);
+			border: 1px solid var(--line);
+			font-size: 11.5px;
+			font-weight: 700;
+			color: var(--ink-2);
+			white-space: nowrap;
+			line-height: 1.3;
+		}
+
+		.axis-top {
+			top: 6px;
+			left: 50%;
+			transform: translateX(-50%);
+		}
+
+		.axis-bottom {
+			bottom: 6px;
+			left: 50%;
+			transform: translateX(-50%);
+		}
+
+		.axis-left {
+			left: 6px;
+			top: 50%;
+			transform: translateY(-50%) rotate(180deg);
+			writing-mode: vertical-rl;
+			padding: 8px 2px;
+			display: inline-flex;
+			align-items: center;
+			gap: 4px;
+		}
+
+		.axis-right {
+			right: 6px;
+			top: 50%;
+			transform: translateY(-50%);
+			writing-mode: vertical-rl;
+			padding: 8px 2px;
+			display: inline-flex;
+			align-items: center;
+			gap: 4px;
+		}
+
+		.axis-left svg,
+		.axis-right svg {
+			flex: none;
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.mobile-axis-labels,
+		.mobile-axis-labels.visible {
+			transition: none;
 		}
 	}
 </style>

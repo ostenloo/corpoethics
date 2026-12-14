@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
-	import { goto } from '$app/navigation';
+	import { onMount, tick } from 'svelte';
+	import { goto, pushState, replaceState } from '$app/navigation';
 	import { browser } from '$app/environment';
 	import { createBrowserApi } from '$lib/api/client';
 	import {
@@ -51,6 +51,8 @@
 	let politicsAnswers = $state<Record<string, number | 'skip'>>({});
 	let items = $state<DraftItem[]>([]);
 	let draftReady = $state(false);
+	let isMobile = $state(false);
+	let qIndex = $state(0);
 
 	// Edit mode state
 	let editMode = $state(false);
@@ -233,7 +235,7 @@
 		try {
 			window.sessionStorage.setItem(
 				DRAFT_KEY,
-				JSON.stringify({ mode, length, step, valuesAnswers, politicsAnswers, items })
+				JSON.stringify({ mode, length, step, qIndex, valuesAnswers, politicsAnswers, items })
 			);
 		} catch {
 			// ignore storage errors
@@ -254,13 +256,140 @@
 		void mode;
 		void length;
 		void step;
+		void qIndex;
 		void valuesAnswers;
 		void politicsAnswers;
 		void items;
 		persistDraft();
 	});
 
-	onMount(async () => {
+	function parseQuestionParam(raw: string | null, maxLen: number): number | null {
+		if (!raw || !/^\d+$/.test(raw.trim())) return null;
+		const n = Number(raw.trim());
+		if (!Number.isInteger(n) || n < 1 || n > maxLen) return null;
+		return n - 1;
+	}
+
+	function syncQuestionHistory(targetStep: Step, targetQ: number, replace = false) {
+		if (!browser || !isMobile) return;
+		try {
+			const u = new URL(window.location.href);
+			if (targetStep === 'values' || targetStep === 'politics') {
+				u.searchParams.set('step', targetStep);
+				u.searchParams.set('q', String(targetQ + 1));
+			} else {
+				u.searchParams.delete('step');
+				u.searchParams.delete('q');
+			}
+			const state = { quizStep: targetStep, quizQ: targetQ };
+			if (replace) {
+				replaceState(u, state);
+			} else {
+				pushState(u, state);
+			}
+		} catch {
+			// ignore history errors in restricted frames
+		}
+	}
+
+	function applyQuestionUrl(url: URL, savedStep: Step | null, savedQ: number) {
+		const stepParam = url.searchParams.get('step');
+		const qParam = url.searchParams.get('q');
+
+		if (stepParam === 'values') {
+			if (mode === 'politics') mode = 'both';
+			step = 'values';
+			const idx = parseQuestionParam(qParam, activeValuesQuestions.length);
+			qIndex = idx !== null ? idx : 0;
+			return;
+		}
+		if (stepParam === 'politics' && politicsAvailable) {
+			if (mode === 'values') mode = 'both';
+			step = 'politics';
+			const idx = parseQuestionParam(qParam, activePoliticsStatements.length);
+			qIndex = idx !== null ? idx : 0;
+			return;
+		}
+		if (qParam !== null) {
+			if (savedStep === 'values') {
+				step = 'values';
+				const idx = parseQuestionParam(qParam, activeValuesQuestions.length);
+				qIndex = idx !== null ? idx : Math.min(savedQ, Math.max(0, activeValuesQuestions.length - 1));
+			} else if (savedStep === 'politics' && politicsAvailable) {
+				step = 'politics';
+				const idx = parseQuestionParam(qParam, activePoliticsStatements.length);
+				qIndex =
+					idx !== null ? idx : Math.min(savedQ, Math.max(0, activePoliticsStatements.length - 1));
+			} else {
+				step = 'start';
+				qIndex = 0;
+			}
+			return;
+		}
+		if (savedStep) {
+			step = savedStep;
+			const maxLen =
+				savedStep === 'values'
+					? activeValuesQuestions.length
+					: savedStep === 'politics'
+						? activePoliticsStatements.length
+						: 0;
+			qIndex = maxLen > 0 ? Math.max(0, Math.min(savedQ, maxLen - 1)) : 0;
+		}
+	}
+
+	onMount(() => {
+		const mql = window.matchMedia('(max-width: 899px)');
+		isMobile = mql.matches;
+		const onMql = (e: MediaQueryListEvent) => {
+			isMobile = e.matches;
+		};
+		mql.addEventListener('change', onMql);
+
+		const onPopState = (e: PopStateEvent) => {
+			const rawState = e.state as Record<string, unknown> | null;
+			const st = (rawState?.['sveltekit:states'] ?? rawState) as {
+				quizStep?: Step;
+				quizQ?: number;
+			} | null;
+			if (st?.quizStep) {
+				step = st.quizStep;
+				const maxLen =
+					st.quizStep === 'values'
+						? activeValuesQuestions.length
+						: st.quizStep === 'politics'
+							? activePoliticsStatements.length
+							: 0;
+				qIndex = maxLen > 0 ? Math.max(0, Math.min(st.quizQ ?? 0, maxLen - 1)) : 0;
+				return;
+			}
+			const u = new URL(window.location.href);
+			const sp = u.searchParams.get('step');
+			const qp = u.searchParams.get('q');
+			if (sp === 'values') {
+				step = 'values';
+				const idx = parseQuestionParam(qp, activeValuesQuestions.length);
+				qIndex = idx ?? 0;
+			} else if (sp === 'politics' && politicsAvailable) {
+				step = 'politics';
+				const idx = parseQuestionParam(qp, activePoliticsStatements.length);
+				qIndex = idx ?? 0;
+			} else if (!sp && !qp) {
+				step = 'start';
+				qIndex = 0;
+			}
+		};
+		window.addEventListener('popstate', onPopState);
+
+		void initQuiz();
+
+		return () => {
+			mql.removeEventListener('change', onMql);
+			window.removeEventListener('popstate', onPopState);
+		};
+	});
+
+	async function initQuiz() {
 		// Set default mode based on whether politics is available.
 		if (!politicsAvailable) {
 			mode = 'values';
@@ -360,6 +489,8 @@
 		}
 
 		// Restore unfinished draft from sessionStorage (spec v3: reload preserves answers).
+		let savedStep: Step | null = null;
+		let savedQ = 0;
 		try {
 			const raw = window.sessionStorage.getItem(DRAFT_KEY);
 			if (raw) {
@@ -383,29 +514,108 @@
 					saved.step &&
 					['start', 'values', 'politics', 'stuff', 'check'].includes(saved.step)
 				) {
-					step = saved.step;
+					savedStep = saved.step;
+				}
+				if (typeof saved.qIndex === 'number' && Number.isInteger(saved.qIndex) && saved.qIndex >= 0) {
+					savedQ = saved.qIndex;
 				}
 			}
 		} catch {
 			// ignore invalid draft
 		}
 
+		// Wait one tick so derived activeValuesQuestions/activePoliticsStatements reflect restored length.
+		await tick();
+		applyQuestionUrl(new URL(window.location.href), savedStep, savedQ);
+
 		// Preload first category suggestions if categories exist
 		if (topCategories.length > 0) {
 			selectCategory(topCategories[0].code);
 		}
 		draftReady = true;
-	});
+	}
 
 	function startQuiz() {
-		if (mode === 'politics') step = 'politics';
-		else step = 'values';
+		const target: Step = mode === 'politics' ? 'politics' : 'values';
+		step = target;
+		qIndex = 0;
+		syncQuestionHistory(target, 0);
 		window.scrollTo({ top: 0, behavior: 'smooth' });
 	}
 
-	function goStep(target: Step) {
+	function goStep(target: Step, targetQ = 0) {
 		step = target;
+		qIndex = targetQ;
+		syncQuestionHistory(target, targetQ);
 		if (browser) window.scrollTo({ top: 0, behavior: 'smooth' });
+	}
+
+	function mobileBackFromValues() {
+		if (qIndex > 0) {
+			qIndex -= 1;
+			syncQuestionHistory('values', qIndex);
+			if (browser) window.scrollTo({ top: 0, behavior: 'smooth' });
+			return;
+		}
+		goStep(editMode ? 'check' : 'start', 0);
+	}
+
+	function mobileNextFromValues() {
+		const q = activeValuesQuestions[qIndex];
+		if (!q || valuesAnswers[q.id] === undefined) return;
+		if (qIndex < activeValuesQuestions.length - 1) {
+			qIndex += 1;
+			syncQuestionHistory('values', qIndex);
+			if (browser) window.scrollTo({ top: 0, behavior: 'smooth' });
+			return;
+		}
+		if (!valuesComplete) {
+			const missing = activeValuesQuestions.findIndex((item) => valuesAnswers[item.id] === undefined);
+			if (missing >= 0) {
+				qIndex = missing;
+				syncQuestionHistory('values', qIndex);
+				return;
+			}
+		}
+		goNextFromValues();
+	}
+
+	function mobileBackFromPolitics() {
+		if (qIndex > 0) {
+			qIndex -= 1;
+			syncQuestionHistory('politics', qIndex);
+			if (browser) window.scrollTo({ top: 0, behavior: 'smooth' });
+			return;
+		}
+		if (editMode) {
+			goStep('check', 0);
+		} else if (mode === 'both') {
+			goStep('values', Math.max(0, activeValuesQuestions.length - 1));
+		} else {
+			goStep('start', 0);
+		}
+	}
+
+	function mobileNextFromPolitics() {
+		const st = activePoliticsStatements[qIndex];
+		if (!st || politicsAnswers[st.id] === undefined) return;
+		if (qIndex < activePoliticsStatements.length - 1) {
+			qIndex += 1;
+			syncQuestionHistory('politics', qIndex);
+			if (browser) window.scrollTo({ top: 0, behavior: 'smooth' });
+			return;
+		}
+		if (!politicsComplete) {
+			const missing = activePoliticsStatements.findIndex(
+				(item) => politicsAnswers[item.id] === undefined
+			);
+			if (missing >= 0) {
+				qIndex = missing;
+				syncQuestionHistory('politics', qIndex);
+				return;
+			}
+		}
+		goNextFromPolitics();
 	}
 
 	function canJumpToStep(target: Step): boolean {
@@ -455,8 +665,11 @@
 	}
 
 	function goBackFromStuff() {
-		if (mode === 'values') goStep('values');
-		else goStep('politics');
+		if (mode === 'values') {
+			goStep('values', isMobile ? Math.max(0, activeValuesQuestions.length - 1) : 0);
+		} else {
+			goStep('politics', isMobile ? Math.max(0, activePoliticsStatements.length - 1) : 0);
+		}
 	}
 
 	async function goNextFromStuff() {
@@ -816,13 +1029,20 @@
 	const selectedCatName = $derived(
 		topCategories.find((c) => c.code === selectedCat)?.name || 'Popular'
 	);
+	const currentValueQuestion = $derived(activeValuesQuestions[qIndex] ?? activeValuesQuestions[0] ?? null);
+	const currentPoliticsStatement = $derived(
+		activePoliticsStatements[qIndex] ?? activePoliticsStatements[0] ?? null
+	);
+	const hasFixedMobileBar = $derived(
+		step === 'values' || step === 'politics' || step === 'stuff' || step === 'check'
+	);
 </script>
 
 <svelte:head>
 	<title>{editMode ? 'Edit your answers' : 'Take the quiz'} · corpoethics</title>
 </svelte:head>
 
-<main class="wrap quiz-main">
+<main class="wrap quiz-main" class:has-mobile-bar={hasFixedMobileBar}>
 	{#if editLoadError}
 		<section class="card-shadow notice-box" role="alert">
 			<h1 class="display notice-title">Can’t edit this report from here</h1>
@@ -916,164 +1136,286 @@
 		</div>
 	{:else}
 		<!-- Step progress bar -->
-		<ol
-			aria-label="Quiz steps"
-			class="step-bar"
-			style="grid-template-columns: repeat({visibleSteps.length}, minmax(0, 1fr))"
-		>
-			{#each visibleSteps as s, i (s.id)}
-				{@const isCurrent = i === currentStepIndex}
-				{@const isDone = i < currentStepIndex || step === 'done'}
-				{@const clickable = canJumpToStep(s.id)}
-				<li class="step-item">
-					<button
-						type="button"
-						class="step-btn"
-						class:current={isCurrent}
-						class:clickable
-						aria-current={isCurrent ? 'step' : undefined}
-						disabled={!clickable && !isCurrent}
-						onclick={() => jumpToStep(s.id)}
-					>
-						<span class="step-line" class:active={isCurrent} class:done={isDone}></span>
-						<span class="step-label" class:active={isCurrent} class:done={isDone}>
-							{i + 1}. {s.label}
-						</span>
-					</button>
-				</li>
-			{/each}
-		</ol>
+		<div class="step-nav-wrap">
+			<ol
+				aria-label="Quiz steps"
+				class="step-bar"
+				style="grid-template-columns: repeat({visibleSteps.length}, minmax(0, 1fr))"
+			>
+				{#each visibleSteps as s, i (s.id)}
+					{@const isCurrent = i === currentStepIndex}
+					{@const isDone = i < currentStepIndex || step === 'done'}
+					{@const clickable = canJumpToStep(s.id)}
+					<li class="step-item">
+						<button
+							type="button"
+							class="step-btn"
+							class:current={isCurrent}
+							class:clickable
+							aria-current={isCurrent ? 'step' : undefined}
+							disabled={!clickable && !isCurrent}
+							onclick={() => jumpToStep(s.id)}
+						>
+							<span class="step-line" class:active={isCurrent} class:done={isDone}></span>
+							<span class="step-label" class:active={isCurrent} class:done={isDone}>
+								{i + 1}. {s.label}
+							</span>
+						</button>
+					</li>
+				{/each}
+			</ol>
+			{#if currentStepIndex >= 0}
+				<p class="mobile-step-caption">
+					Step {currentStepIndex + 1} of {visibleSteps.length} ·
+					<span class="mobile-step-name">{visibleSteps[currentStepIndex]?.label}</span>
+				</p>
+			{/if}
+		</div>
 
 		{#if step === 'values'}
-			<div class="step-head">
-				<h1 class="display step-h1">How much does it matter to you if a company…</h1>
-				<p class="step-lead">
-					Pick how much each one matters to you. Answer every question to continue; “Not at all” is
-					a fine answer.
-				</p>
-			</div>
-
-			<div class="q-list">
-				<div class="q-progress">
-					{lengthTitle(length)} quiz · {valuesAnsweredCount} of {activeValuesQuestions.length} answered
-				</div>
-				{#each activeValuesQuestions as q (q.id)}
-					<fieldset class="q-row">
+			{#if isMobile && currentValueQuestion}
+				{@const q = currentValueQuestion}
+				{@const answered = valuesAnswers[q.id] !== undefined}
+				{@const isLast = qIndex === activeValuesQuestions.length - 1}
+				<div class="mobile-q-shell">
+					<h1 class="display mobile-q-h1">How much does it matter to you if a company…</h1>
+					<div class="card-shadow mobile-q-card">
+						<span class="mobile-q-counter">
+							Question {qIndex + 1} of {activeValuesQuestions.length} · {valuesAnsweredCount} answered
+						</span>
+						<p class="mobile-q-text">{q.text}</p>
+						<span class="mobile-q-topic">{issueGroupLabel(q.issue_code)}</span>
+					</div>
+					<fieldset class="mobile-q-opts">
 						<legend class="sr-only">
 							How much does it matter to you if a company {q.text.replace(/^…/, '')}
 						</legend>
-						<div class="q-prompt">
-							<div class="q-text">{q.text}</div>
-							<div class="q-cat">{issueGroupLabel(q.issue_code)}</div>
-						</div>
-						<div class="val-opts">
-							{#each valueChoices as [val, label] (val)}
-								<button
-									type="button"
-									class="opt-pill"
-									class:active={valuesAnswers[q.id] === val}
-									aria-pressed={valuesAnswers[q.id] === val}
-									onclick={() => {
-										valuesAnswers = { ...valuesAnswers, [q.id]: val };
-									}}
-								>
-									{label}
-								</button>
-							{/each}
-						</div>
+						{#each valueChoices as [val, label] (val)}
+							{@const selected = valuesAnswers[q.id] === val}
+							<button
+								type="button"
+								class="mobile-ans-pill"
+								class:selected
+								aria-pressed={selected}
+								onclick={() => {
+									valuesAnswers = { ...valuesAnswers, [q.id]: val };
+								}}
+							>
+								{#if selected}
+									<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--mustard)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+										<path d="M5 12l5 5 9-10" />
+									</svg>
+								{/if}
+								<span>{label}</span>
+							</button>
+						{/each}
 					</fieldset>
-				{/each}
-			</div>
+					<p class="mobile-q-help">
+						Answer every question to continue; “Not at all” is a fine answer.
+					</p>
+				</div>
 
-			<div class="step-footer">
-				<button
-					type="button"
-					class="btn btn-secondary btn-lg"
-					onclick={() => goStep(editMode ? 'check' : 'start')}
-				>
-					{editMode ? 'Back to check' : 'Back'}
-				</button>
-				<div class="footer-right">
-					<span class="left-text">
-						{valuesComplete
-							? 'All answered.'
-							: `${activeValuesQuestions.length - valuesAnsweredCount} left to answer`}
-					</span>
+				<div class="step-footer mobile-fixed-bar">
+					<button type="button" class="btn btn-secondary btn-lg" onclick={mobileBackFromValues}>
+						Back
+					</button>
 					<button
 						type="button"
-						class="btn btn-lg {valuesComplete ? 'btn-primary' : 'btn-locked'}"
-						disabled={!valuesComplete}
-						onclick={goNextFromValues}
+						class="btn btn-lg mobile-main-btn {answered ? 'btn-primary' : 'btn-locked'}"
+						disabled={!answered}
+						onclick={mobileNextFromValues}
 					>
-						Continue
+						{isLast ? 'Continue' : 'Next'}
 					</button>
 				</div>
-			</div>
+			{:else}
+				<div class="step-head">
+					<h1 class="display step-h1">How much does it matter to you if a company…</h1>
+					<p class="step-lead">
+						Pick how much each one matters to you. Answer every question to continue; “Not at all” is
+						a fine answer.
+					</p>
+				</div>
+
+				<div class="q-list">
+					<div class="q-progress">
+						{lengthTitle(length)} quiz · {valuesAnsweredCount} of {activeValuesQuestions.length} answered
+					</div>
+					{#each activeValuesQuestions as q (q.id)}
+						<fieldset class="q-row">
+							<legend class="sr-only">
+								How much does it matter to you if a company {q.text.replace(/^…/, '')}
+							</legend>
+							<div class="q-prompt">
+								<div class="q-text">{q.text}</div>
+								<div class="q-cat">{issueGroupLabel(q.issue_code)}</div>
+							</div>
+							<div class="val-opts">
+								{#each valueChoices as [val, label] (val)}
+									<button
+										type="button"
+										class="opt-pill"
+										class:active={valuesAnswers[q.id] === val}
+										aria-pressed={valuesAnswers[q.id] === val}
+										onclick={() => {
+											valuesAnswers = { ...valuesAnswers, [q.id]: val };
+										}}
+									>
+										{label}
+									</button>
+								{/each}
+							</div>
+						</fieldset>
+					{/each}
+				</div>
+
+				<div class="step-footer">
+					<button
+						type="button"
+						class="btn btn-secondary btn-lg"
+						onclick={() => goStep(editMode ? 'check' : 'start')}
+					>
+						{editMode ? 'Back to check' : 'Back'}
+					</button>
+					<div class="footer-right">
+						<span class="left-text">
+							{valuesComplete
+								? 'All answered.'
+								: `${activeValuesQuestions.length - valuesAnsweredCount} left to answer`}
+						</span>
+						<button
+							type="button"
+							class="btn btn-lg {valuesComplete ? 'btn-primary' : 'btn-locked'}"
+							disabled={!valuesComplete}
+							onclick={goNextFromValues}
+						>
+							Continue
+						</button>
+					</div>
+				</div>
+			{/if}
 		{:else if step === 'politics'}
-			<div class="step-head">
-				<h1 class="display step-h1">Where do you stand?</h1>
-				<p class="step-lead">
-					Tell us how much you agree with each statement. We compare your answers with how the
-					lawmakers each company funds actually voted. Answer every statement to continue, or choose
-					“Skip” to leave one out.
-				</p>
-			</div>
-
-			<div class="q-list">
-				<div class="q-progress">
-					{lengthTitle(length)} quiz · {politicsAnsweredCount} of {activePoliticsStatements.length} answered
-				</div>
-				{#each activePoliticsStatements as st (st.id)}
-					<fieldset class="q-row">
+			{#if isMobile && currentPoliticsStatement}
+				{@const st = currentPoliticsStatement}
+				{@const answered = politicsAnswers[st.id] !== undefined}
+				{@const isLast = qIndex === activePoliticsStatements.length - 1}
+				<div class="mobile-q-shell">
+					<h1 class="display mobile-q-h1">Where do you stand?</h1>
+					<div class="card-shadow mobile-q-card">
+						<span class="mobile-q-counter">
+							Question {qIndex + 1} of {activePoliticsStatements.length} · {politicsAnsweredCount} answered
+						</span>
+						<p class="mobile-q-text">{st.text}</p>
+						<span class="mobile-q-topic">{axisLabel(st.axis)}</span>
+					</div>
+					<fieldset class="mobile-q-opts">
 						<legend class="sr-only">{st.text}</legend>
-						<div class="q-prompt">
-							<div class="q-text">{st.text}</div>
-							<div class="q-cat">{axisLabel(st.axis)}</div>
-						</div>
-						<div class="pol-opts">
-							{#each politicsChoices as [val, label] (String(val))}
-								<button
-									type="button"
-									class="pol-pill"
-									class:skip={val === 'skip'}
-									class:active={politicsAnswers[st.id] === val}
-									aria-pressed={politicsAnswers[st.id] === val}
-									onclick={() => {
-										politicsAnswers = { ...politicsAnswers, [st.id]: val };
-									}}
-								>
-									{label}
-								</button>
-							{/each}
-						</div>
+						{#each politicsChoices as [val, label] (String(val))}
+							{@const selected = politicsAnswers[st.id] === val}
+							<button
+								type="button"
+								class="mobile-ans-pill"
+								class:skip={val === 'skip'}
+								class:selected
+								aria-pressed={selected}
+								onclick={() => {
+									politicsAnswers = { ...politicsAnswers, [st.id]: val };
+								}}
+							>
+								{#if selected}
+									<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--mustard)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+										<path d="M5 12l5 5 9-10" />
+									</svg>
+								{/if}
+								<span>{label}</span>
+							</button>
+						{/each}
 					</fieldset>
-				{/each}
-			</div>
+					<p class="mobile-q-help">
+						We compare your answers with how the lawmakers each company funds actually voted. Choose
+						“Skip” to leave one out.
+					</p>
+				</div>
 
-			<div class="step-footer">
-				<button
-					type="button"
-					class="btn btn-secondary btn-lg"
-					onclick={() => (editMode ? goStep('check') : goBackFromPolitics())}
-				>
-					{editMode ? 'Back to check' : 'Back'}
-				</button>
-				<div class="footer-right">
-					<span class="left-text">
-						{politicsComplete
-							? 'All answered.'
-							: `${activePoliticsStatements.length - politicsAnsweredCount} left to answer`}
-					</span>
+				<div class="step-footer mobile-fixed-bar">
+					<button type="button" class="btn btn-secondary btn-lg" onclick={mobileBackFromPolitics}>
+						Back
+					</button>
 					<button
 						type="button"
-						class="btn btn-lg {politicsComplete ? 'btn-primary' : 'btn-locked'}"
-						disabled={!politicsComplete}
-						onclick={goNextFromPolitics}
+						class="btn btn-lg mobile-main-btn {answered ? 'btn-primary' : 'btn-locked'}"
+						disabled={!answered}
+						onclick={mobileNextFromPolitics}
 					>
-						Continue
+						{isLast ? 'Continue' : 'Next'}
 					</button>
 				</div>
-			</div>
+			{:else}
+				<div class="step-head">
+					<h1 class="display step-h1">Where do you stand?</h1>
+					<p class="step-lead">
+						Tell us how much you agree with each statement. We compare your answers with how the
+						lawmakers each company funds actually voted. Answer every statement to continue, or choose
+						“Skip” to leave one out.
+					</p>
+				</div>
+
+				<div class="q-list">
+					<div class="q-progress">
+						{lengthTitle(length)} quiz · {politicsAnsweredCount} of {activePoliticsStatements.length} answered
+					</div>
+					{#each activePoliticsStatements as st (st.id)}
+						<fieldset class="q-row">
+							<legend class="sr-only">{st.text}</legend>
+							<div class="q-prompt">
+								<div class="q-text">{st.text}</div>
+								<div class="q-cat">{axisLabel(st.axis)}</div>
+							</div>
+							<div class="pol-opts">
+								{#each politicsChoices as [val, label] (String(val))}
+									<button
+										type="button"
+										class="pol-pill"
+										class:skip={val === 'skip'}
+										class:active={politicsAnswers[st.id] === val}
+										aria-pressed={politicsAnswers[st.id] === val}
+										onclick={() => {
+											politicsAnswers = { ...politicsAnswers, [st.id]: val };
+										}}
+									>
+										{label}
+									</button>
+								{/each}
+							</div>
+						</fieldset>
+					{/each}
+				</div>
+
+				<div class="step-footer">
+					<button
+						type="button"
+						class="btn btn-secondary btn-lg"
+						onclick={() => (editMode ? goStep('check') : goBackFromPolitics())}
+					>
+						{editMode ? 'Back to check' : 'Back'}
+					</button>
+					<div class="footer-right">
+						<span class="left-text">
+							{politicsComplete
+								? 'All answered.'
+								: `${activePoliticsStatements.length - politicsAnsweredCount} left to answer`}
+						</span>
+						<button
+							type="button"
+							class="btn btn-lg {politicsComplete ? 'btn-primary' : 'btn-locked'}"
+							disabled={!politicsComplete}
+							onclick={goNextFromPolitics}
+						>
+							Continue
+						</button>
+					</div>
+				</div>
+			{/if}
 		{:else if step === 'stuff'}
 			<div class="step-head">
 				<h1 class="display step-h1">What do you use?</h1>
@@ -1470,7 +1812,15 @@
 				<div class="link-field">
 					<label for="share-link" class="field-label">Share link (view only)</label>
 					<div class="link-row">
-						<input id="share-link" type="text" readonly value={shareUrl} class="link-input" />
+						<input
+							id="share-link"
+							type="text"
+							readonly
+							value={shareUrl}
+							class="link-input"
+							onclick={(e) => e.currentTarget.select()}
+							onfocus={(e) => e.currentTarget.select()}
+						/>
 						<button
 							type="button"
 							class="copy-btn"
@@ -1487,7 +1837,15 @@
 							Private edit link (lets you edit on another device)
 						</label>
 						<div class="link-row">
-							<input id="edit-link" type="text" readonly value={editUrl} class="link-input" />
+							<input
+								id="edit-link"
+								type="text"
+								readonly
+								value={editUrl}
+								class="link-input"
+								onclick={(e) => e.currentTarget.select()}
+								onfocus={(e) => e.currentTarget.select()}
+							/>
 							<button
 								type="button"
 								class="copy-btn copy-btn-secondary"
@@ -2487,15 +2845,354 @@
 		color: var(--muted);
 	}
 
-	@media (max-width: 640px) {
+	.mobile-step-caption {
+		display: none;
+	}
+
+	.mobile-q-shell {
+		display: flex;
+		flex-direction: column;
+		gap: 16px;
+	}
+
+	.mobile-q-h1 {
+		font-size: 28px;
+		line-height: 1.1;
+		letter-spacing: -0.8px;
+	}
+
+	.mobile-q-card {
+		border-radius: 18px;
+		padding: 16px;
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+	}
+
+	.mobile-q-counter {
+		font-size: 12px;
+		font-weight: 600;
+		letter-spacing: 1.2px;
+		text-transform: uppercase;
+		color: var(--muted);
+	}
+
+	.mobile-q-text {
+		font-size: 18px;
+		line-height: 1.4;
+		font-weight: 600;
+		color: var(--ink);
+	}
+
+	.mobile-q-topic {
+		font-size: 13px;
+		color: var(--muted);
+	}
+
+	.mobile-q-opts {
+		margin: 0;
+		padding: 0;
+		border: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+	}
+
+	.mobile-ans-pill {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 8px;
+		width: 100%;
+		min-height: 46px;
+		padding: 0 16px;
+		border-radius: 999px;
+		font-size: 15px;
+		font-weight: 600;
+		background: var(--card);
+		color: var(--ink);
+		border: 1.5px solid var(--control);
+		box-sizing: border-box;
+	}
+
+	.mobile-ans-pill.skip {
+		border-style: dashed;
+	}
+
+	.mobile-ans-pill.selected {
+		background: var(--ink);
+		color: var(--card);
+		border-color: var(--ink);
+		border-style: solid;
+	}
+
+	.mobile-q-help {
+		font-size: 13.5px;
+		line-height: 1.5;
+		color: var(--muted);
+	}
+
+	@media (max-width: 899px) {
+		.quiz-main {
+			padding: 10px 20px 32px;
+			gap: 18px;
+		}
+
+		.quiz-main.has-mobile-bar {
+			padding-bottom: calc(116px + env(safe-area-inset-bottom, 0px));
+		}
+
+		/* Start step */
+		.start-grid {
+			padding-top: 16px;
+			flex-direction: column;
+			gap: 26px;
+		}
+
+		.start-copy {
+			flex: 1 1 auto;
+			gap: 12px;
+		}
+
+		.start-h1 {
+			font-size: 38px;
+			line-height: 1.05;
+			letter-spacing: -1px;
+		}
+
+		.start-lead {
+			font-size: 16px;
+		}
+
+		.start-points {
+			margin-top: 0;
+		}
+
+		.start-point {
+			gap: 10px;
+			font-size: 14px;
+			align-items: center;
+		}
+
+		.start-point svg {
+			width: 16px;
+			height: 16px;
+			margin-top: 0;
+		}
+
+		.setup-card {
+			flex: 1 1 auto;
+			width: 100%;
+			padding: 20px 16px;
+			gap: 22px;
+		}
+
+		.mode-pill {
+			border-radius: 32px;
+			padding: 12px 18px;
+		}
+
 		.length-grid {
-			grid-template-columns: 1fr;
+			grid-template-columns: repeat(3, minmax(0, 1fr));
+			gap: 8px;
 		}
-		.pol-pill.skip {
-			margin-left: 0;
+
+		.length-card {
+			min-height: 76px;
+			padding: 10px 12px;
+			gap: 1px;
 		}
+
+		/* Step bar */
+		.step-nav-wrap {
+			display: flex;
+			flex-direction: column;
+			gap: 8px;
+		}
+
+		.step-bar {
+			gap: 6px;
+		}
+
+		.step-btn {
+			height: 44px;
+			margin: -18px 0;
+			padding: 0;
+			justify-content: center;
+			gap: 0;
+		}
+
+		.step-label {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			padding: 0;
+			margin: -1px;
+			overflow: hidden;
+			clip: rect(0, 0, 0, 0);
+			white-space: nowrap;
+			border: 0;
+		}
+
+		.mobile-step-caption {
+			display: block;
+			margin: 0;
+			font-size: 13px;
+			font-weight: 500;
+			color: var(--muted);
+		}
+
+		.mobile-step-name {
+			color: var(--ink);
+			font-weight: 600;
+		}
+
+		.step-h1 {
+			font-size: 32px;
+		}
+
+		.step-lead {
+			font-size: 15.5px;
+		}
+
+		/* Your stuff */
+		.stuff-grid {
+			flex-direction: column;
+			gap: 22px;
+		}
+
+		.stuff-left,
+		.stuff-right {
+			flex: 1 1 auto;
+			width: 100%;
+		}
+
+		.search-shell {
+			border-radius: 14px;
+		}
+
+		.search-shell input {
+			font-size: 17px;
+			min-height: 44px;
+		}
+
+		.add-raw-btn {
+			min-height: 44px;
+		}
+
+		.cat-pills {
+			flex-wrap: nowrap;
+			overflow-x: auto;
+			-webkit-overflow-scrolling: touch;
+			scrollbar-width: none;
+			margin: 0 -20px;
+			padding: 0 20px;
+			gap: 8px;
+		}
+
+		.cat-pills::-webkit-scrollbar {
+			display: none;
+		}
+
+		.cat-pill {
+			flex: none;
+			padding: 0 16px;
+			font-size: 15px;
+		}
+
+		.item-card {
+			padding: 14px 14px 14px 16px;
+			border-radius: 16px;
+		}
+
+		.usage-grid {
+			padding-right: 0;
+		}
+
+		/* Check step */
+		.check-grid {
+			flex-direction: column;
+			gap: 22px;
+		}
+
+		.check-left,
+		.check-aside {
+			flex: 1 1 auto;
+			width: 100%;
+		}
+
+		.aside-link {
+			min-height: 44px;
+			display: inline-flex;
+			align-items: center;
+		}
+
+		/* Fixed bottom action bar */
+		.step-footer {
+			position: fixed;
+			left: 0;
+			right: 0;
+			bottom: 0;
+			z-index: 30;
+			background: var(--paper);
+			border-top: 1.5px solid var(--line);
+			padding: 12px 20px calc(26px + env(safe-area-inset-bottom, 0px));
+			flex-wrap: nowrap;
+			gap: 10px;
+		}
+
+		.step-footer > .btn-secondary {
+			flex: none;
+		}
+
+		.step-footer > .btn:not(.btn-secondary),
+		.step-footer > .footer-right {
+			flex: 1;
+			min-width: 0;
+		}
+
+		.step-footer > .footer-right {
+			gap: 0;
+		}
+
+		.step-footer > .footer-right .left-text {
+			display: none;
+		}
+
+		.step-footer > .footer-right .btn {
+			width: 100%;
+		}
+
+		.mobile-main-btn {
+			flex: 1;
+		}
+
+		.btn-locked {
+			background: transparent;
+			border: 2px dashed var(--line);
+			color: var(--muted);
+			opacity: 1;
+		}
+
+		/* Done step */
 		.done-card {
-			padding: 24px;
+			padding: 24px 18px;
+			gap: 16px;
+		}
+
+		.link-row {
+			flex-direction: column;
+		}
+
+		.link-input {
+			flex: none;
+			width: 100%;
+			font-size: 15px;
+		}
+
+		.copy-btn {
+			width: 100%;
+			font-size: 15px;
 		}
 	}
 </style>

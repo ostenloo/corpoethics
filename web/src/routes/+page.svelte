@@ -20,6 +20,7 @@
 	let hits = $state<SearchHit[]>([]);
 	let dropdownOpen = $state(false);
 	let searchTimer: ReturnType<typeof setTimeout> | null = null;
+	let isMobile = $state(false);
 
 	// Featured chains carousel state
 	const chains = $derived(data.featuredChains ?? []);
@@ -116,6 +117,11 @@
 		const onResize = () => updateReportScroll();
 		window.addEventListener('resize', onResize);
 
+		const mql = window.matchMedia('(max-width: 899px)');
+		isMobile = mql.matches;
+		const onMql = (e: MediaQueryListEvent) => (isMobile = e.matches);
+		mql.addEventListener('change', onMql);
+
 		reducedMotion =
 			typeof window !== 'undefined' &&
 			window.matchMedia &&
@@ -132,6 +138,7 @@
 		return () => {
 			unsub();
 			window.removeEventListener('resize', onResize);
+			mql.removeEventListener('change', onMql);
 			if (timer) clearInterval(timer);
 		};
 	});
@@ -260,7 +267,7 @@
 						onfocus={() => {
 							if (hits.length > 0) dropdownOpen = true;
 						}}
-						placeholder="Search a brand or company…"
+						placeholder={isMobile ? 'A brand or company' : 'Search a brand or company…'}
 						autocomplete="off"
 					/>
 					<button type="submit" class="search-submit">Search</button>
@@ -298,9 +305,9 @@
 				<span class="try-label">Try:</span>
 				{#each tryBrands as t (t.label)}
 					{#if t.id}
-						<a href="/e/{t.id}" class="try-pill">{t.label}</a>
+						<a href="/e/{t.id}" class="try-pill"><span class="try-pill-face">{t.label}</span></a>
 					{:else}
-						<a href="/search?q={encodeURIComponent(t.label)}" class="try-pill">{t.label}</a>
+						<a href="/search?q={encodeURIComponent(t.label)}" class="try-pill"><span class="try-pill-face">{t.label}</span></a>
 					{/if}
 				{/each}
 			</div>
@@ -1247,6 +1254,132 @@
 		}
 		.records-pills {
 			justify-content: flex-start;
+		}
+	}
+
+	@media (max-width: 899px) {
+		.home-main {
+			flex: 1 0 auto;
+			justify-content: center;
+			padding: 24px 20px 110px;
+			gap: 24px;
+		}
+
+		.hero {
+			gap: 0;
+		}
+
+		.hero-left {
+			flex: 1 1 100%;
+			gap: 30px;
+		}
+
+		.hero-left > .eyebrow,
+		.hero-lead,
+		.hero-carousel,
+		.saved-sec,
+		.how-sec,
+		.records-strip,
+		.quiz-banner {
+			display: none;
+		}
+
+		.hero-h1 {
+			font-size: 44px;
+			line-height: 1.04;
+			letter-spacing: -1.2px;
+			text-shadow: 3px 3px 0 var(--mustard);
+		}
+
+		.search-wrap {
+			margin-top: 0;
+		}
+
+		.search-label {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			padding: 0;
+			margin: -1px;
+			overflow: hidden;
+			clip: rect(0, 0, 0, 0);
+			white-space: nowrap;
+			border: 0;
+		}
+
+		.search-bar {
+			height: 60px;
+			gap: 10px;
+			padding: 0 7px 0 16px;
+		}
+
+		.search-bar svg {
+			width: 20px;
+			height: 20px;
+			stroke: var(--ink-2);
+			flex: none;
+		}
+
+		.search-bar input {
+			font-size: 17px;
+			min-height: 44px;
+		}
+
+		.search-submit {
+			height: 44px;
+			padding: 0 16px;
+			font-size: 15px;
+		}
+
+		.try-row {
+			margin: -18px -20px 0;
+			padding: 2px 20px;
+			flex-wrap: nowrap;
+			overflow-x: auto;
+			-webkit-overflow-scrolling: touch;
+			scrollbar-width: none;
+			gap: 8px;
+		}
+
+		.try-row::-webkit-scrollbar {
+			display: none;
+		}
+
+		.try-label {
+			flex: none;
+		}
+
+		.try-pill {
+			flex: none;
+			min-height: 44px;
+			min-width: 44px;
+			padding: 2px 0;
+			border: none;
+			background: transparent;
+		}
+
+		.try-pill:hover {
+			background: transparent;
+		}
+
+		.try-pill-face {
+			display: inline-flex;
+			align-items: center;
+			justify-content: center;
+			min-height: 40px;
+			padding: 0 14px;
+			border-radius: 999px;
+			border: 1.5px solid var(--control);
+			background: var(--card);
+			color: var(--ink);
+			font-size: 14px;
+			font-weight: 500;
+			white-space: nowrap;
+		}
+
+		.try-pill:hover .try-pill-face {
+			background: var(--selected-soft);
+			border-color: var(--ink);
 		}
 	}
 </style>

@@ -40,6 +40,13 @@
 		flex: 1 0 auto;
 	}
 
+	@media (max-width: 899px) {
+		.page-main {
+			display: flex;
+			flex-direction: column;
+		}
+	}
+
 	.nav-progress {
 		position: fixed;
 		inset: 0 0 auto;

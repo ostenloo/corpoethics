@@ -87,7 +87,7 @@ Rules:
 - Load `GET /v1/politics/map` and, only when `?report` is present and valid, `GET /v1/profiles/{id}/map`, **in parallel** (`Promise.all`).
 - Validate `report` as a UUID before calling the API. If it's invalid, set `reportStatus: 'missing'`.
 - A failure of the public map is a `502`, as now. A failure of the report **never fails the page**: a 404 or 400 gives `'missing'`, any other error gives `'failed'`, and the public map still renders.
-- When `?report` is present at all, call `setHeaders({ 'cache-control': 'private, no-store' })`. Check that nothing else (for example `hooks.server.ts`) already sets `cache-control` on this route, since SvelteKit throws if a header is set twice.
+- When `?report` is present at all, ~~call `setHeaders({ 'cache-control': 'private, no-store' })`~~ — **updated (see D7 & [`spec-v5.md`](spec-v5.md))**: call `setHeaders({ 'cache-control': 'private, max-age=300, stale-while-revalidate=3600' })` for `?report=` (and `public, max-age=300, stale-while-revalidate=3600` without `?report=`), keeping `<meta name="robots" content="noindex">` for report maps. Check that nothing else (for example `hooks.server.ts`) already sets `cache-control` on this route, since SvelteKit throws if a header is set twice.
 - Build the layer **from owners only**:
   - Group `products[]` by `owner` to get the product labels for each owner (deduplicated).
   - An owner is **placed** if it exists in the public field. If the profile marks it `placed` with coordinates but it's missing from the public field (the two endpoints were computed at different times), append it to `companies` so it still renders.
@@ -317,7 +317,12 @@ The live ticks read +46, +27, +7, −12, −32 and −101, −49, **+2**, +54, +
 48 / 235 / 53 / 119 in the corners have no explanation and sit on top of dots.
 - **Remove the corner pills from the plot.** Nothing replaces them: the per-axis counts
   proposed earlier are also dropped, and the axis captions carry only direction and
-  examples (§3A).
+  examples (§3A) on desktop (`>= 900px`).
+- **Mobile (`< 900px`, added in [`spec-v5.md`](spec-v5.md)):** the permanent axis captions and
+  examples are omitted below 900 px. In their place, four transient axis chips sit inside the
+  plot edges (hidden at rest, shown with a 150 ms fade while panning, pinching, wheeling,
+  dragging, zooming or pressing arrow keys, and hidden 1.5 s after the last interaction),
+  with a single key line (`↕ Personal choices   ↔ Economy`) below the x-ticks.
 
 ### 6A.7 Plot size and page width
 At 2400px the whole card is about 1050px wide and the plot about 670px.
@@ -453,9 +458,9 @@ not have to hear it twice.
   depends on both the label and the testid), rendered by the **page** as a plain link on
   the eyebrow row, right-aligned opposite "Alignment map · N companies". No border, no
   card, no pill: the reader gets one way back and nothing boxing it.
-- **Dropped:** "View without your report". `cache-control: private, no-store` is what
-  keeps a shared `?report=` URL from being cached (D7); the link was a second, weaker
-  answer to the same problem and it cost a whole row of chrome.
+- **Dropped:** "View without your report". `cache-control: private, max-age=300, stale-while-revalidate=3600` (with `<meta name="robots" content="noindex">`) is what
+  keeps a shared `?report=` URL out of shared caches (D7); the link was a second, weaker
+  answer to the same problem and it cost a whole row of chrome. On mobile (`< 900px`, [`spec-v5.md`](spec-v5.md)), the page head keeps the single "← Back to your report" link when a report is present and shows "Take the quiz to add your dot →" when no report is loaded.
 - `ReportBanner` is now only the two warning states, which still want a box of their own:
 - **`missing`:** "That report link didn't match a report, so this is the public map without your dot." (`data-testid="map-report-missing"`)
 - **`failed`:** "Your report couldn't be loaded right now…" (`data-testid="map-report-failed"`)
@@ -492,6 +497,12 @@ not have to hear it twice.
   `r + 5`, and keeps that fill under the cursor so hover never reads as "nothing is
   selected here". Click is a shortcut, not a route: the sidebar's Mark button stays the
   keyboard and screen-reader way in.
+
+- **Mobile (`< 900px`, added in [`spec-v5.md`](spec-v5.md)):** on the SVG `/map`, the
+  company list becomes a collapsible/expandable bottom sheet, and touch input uses
+  tap-to-select with a 22 px screen-space hit area (indexed on a spatial grid), a tap
+  picker for crowded spots (with "Zoom in here to see all N" past six hits), and a docked
+  selection card for companies or "You".
 
 ### `PlotFrame.svelte`
 Contains the heading, legend, zoom row, y-ticks, x-ticks and axis captions, and renders the plot through a `plot` snippet. It takes `bounds`, `view`, `maxZoom`, `bind:showSd`, `hasYou`, `hasMine`, `highlightName`, and the zoom callbacks.
@@ -610,7 +621,7 @@ Write the results into `docs/map-renderer-comparison.md` as a table, with one pa
 - With a fixture report: `map-dot-you` is visible, the reader's placed companies have class `mine`, and "Back to your report" links to `/r/<id>`.
 - A fixture report with **zero placed companies**: the page renders, the you dot is present, the "← Back to your report" link is on the eyebrow row (`map-report`), and the "Closest to you" sort is selected with distance pills. "View without your report" must be absent (`toHaveCount(0)`).
 - `?report=not-a-uuid` gives `map-report-missing`, and the plot still renders.
-- `?report=…` sets the response header `cache-control: private, no-store`.
+- `?report=…` sets the response header `cache-control: private, max-age=300, stale-while-revalidate=3600` (never `public`) and renders `<meta name="robots" content="noindex">`.
 - `?report=…&company=…` gives both a you dot and a pin ring.
 - Ctrl+wheel over the plot leaves the fit button unpressed (it used to assert the scale note) and leaves `window.scrollY` unchanged.
 - Keyboard: focus the plot, press `+`, then `ArrowRight`, and check the first tick label changes; press `0` and check fit is pressed.
@@ -652,7 +663,7 @@ Write the results into `docs/map-renderer-comparison.md` as a table, with one pa
 ## 12. Out of scope
 - Fixing the swap suggestions in the backend.
 - Changing how positions are computed, or calibrating the reader's scale against the company scale. This is worth a separate investigation: four answers per axis vs. roll-call votes may not share a zero.
-- A mobile-specific layout beyond "works at 390px".
+- ~~A mobile-specific layout beyond "works at 390px".~~ **Superseded by [`spec-v5.md`](spec-v5.md)**, which specifies the mobile layout (< 900 px) implemented on the SVG `/map` (full-width plot card, transient axis labels, touch tap-to-select/picker/docked card, and bottom-sheet company list).
 
 ## 12A. Order of work
 

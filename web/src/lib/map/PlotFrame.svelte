@@ -77,7 +77,9 @@
 				disabled={!canZoomOut}
 				onclick={onZoomOut}
 			>
-				<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3.5 8h9" /></svg>
+				<span class="zoom-btn-face">
+					<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3.5 8h9" /></svg>
+				</span>
 			</button>
 			<button
 				type="button"
@@ -87,7 +89,9 @@
 				disabled={!canZoomIn}
 				onclick={onZoomIn}
 			>
-				<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9" /></svg>
+				<span class="zoom-btn-face">
+					<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9" /></svg>
+				</span>
 			</button>
 			<button
 				type="button"
@@ -98,15 +102,19 @@
 				title="Fit to data"
 				onclick={onFit}
 			>
-				<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 5.5V2.5h3M11 2.5h3v3M14 10.5v3h-3M5 13.5H2v-3" /></svg>
+				<span class="zoom-btn-face">
+					<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 5.5V2.5h3M11 2.5h3v3M14 10.5v3h-3M5 13.5H2v-3" /></svg>
+				</span>
 			</button>
 		</div>
-		<span class="zoom-pct">{pctLabel}</span>
+		<span class="zoom-pct" title="Pinch the map, or use + and −. Fit returns to all the data."
+			>{pctLabel}</span
+		>
 	</div>
 </div>
 
 <div class="plot-grid">
-	<div></div>
+	<div class="desktop-grid-spacer"></div>
 	<div class="axis-cap">
 		<span>↑ More government in personal choices</span>
 		<span class="axis-eg">e.g. abortion limits, drug bans, gun background checks</span>
@@ -127,7 +135,7 @@
 		{/each}
 	</div>
 
-	<div></div>
+	<div class="desktop-grid-spacer"></div>
 	<div class="x-caps">
 		<span>
 			<strong>← Less government in the economy</strong><br />
@@ -139,11 +147,16 @@
 		</span>
 	</div>
 
-	<div></div>
+	<div class="desktop-grid-spacer"></div>
 	<div class="axis-cap">
 		<span>↓ Less government in personal choices</span>
 		<span class="axis-eg">e.g. legal abortion and marijuana, fewer gun restrictions</span>
 	</div>
+</div>
+
+<div class="mobile-axis-key" aria-hidden="true">
+	<span>↕ Personal choices</span>
+	<span>↔ Economy</span>
 </div>
 
 <style>
@@ -217,6 +230,15 @@
 		align-items: center;
 		justify-content: center;
 		cursor: pointer;
+	}
+
+	.zoom-btn-face {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 100%;
+		height: 100%;
+		box-sizing: border-box;
 	}
 
 	.zoom-btn:hover:not(:disabled) {
@@ -301,9 +323,103 @@
 		text-align: right;
 	}
 
-	@media (max-width: 640px) {
+	.mobile-axis-key {
+		display: none;
+	}
+
+	@media (max-width: 899px) {
+		.chart-h2,
+		.spacer,
+		.desktop-grid-spacer,
+		.axis-cap,
+		.x-caps {
+			display: none;
+		}
+
+		.legend-row {
+			gap: 6px 14px;
+			margin-bottom: 10px;
+			font-size: 12.5px;
+		}
+
+		.zoom-row {
+			width: 100%;
+			margin-top: 4px;
+			gap: 8px;
+		}
+
+		.zoom-label,
+		.zoom-pct {
+			font-size: 13px;
+			font-weight: 400;
+			color: var(--ink-2);
+		}
+
+		.zoom-group {
+			gap: 0;
+		}
+
+		.zoom-btn {
+			width: 44px;
+			height: 44px;
+			margin: -7px -3px;
+			border: none;
+			border-radius: 12px;
+			background: transparent;
+		}
+
+		.zoom-btn:hover:not(:disabled) {
+			border-color: transparent;
+		}
+
+		.zoom-btn.on {
+			border-color: transparent;
+			background: transparent;
+		}
+
+		.zoom-btn-face {
+			width: 30px;
+			height: 30px;
+			border-radius: 9px;
+			border: 1.5px solid var(--line);
+			background: transparent;
+			color: var(--muted);
+		}
+
+		.zoom-btn:hover:not(:disabled) .zoom-btn-face {
+			border-color: var(--control);
+			color: var(--ink);
+		}
+
+		.zoom-btn.on .zoom-btn-face {
+			border-color: var(--control);
+			background: var(--fill);
+			color: var(--ink);
+		}
+
 		.plot-grid {
 			grid-template-columns: 28px minmax(0, 1fr);
+			column-gap: 0;
+			row-gap: 8px;
+		}
+
+		.y-ticks {
+			font-size: 11.5px;
+		}
+
+		.x-ticks {
+			height: 16px;
+			font-size: 11.5px;
+		}
+
+		.mobile-axis-key {
+			display: flex;
+			justify-content: center;
+			gap: 18px;
+			margin-top: 8px;
+			font-size: 12.5px;
+			font-weight: 600;
+			color: var(--ink-2);
 		}
 	}
 </style>

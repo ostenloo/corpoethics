@@ -161,7 +161,7 @@ test.describe('Corpoethics v3 quiz, report, map & redesign', () => {
 		await expect(pop.getByText('Saved on this device')).toBeVisible();
 		await expect(pop.getByRole('link', { name: 'Take a new quiz' })).toBeVisible();
 		await pop.getByRole('button', { name: /^Rename /i }).click();
-		const renameBox = pop.getByLabel('Report name');
+		const renameBox = pop.getByLabel('Rename report');
 		await expect(renameBox).toBeFocused();
 		// Escape cancels and keeps the old name
 		await renameBox.fill('Throwaway');
@@ -169,17 +169,19 @@ test.describe('Corpoethics v3 quiz, report, map & redesign', () => {
 		await expect(pop.getByRole('link', { name: /Throwaway/i })).toHaveCount(0);
 		// An empty name keeps the old one
 		await pop.getByRole('button', { name: /^Rename /i }).click();
-		await pop.getByLabel('Report name').fill('   ');
+		await pop.getByLabel('Rename report').fill('   ');
 		await pop.getByRole('button', { name: 'Save name' }).click();
 		await expect(pop.getByRole('link').first()).not.toHaveText(/^\s*$/);
 		// Enter saves
 		await pop.getByRole('button', { name: /^Rename /i }).click();
-		await pop.getByLabel('Report name').fill('My Weekly Groceries');
-		await pop.getByLabel('Report name').press('Enter');
+		await pop.getByLabel('Rename report').fill('My Weekly Groceries');
+		await pop.getByLabel('Rename report').press('Enter');
 		await expect(pop.getByRole('link', { name: /My Weekly Groceries/i })).toBeVisible();
 		// Remove asks inline first; "Keep it" leaves the entry alone
 		await pop.getByRole('button', { name: /^Remove My Weekly Groceries from this device/i }).click();
-		await expect(pop.getByText('Anyone with its link can still open it.')).toBeVisible();
+		await expect(pop.getByText('Remove from device?')).toBeVisible();
+		await expect(pop.getByText('Its link still works.')).toBeVisible();
+		await expect(pop.getByRole('button', { name: 'Remove' })).toBeVisible();
 		await pop.getByRole('button', { name: 'Keep it' }).click();
 		await expect(pop.getByRole('link', { name: /My Weekly Groceries/i })).toBeVisible();
 		// Closing with Escape hands focus back to the trigger
