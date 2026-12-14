@@ -375,10 +375,22 @@ test.describe('Corpoethics v3 quiz, report, map & redesign', () => {
 			.poll(async () => page.locator('.x-ticks span').first().textContent())
 			.not.toBe(ticksBefore);
 
-		// Fit resets the pan as well as the zoom.
+		// Fit resets the pan as well as the zoom, while remaining pannable at 100%.
 		await fitBtn.click();
-		await expect(plotBox).not.toHaveClass(/pannable/);
+		await expect(fitBtn).toHaveAttribute('aria-pressed', 'true');
+		await expect(plotBox).toHaveClass(/pannable/);
 		const fitX0 = await plotBox.getAttribute('data-x0');
+		// Wheel scrolling pans the plot at 100% on desktop; Fit recentres it.
+		await plotBox.evaluate((el) => {
+			el.dispatchEvent(
+				new WheelEvent('wheel', { deltaX: 120, deltaY: 0, bubbles: true, cancelable: true })
+			);
+		});
+		await expect.poll(async () => plotBox.getAttribute('data-x0')).not.toBe(fitX0);
+		await expect(fitBtn).toHaveAttribute('aria-pressed', 'false');
+		await fitBtn.click();
+		await expect(fitBtn).toHaveAttribute('aria-pressed', 'true');
+		await expect(plotBox).toHaveAttribute('data-x0', fitX0!);
 		await page.getByRole('button', { name: 'Zoom out' }).click();
 		await page.getByRole('button', { name: 'Zoom out' }).click();
 		await expect(fitBtn).toHaveAttribute('aria-pressed', 'false');

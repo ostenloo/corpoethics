@@ -63,9 +63,7 @@
 	const maxZoom = $derived(maxZoomFor(fit));
 	let view = $state<View>({ ...FIT_VIEW });
 	const bounds = $derived(viewBounds(fit, view));
-	const canPan = $derived(
-		isMobile ? bounds.x1 - bounds.x0 < 200 || bounds.y1 - bounds.y0 < 200 : view.zoom < 0.999
-	);
+	const canPan = $derived(bounds.x1 - bounds.x0 < 200 || bounds.y1 - bounds.y0 < 200);
 
 	let plotEl = $state<HTMLElement | null>(null);
 	// The plot box clips (overflow: hidden, for the rounded frame), so a card that
@@ -171,7 +169,7 @@
 					panY: from.panY + (target.panY - from.panY) * eased
 				},
 				maxZoom,
-				isMobile
+				true
 			);
 			return false;
 		}
@@ -526,7 +524,7 @@
 	function zoomStep(dir: 1 | -1) {
 		cancelViewAnim();
 		const target = nextZoom(view.zoom, dir, maxZoom);
-		view = zoomAt(fit, view, target / view.zoom, 0.5, 0.5, maxZoom, isMobile);
+		view = zoomAt(fit, view, target / view.zoom, 0.5, 0.5, maxZoom, true);
 		showAxisLabels(false);
 	}
 	function doFit() {
@@ -540,7 +538,7 @@
 		clusterFocus = null;
 		activeId = c.entity_id;
 		focusId = c.entity_id;
-		view = reveal(fit, view, c.economy, c.choices, maxZoom, isMobile);
+		view = reveal(fit, view, c.economy, c.choices, maxZoom, true);
 	}
 
 	function selectHit(hit: HitItem) {
@@ -564,14 +562,14 @@
 		clusterFocus = null;
 		selected = { kind: 'company', id: c.entity_id };
 		focusId = c.entity_id;
-		view = reveal(fit, view, c.economy, c.choices, maxZoom, isMobile);
+		view = reveal(fit, view, c.economy, c.choices, maxZoom, true);
 		liveAnnouncement = `Selected ${displayName(c.name)}. Economy ${signed(c.economy)}, personal choices ${signed(c.choices)}.`;
 	}
 
 	function showSelectedOnMap() {
 		if (!selectedCompany) return;
 		cancelViewAnim();
-		view = reveal(fit, view, selectedCompany.economy, selectedCompany.choices, maxZoom, isMobile);
+		view = reveal(fit, view, selectedCompany.economy, selectedCompany.choices, maxZoom, true);
 		showAxisLabels(false);
 	}
 
@@ -604,7 +602,7 @@
 				panY: dataY - fcy
 			},
 			maxZoom,
-			isMobile
+			true
 		);
 		picker = null;
 		animateViewTo(targetView);
@@ -648,11 +646,11 @@
 			panBy: (dx, dy) => {
 				cancelViewAnim();
 				const r = el.getBoundingClientRect();
-				view = panPixels(fit, view, dx, dy, r.width, r.height, maxZoom, isMobile);
+				view = panPixels(fit, view, dx, dy, r.width, r.height, maxZoom, true);
 			},
 			zoomAt: (f, fx, fy) => {
 				cancelViewAnim();
-				view = zoomAt(fit, view, f, fx, fy, maxZoom, isMobile);
+				view = zoomAt(fit, view, f, fx, fy, maxZoom, true);
 			},
 			zoomStep,
 			fit: doFit,
@@ -914,7 +912,7 @@
 
 		const onMql = (e: MediaQueryListEvent) => {
 			isMobile = e.matches;
-			view = clampView(fit, view, maxZoom, isMobile);
+			view = clampView(fit, view, maxZoom, true);
 			if (!e.matches) {
 				sheetExpanded = false;
 			}
@@ -1041,7 +1039,7 @@
 							tabindex="0"
 							role="application"
 							aria-roledescription="map"
-							aria-label="Alignment map of {data.count} companies by economy (less to more government, left to right) and personal choices (less to more government, bottom to top). {isMobile ? 'Drag or use arrow keys to pan' : 'Arrow keys pan when zoomed in'}, plus and minus zoom, 0 fits. The company list names every company."
+							aria-label="Alignment map of {data.count} companies by economy (less to more government, left to right) and personal choices (less to more government, bottom to top). Drag, scroll, or use arrow keys to pan, plus and minus zoom, 0 fits. The company list names every company."
 							onpointerover={onPlotHover}
 							onmouseout={() => setActive(null)}
 							onpointerdown={(e) => (pressAt = { x: e.clientX, y: e.clientY })}
