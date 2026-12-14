@@ -128,6 +128,7 @@ type rssItem struct {
 var (
 	reRow        = regexp.MustCompile(`(?is)<tr\b[^>]*>(.*?)</tr>`)
 	reCell       = regexp.MustCompile(`(?is)<td\b[^>]*>(.*?)</td>`)
+	reRespDiv    = regexp.MustCompile(`(?is)<div[^>]*class=["'][^"']*release-view__respondents[^"']*["'][^>]*>(.*?)</div>`)
 	reHref       = regexp.MustCompile(`(?is)<a\b[^>]*href=["']([^"']+)["'][^>]*>(.*?)</a>`)
 	reTags       = regexp.MustCompile(`(?is)<[^>]+>`)
 	reLRNum      = regexp.MustCompile(`(?i)\bLR[-\s]*(\d+)\b`)
@@ -177,7 +178,7 @@ func (s *Source) Parse(ctx context.Context, batch sources.RawBatch) iter.Seq2[so
 			} else {
 				for _, rowMatch := range reRow.FindAllStringSubmatch(string(raw), -1) {
 					cells := reCell.FindAllStringSubmatch(rowMatch[1], -1)
-					if len(cells) < 3 {
+					if len(cells) < 2 {
 						continue
 					}
 					rec, err := parseListingRow(cells, f.ID)
@@ -201,36 +202,49 @@ func (s *Source) Parse(ctx context.Context, batch sources.RawBatch) iter.Seq2[so
 }
 
 func parseListingRow(cells [][]string, rawFileID int64) (sources.IncidentRecord, error) {
-	// Typical SEC listing table columns:
-	// 0: Release No. (e.g. LR-26100, optionally AAER-4500)
-	// 1: Date (e.g. Sept. 12, 2024 or 2024-09-12)
-	// 2: Respondents (structured column) + linked documents (Complaint, Final Judgment, etc.)
-	col0 := cleanHTML(cells[0][1])
-	col1 := cleanHTML(cells[1][1])
-	col2HTML := cells[2][1]
-	col2Text := cleanHTML(col2HTML)
+	// Support both the live SEC 2-column Drupal table (Date | Respondents+ReleaseNo+SeeAlso)
+	// and the 3-column layout (ReleaseNo | Date | Respondents+SeeAlso).
+	var dateStr, respRaw, linksHTML, lrSearchText string
+	if len(cells) == 2 {
+		dateStr = cleanHTML(cells[0][1])
+		linksHTML = cells[1][1]
+		lrSearchText = cleanHTML(cells[1][1])
+		if m := reRespDiv.FindStringSubmatch(cells[1][1]); len(m) >= 2 {
+			respRaw = cleanHTML(m[1])
+		} else {
+			respRaw = lrSearchText
+			if idx := strings.Index(strings.ToLower(respRaw), "release no."); idx >= 0 {
+				respRaw = strings.TrimSpace(respRaw[:idx])
+			}
+		}
+	} else {
+		col0 := cleanHTML(cells[0][1])
+		dateStr = cleanHTML(cells[1][1])
+		linksHTML = cells[2][1]
+		col2Text := cleanHTML(cells[2][1])
+		lrSearchText = col0 + " " + col2Text
+		respRaw = col2Text
+		if idx := strings.Index(strings.ToLower(respRaw), "see also:"); idx >= 0 {
+			respRaw = strings.TrimSpace(respRaw[:idx])
+		}
+	}
 
-	lrMatch := reLRNum.FindStringSubmatch(col0)
+	lrMatch := reLRNum.FindStringSubmatch(lrSearchText)
 	if len(lrMatch) < 2 {
 		return sources.IncidentRecord{}, sources.Skip("row without LR number")
 	}
 	lrNum := "LR-" + lrMatch[1]
 
 	var aaer string
-	if m := reAAER.FindStringSubmatch(col0 + " " + col2Text); len(m) >= 2 {
+	if m := reAAER.FindStringSubmatch(lrSearchText); len(m) >= 2 {
 		aaer = "AAER-" + m[1]
 	}
 
-	announced, err := parseSECDate(col1)
+	announced, err := parseSECDate(dateStr)
 	if err != nil {
-		return sources.IncidentRecord{}, sources.Skip("unparseable SEC date %q", col1)
+		return sources.IncidentRecord{}, sources.Skip("unparseable SEC date %q", dateStr)
 	}
 
-	// Extract respondents from the structured column (before "See also:" / document links).
-	respRaw := col2Text
-	if idx := strings.Index(strings.ToLower(respRaw), "see also:"); idx >= 0 {
-		respRaw = strings.TrimSpace(respRaw[:idx])
-	}
 	// If the structured column has no respondents, skip and count in run log (spec v6 §4.6).
 	if respRaw == "" || strings.EqualFold(respRaw, "none") || strings.EqualFold(respRaw, "n/a") {
 		return sources.IncidentRecord{}, sources.Skip("release %s has no structured respondents", lrNum)
@@ -239,8 +253,8 @@ func parseListingRow(cells [][]string, rawFileID int64) (sources.IncidentRecord,
 	// Determine status and primary URL from linked documents.
 	status := db.StatusCharged
 	primaryURL := defaultListingURL
-	links := reHref.FindAllStringSubmatch(col2HTML, -1)
-	if len(links) == 0 {
+	links := reHref.FindAllStringSubmatch(linksHTML, -1)
+	if len(links) == 0 && len(cells) >= 3 {
 		links = reHref.FindAllStringSubmatch(cells[0][1], -1)
 	}
 	for _, lk := range links {
