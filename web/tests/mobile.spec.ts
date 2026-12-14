@@ -505,6 +505,26 @@ test.describe('Corpoethics mobile redesign (390x844 touch)', () => {
 		await expect(card).toContainText('Lumen Devices');
 	});
 
+	test('Map sort closes on a second tap and after choosing an option', async ({ page }) => {
+		await page.goto('/map');
+		await page.getByRole('button', { name: 'Show list' }).tap();
+		const sheet = page.getByRole('dialog', { name: 'Companies' });
+		const sort = sheet.getByRole('button', { name: /^Sort by/ });
+		const options = sheet.getByRole('listbox', { name: 'Sort by' });
+
+		await sort.tap();
+		await expect(options).toBeVisible();
+		await sort.tap();
+		await expect(sort).toHaveAttribute('aria-expanded', 'false');
+		await expect(options).toHaveCount(0);
+
+		await sort.tap();
+		await options.getByRole('option', { name: 'A–Z' }).tap();
+		await expect(sort).toHaveText('A–Z');
+		await expect(sort).toHaveAttribute('aria-expanded', 'false');
+		await expect(options).toHaveCount(0);
+	});
+
 	test('Map sheet swipe: live drag up/down, list-top pull-to-dismiss, and small-drag snapback', async ({
 		page
 	}) => {

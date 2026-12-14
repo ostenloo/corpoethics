@@ -134,6 +134,10 @@
 		aria-expanded={open}
 		aria-controls={listId}
 		aria-labelledby={labelledby ? `${labelledby} ${uid}-value` : undefined}
+		onmousedown={(e) => {
+			// Safari can blur the list before the click, making the toggle reopen it.
+			if (open) e.preventDefault();
+		}}
 		onclick={() => (open ? hide() : show())}
 		onkeydown={onTriggerKey}
 	>
