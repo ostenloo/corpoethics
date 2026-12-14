@@ -242,7 +242,17 @@
 
 	let listBox = $state<HTMLDivElement | null>(null);
 	let sentinel = $state<HTMLDivElement | null>(null);
+	let endVisible = $state(false);
+	let previousScrollTop = 0;
 	let requestSeq = 0;
+
+	// Keep a full page of similar incidents browsable without fetching more.
+	function initialGroups(rows: Incident[], cursor: string | null): Record<string, boolean> {
+		const key = rows[0]?.group_key;
+		return cursor && key && rows.length > 1 && rows.every((row) => row.group_key === key)
+			? { [key]: true }
+			: {};
+	}
 
 	function companyName(id: string): string {
 		if (id === entity.id) return entity.name;
@@ -266,7 +276,9 @@
 			totalAll = d.incTotalAll;
 			yearCounts = d.yearCounts;
 			shutYears = {};
-			openGroups = {};
+			openGroups = initialGroups(incidents, nextCursor);
+			previousScrollTop = 0;
+			listBox?.scrollTo({ top: 0 });
 			openRows = {};
 			loadError = '';
 			loading = false;
@@ -324,7 +336,8 @@
 			if (reset) {
 				incidents = got;
 				shutYears = {};
-				openGroups = {};
+				openGroups = initialGroups(got, res.data.next_cursor ?? null);
+				previousScrollTop = 0;
 				listBox?.scrollTo({ top: 0 });
 			} else {
 				const seen = new Set(incidents.map((i) => i.id));
@@ -392,18 +405,24 @@
 		tick().then(() => group?.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus());
 	}
 
-	// Observe again after each successful load. Grouped rows can leave the sentinel
-	// in view the whole time, so waiting for it to cross the boundary can stall.
+	function scrollIncidents(event: Event & { currentTarget: HTMLDivElement }) {
+		const box = event.currentTarget;
+		const down = box.scrollTop > previousScrollTop;
+		previousScrollTop = Math.max(0, box.scrollTop);
+		if (down && !loadError && box.scrollHeight - box.clientHeight - box.scrollTop <= 240) {
+			fetchPage(false);
+		}
+	}
+
+	// A collapsed group can leave no room to scroll. Offer a button at the
+	// end, but never start a request just because the end is visible.
 	$effect(() => {
 		const box = listBox;
 		const end = sentinel;
-		if (!box || !end || !nextCursor || loading || loadError) return;
-		const io = new IntersectionObserver(
-			(entries) => {
-				if (entries.some((e) => e.isIntersecting)) fetchPage(false);
-			},
-			{ root: box, rootMargin: '0px 0px 240px 0px' }
-		);
+		if (!box || !end) return;
+		const io = new IntersectionObserver((entries) => {
+			endVisible = entries[entries.length - 1].isIntersecting;
+		}, { root: box });
 		io.observe(end);
 		return () => io.disconnect();
 	});
@@ -840,6 +859,7 @@
 					class:is-stale={showBusy && loadKind === 'reset'}
 					style:min-height={pinnedHeight ? `${pinnedHeight}px` : null}
 					bind:this={listBox}
+					onscroll={scrollIncidents}
 					tabindex="0"
 					role="region"
 					aria-label="Incident list, scrolls"
@@ -901,9 +921,9 @@
 				{/if}
 				<p class="sr-only" role="status">{loading ? 'Loading incidents…' : ''}</p>
 				</div>
-				{#if nextCursor && !loadError}
+				{#if nextCursor && endVisible && !loading && !loadError}
 					<p class="inc-more">
-						<button type="button" class="text-btn" disabled={loading} onclick={() => fetchPage(false)}>
+						<button type="button" class="text-btn" onclick={() => fetchPage(false)}>
 							Load more incidents
 						</button>
 					</p>

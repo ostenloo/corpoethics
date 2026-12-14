@@ -361,11 +361,13 @@ test.describe('Corpoethics v3 quiz, report, map & redesign', () => {
 		expect(pageErrors).toEqual([]);
 	});
 
-	test('incident pagination advances when similar rows fill consecutive pages', async ({ page }) => {
+	test('similar incidents load only on scroll or an explicit request', async ({ page }) => {
 		await page.goto('/e/halvard-group');
+		const offsets: number[] = [];
 		await page.route('**/incidents?*', async (route) => {
 			const params = new URL(route.request().url()).searchParams;
 			const offset = Number(params.get('cursor') ?? 0);
+			offsets.push(offset);
 			const response = await route.fetch();
 			const data = await response.json();
 			const sample = data.incidents[0];
@@ -387,11 +389,23 @@ test.describe('Corpoethics v3 quiz, report, map & redesign', () => {
 
 		const section = page.locator('#incidents');
 		await section.getByRole('radio', { name: 'All years' }).click();
-		await expect(section.getByText('60 of 61 loaded')).toBeVisible();
-		await expect(section.getByRole('button', { name: '+39 similar at Ridgeway Logistics' })).toBeVisible();
+		const box = section.getByRole('region', { name: 'Incident list, scrolls' });
 		const more = section.getByRole('button', { name: 'Load more incidents' });
+		await expect(section.getByText('20 of 61 loaded')).toBeVisible();
+		await expect(box.locator('.inc-row')).toHaveCount(20);
+		await expect(more).toHaveCount(0);
+		await box.evaluate((el) => el.scrollTop = el.scrollHeight);
+		await expect(section.getByText('40 of 61 loaded')).toBeVisible();
+		await box.getByRole('button', { name: 'Hide similar' }).click();
+		await expect(box.getByRole('button', { name: '+39 similar at Ridgeway Logistics' })).toBeVisible();
+		await expect(more).toBeVisible();
+		expect(offsets).toEqual([0, 20]);
 		await more.click();
+		await expect(section.getByText('60 of 61 loaded')).toBeVisible();
+		await expect(more).toHaveCount(0);
+		await box.evaluate((el) => el.scrollTop = el.scrollHeight);
 		await expect(section.getByText('61 of 61 loaded')).toBeVisible();
+		expect(offsets).toEqual([0, 20, 40, 60]);
 		await expect(more).toHaveCount(0);
 	});
 
