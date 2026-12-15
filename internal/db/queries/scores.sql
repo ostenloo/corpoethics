@@ -14,20 +14,42 @@ ON CONFLICT (entity_id, issue_code) DO UPDATE SET
   computed_at = now(), scoring_version = EXCLUDED.scoring_version;
 
 -- name: RecomputeDisplayScores
--- Step 1: 100 minus the percentile of the normalized incident score among companies
--- in the same top-level industry with coverage for that issue (6.3). Higher is cleaner.
-WITH pool AS (
+-- Step 1: map normalized incident scores to 0-100 (higher is cleaner).
+-- Zero-incident rows stay at 100. Companies with normalized > 0 are ranked only
+-- among companies with normalized > 0 (mapped onto 5..85) so the ~98% zero-incident
+-- tail doesn't crush every company with >= 1 incident down to 0-2. Uses industry
+-- peer ranking when the industry bucket has >= 5 companies with incidents, otherwise
+-- falls back to issue-wide ranking.
+WITH nonzero AS (
   SELECT s.entity_id, s.issue_code,
+         count(*) OVER (
+           PARTITION BY s.issue_code, left(coalesce(e.industry_code, '00'), 2)
+         ) AS ind_n,
          percent_rank() OVER (
            PARTITION BY s.issue_code, left(coalesce(e.industry_code, '00'), 2)
            ORDER BY s.normalized
-         ) AS pr
+         ) AS pr_ind,
+         percent_rank() OVER (
+           PARTITION BY s.issue_code
+           ORDER BY s.normalized
+         ) AS pr_issue
   FROM entity_issue_scores s
   JOIN entities e ON e.id = s.entity_id
+  WHERE s.coverage <> 'none' AND s.normalized IS NOT NULL AND s.normalized > 0
+),
+pool AS (
+  SELECT s.entity_id, s.issue_code,
+         CASE
+           WHEN s.normalized = 0 THEN 100::numeric
+           ELSE round((85 - 80 * (CASE WHEN nz.ind_n >= 5 THEN nz.pr_ind ELSE nz.pr_issue END))::numeric, 0)
+         END AS comp
+  FROM entity_issue_scores s
+  LEFT JOIN nonzero nz
+    ON nz.entity_id = s.entity_id AND nz.issue_code = s.issue_code
   WHERE s.coverage <> 'none' AND s.normalized IS NOT NULL
 )
 UPDATE entity_issue_scores t
-SET incident_component = round((100 - 100 * pool.pr)::numeric, 0)
+SET incident_component = pool.comp
 FROM pool
 WHERE t.entity_id = pool.entity_id AND t.issue_code = pool.issue_code;
 
